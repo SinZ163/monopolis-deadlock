@@ -100,140 +100,177 @@
                 <Label id="AuctionBidLabel" text="#monopolis_auction_bid100" html="true" />
             </Panel>
         </snippet>
+        <snippet name="PostGameHeroSpotlight">
+            <Panel class="PostGameHeroSpotlight">
+                <ParticleScenePanel particleName="particles/ui/ui_commend_persistent.vpcf" fov="20" cameraOrigin="200 0 0" lookAt="0 0 0" squarePixels="true" renderdeferred="true" deferredalpha="true" />
+                <CitadelHeroScenePanelNew id="HeroScenePanel" heroscenestyle="Shop" rotate="MouseInteract" acceleration="0.75" rotation_entity_name="hero" />
+            </Panel>
+        </snippet>
     </snippets>
-    <Panel id="MonopolisHud" hittest="false" class="MainHud">
-        <Panel id="DiceRoll" class="OnDiceroll OnAuxRollResult">
-            <Label id="dice1" text="-1" />
-            <Label id="dice2" text="-1" />
-        </Panel>
-        <Panel id="BottomBar">
-            <Panel id="RollDiceButton" class="ButtonContainer green">
-                <Button class="Choice" onactivate="RollDice()">
-                    <Label text="Roll Dice" />
-                </Button>
+    <!-- Panorama layouts take exactly one top-level panel: the board HUD and the lobby share this root. -->
+    <Panel id="MonopolisRoot" hittest="false" class="MainHud">
+        <Panel id="MonopolisHud" hittest="false" class="MainHud">
+            <Panel id="DiceRoll" class="OnDiceroll OnAuxRollResult">
+                <Label id="dice1" text="-1" />
+                <Label id="dice2" text="-1" />
             </Panel>
-            <Panel id="BuyPropertyButton" class="ButtonContainer green OnUnowned">
-                <Button class="Choice" onactivate="BuyProperty()">
-                    <Label id="buypropertyLabel" text="Buy {s:property}" html="true" />
-                </Button>
-            </Panel>
-            <Panel id="AuctionButton" class="ButtonContainer red OnUnowned">
-                <Button class="Choice" onactivate="Auction()">
-                    <Label text="Auction" />
-                </Button>
-            </Panel>
-            <Panel id="PayRentButton" class="ButtonContainer red">
-                <Button class="Choice" onactivate="PayRent()">
-                    <Label id="payrentLabel" text="Pay &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
-                </Button>
-            </Panel>
-            <Panel id="EndturnButton" class="ButtonContainer red">
-                <Button class="Choice" onactivate="Endturn()">
-                    <Label id="endturnLabel" text="End turn" />
-                </Button>
-            </Panel>
-            <Panel id="StartTradeButton" class="ButtonContainer green">
-                <Button class="Choice" onactivate="StartTrade()">
-                    <Label id="startTradeLabel" text="Start Trade" />
-                </Button>
-            </Panel>
-            <Panel id="BankruptButton" class="ButtonContainer red">
-                <Button class="Choice" onactivate="Bankrupt()">
-                    <Label id="bankruptLabel" text="Bankrupt" />
-                </Button>
-            </Panel>
-            <Panel id="CancelBankruptButton" class="ButtonContainer">
-                <Button class="Choice" onactivate="CancelBankrupt()">
-                    <Label id="cancelBankruptLabel" text="Cancel" />
-                </Button>
-            </Panel>
-        </Panel>
-        <Panel id="MoneyTable" />
-        <Panel id="PropertyManagement" />
-        <Panel id="CardScreen" class="OnCardPrompt OnCardResult OnAuxRollPrompt OnAuxRollResult">
-            <Label id="CardDeckType" />
-            <Label id="CardResultText" class="OnCardResult OnAuxRollPrompt OnAuxRollResult"  html="true" />
-            <Image id="CardPromptImage" class="OnCardPrompt" />
-            <Panel id="CardPromptButton" class="ButtonContainer green OnCardPrompt">
-                <Button class="Choice" onactivate="DrawCard()">
-                    <Label text="Draw Card" />
-                </Button>
-            </Panel>
-            <Panel id="AuxRollDiceButton" class="ButtonContainer green OnAuxRollPrompt">
-                <Button class="Choice" onactivate="RollDice()">
-                    <Label text="Roll Dice" />
-                </Button>
-            </Panel>
-            <Panel id="CardResultButton" class="ButtonContainer OnCardResult OnAuxRollResult">
-                <Button class="Choice" onactivate="AcknowledgeCard()">
-                    <Label id="CardResultButtonText" html="true" />
-                </Button>
-            </Panel>
-        </Panel>
-        <Panel id="AuctionScreen" class="OnAuction">
-            <Panel id="AuctionPropertyShowcase">
-                <Label text="TODO Do something here?!" />
-            </Panel>
-            <Panel id="AuctionValue">
-                <Label text="Auction Value: " />
-                <Panel class="GoldIcon" />
-                <Label id="AuctionValueText" text="VALUE" />
-            </Panel>
-            <Panel id="BidHistory">
-            </Panel>
-            <Panel id="AuctionButtons">
-                <Panel class="ButtonContainer green">
-                    <Button class="Choice" onactivate="AuctionBid(10)">
-                        <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;10" html="true" />
+            <Panel id="BottomBar">
+                <Panel id="RollDiceButton" class="ButtonContainer green">
+                    <Button class="Choice" onactivate="RollDice()">
+                        <Label text="Roll Dice" />
                     </Button>
                 </Panel>
-                <Panel class="ButtonContainer green">
-                    <Button class="Choice" onactivate="AuctionBid(50)">
-                        <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;50" html="true" />
-                    </Button>
-                </Panel> 
-                <Panel class="ButtonContainer green">
-                    <Button class="Choice" onactivate="AuctionBid(100)">
-                        <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;100" html="true" />
+                <Panel id="BuyPropertyButton" class="ButtonContainer green OnUnowned">
+                    <Button class="Choice" onactivate="BuyProperty()">
+                        <Label id="buypropertyLabel" text="Buy {s:property}" html="true" />
                     </Button>
                 </Panel>
-                <Panel class="ButtonContainer red">
-                    <Button class="Choice" onactivate="AuctionWithdraw()">
-                        <Label text="Withdraw" />
+                <Panel id="AuctionButton" class="ButtonContainer red OnUnowned">
+                    <Button class="Choice" onactivate="Auction()">
+                        <Label text="Auction" />
+                    </Button>
+                </Panel>
+                <Panel id="PayRentButton" class="ButtonContainer red">
+                    <Button class="Choice" onactivate="PayRent()">
+                        <Label id="payrentLabel" text="Pay &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
+                    </Button>
+                </Panel>
+                <Panel id="EndturnButton" class="ButtonContainer red">
+                    <Button class="Choice" onactivate="Endturn()">
+                        <Label id="endturnLabel" text="End turn" />
+                    </Button>
+                </Panel>
+                <Panel id="StartTradeButton" class="ButtonContainer green">
+                    <Button class="Choice" onactivate="StartTrade()">
+                        <Label id="startTradeLabel" text="Start Trade" />
+                    </Button>
+                </Panel>
+                <Panel id="BankruptButton" class="ButtonContainer red">
+                    <Button class="Choice" onactivate="Bankrupt()">
+                        <Label id="bankruptLabel" text="Bankrupt" />
+                    </Button>
+                </Panel>
+                <Panel id="CancelBankruptButton" class="ButtonContainer">
+                    <Button class="Choice" onactivate="CancelBankrupt()">
+                        <Label id="cancelBankruptLabel" text="Cancel" />
                     </Button>
                 </Panel>
             </Panel>
-        </Panel>
-        <Panel id="TradeScreen" class="OnUITrade">
-            <Panel id="TradePlayerSlots" />
-            <Panel id="TradeSidebar">
-                <Panel id="TradeSummary" />
-                <Panel id="TradeConfirm">
-                    <Panel id="TradeConfirmButton" class="ButtonContainer green">
-                        <Button class="Choice" onactivate="TradeConfirm()">
-                            <Label text="Confirm" />
-                        </Button>    
+            <Panel id="MoneyTable" />
+            <Panel id="PropertyManagement" />
+            <Panel id="CardScreen" class="OnCardPrompt OnCardResult OnAuxRollPrompt OnAuxRollResult">
+                <Label id="CardDeckType" />
+                <Label id="CardResultText" class="OnCardResult OnAuxRollPrompt OnAuxRollResult"  html="true" />
+                <Image id="CardPromptImage" class="OnCardPrompt" />
+                <Panel id="CardPromptButton" class="ButtonContainer green OnCardPrompt">
+                    <Button class="Choice" onactivate="DrawCard()">
+                        <Label text="Draw Card" />
+                    </Button>
+                </Panel>
+                <Panel id="AuxRollDiceButton" class="ButtonContainer green OnAuxRollPrompt">
+                    <Button class="Choice" onactivate="RollDice()">
+                        <Label text="Roll Dice" />
+                    </Button>
+                </Panel>
+                <Panel id="CardResultButton" class="ButtonContainer OnCardResult OnAuxRollResult">
+                    <Button class="Choice" onactivate="AcknowledgeCard()">
+                        <Label id="CardResultButtonText" html="true" />
+                    </Button>
+                </Panel>
+            </Panel>
+            <Panel id="AuctionScreen" class="OnAuction">
+                <Panel id="AuctionPropertyShowcase">
+                    <Label text="TODO Do something here?!" />
+                </Panel>
+                <Panel id="AuctionValue">
+                    <Label text="Auction Value: " />
+                    <Panel class="GoldIcon" />
+                    <Label id="AuctionValueText" text="VALUE" />
+                </Panel>
+                <Panel id="BidHistory">
+                </Panel>
+                <Panel id="AuctionButtons">
+                    <Panel class="ButtonContainer green">
+                        <Button class="Choice" onactivate="AuctionBid(10)">
+                            <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;10" html="true" />
+                        </Button>
                     </Panel>
-                    <Panel id="TradeCancelButton" class="ButtonContainer red">
-                        <Button class="Choice" onactivate="TradeCancel()">
-                            <Label text="Cancel" />
-                        </Button>    
+                    <Panel class="ButtonContainer green">
+                        <Button class="Choice" onactivate="AuctionBid(50)">
+                            <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;50" html="true" />
+                        </Button>
+                    </Panel> 
+                    <Panel class="ButtonContainer green">
+                        <Button class="Choice" onactivate="AuctionBid(100)">
+                            <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;100" html="true" />
+                        </Button>
+                    </Panel>
+                    <Panel class="ButtonContainer red">
+                        <Button class="Choice" onactivate="AuctionWithdraw()">
+                            <Label text="Withdraw" />
+                        </Button>
                     </Panel>
                 </Panel>
             </Panel>
-            <Panel id="TradeConfirmation" class="Hidden">
-                <Panel id="TradeConfirmationStatus" />
-                <Panel id="TradeAcceptButtons">
-                    <Panel id="TradeAcceptButton" class="ButtonContainer green">
-                        <Button class="Choice" onactivate="TradeAccept()">
-                            <Label text="Accept" />
-                        </Button>    
+            <Panel id="TradeScreen" class="OnUITrade">
+                <Panel id="TradePlayerSlots" />
+                <Panel id="TradeSidebar">
+                    <Panel id="TradeSummary" />
+                    <Panel id="TradeConfirm">
+                        <Panel id="TradeConfirmButton" class="ButtonContainer green">
+                            <Button class="Choice" onactivate="TradeConfirm()">
+                                <Label text="Confirm" />
+                            </Button>    
+                        </Panel>
+                        <Panel id="TradeCancelButton" class="ButtonContainer red">
+                            <Button class="Choice" onactivate="TradeCancel()">
+                                <Label text="Cancel" />
+                            </Button>    
+                        </Panel>
                     </Panel>
-                    <Panel id="TradeRejectButton" class="ButtonContainer red">
-                        <Button class="Choice" onactivate="TradeReject()">
-                            <Label text="Reject" />
-                        </Button>    
+                </Panel>
+                <Panel id="TradeConfirmation" class="Hidden">
+                    <Panel id="TradeConfirmationStatus" />
+                    <Panel id="TradeAcceptButtons">
+                        <Panel id="TradeAcceptButton" class="ButtonContainer green">
+                            <Button class="Choice" onactivate="TradeAccept()">
+                                <Label text="Accept" />
+                            </Button>    
+                        </Panel>
+                        <Panel id="TradeRejectButton" class="ButtonContainer red">
+                            <Button class="Choice" onactivate="TradeReject()">
+                                <Label text="Reject" />
+                            </Button>    
+                        </Panel>
                     </Panel>
+                </Panel>
+            </Panel>
+            <Panel id="PostGameScreen" class="OnPostGame">
+                <Label text="Hello World" />
+                <CitadelHeroSpotlight id="MVPHeroSpotlight" heroscenestyle="HeroReveal" />
+                <Panel class="MVPTrophySet">
+                    <Panel class="MVPTrophy" />
+                    <Label class="MVPTitle" text="Winner" />
+                </Panel>
+                <CitadelHeroLogo id="MVPHeroLogo" class="ShowHeroLogo" />
+                <Panel id="LeavePostgameButton" class="ButtonContainer green">
+                    <Button class="Choice" onactivate="LeavePostgame()">
+                        <Label text="Back to lobby" />
+                    </Button>
+                </Panel>
+            </Panel>
+        </Panel>
+        <Panel id="LobbyScreen" hittest="false">
+            <Panel id="LobbyCard">
+                <Label id="LobbyTitle" text="Monopolis" />
+                <Label id="LobbyStatus" text="Waiting for everyone to ready up" />
+                <Label id="LobbyPostgamePill" class="Hidden" />
+                <Label id="LobbyLastResult" class="Hidden" />
+                <Panel id="LobbyPlayers" />
+                <Panel id="ReadyButton" class="ButtonContainer green">
+                    <Button class="Choice" onactivate="ToggleReady()">
+                        <Label id="ReadyLabel" text="Ready" />
+                    </Button>
                 </Panel>
             </Panel>
         </Panel>

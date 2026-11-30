@@ -18,6 +18,7 @@ const SPEC = {
     tradeAutoConfirm:   { kind: "bool", default: false, help: "A trade 'confirm' accepts for every participant" },
     bots:               { kind: "int",  default: 0,     help: "Bots to spawn when the world loads" },
     autoStart:          { kind: "bool", default: false, help: "Whether to auto start the game on load" },
+    autoGameEnd:        { kind: "bool", default: false, help: "Whether to auto end the game after it starts to force the winner screen"},
 } as const satisfies Record<string, BoolSpec | IntSpec>;
 
 // A preset expands to more args. `test` matches `modlock dev --watch modlock -- test`.

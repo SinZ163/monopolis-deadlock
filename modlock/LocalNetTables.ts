@@ -7,7 +7,7 @@ TName extends keyof CustomNetTableDeclarations,
 > {
     private tableName: TName;
     private localCache: CustomNetTableDeclarations[TName];
-    constructor(tableName: TName) {
+    constructor(private net: CustomNetTables, tableName: TName) {
         this.tableName = tableName;
         this.localCache = {} as unknown as CustomNetTableDeclarations[TName];
     }
@@ -19,6 +19,6 @@ TName extends keyof CustomNetTableDeclarations,
     }
     public SetValue = <K extends keyof CustomNetTableDeclarations[TName]>(key: K, value: CustomNetTableDeclarations[TName][K]) => {
         this.localCache[key] = value;
-        return CustomNetTables.SetTableValue(this.tableName, key, value);
+        return this.net.SetTableValue(this.tableName, key, value);
     }
 }

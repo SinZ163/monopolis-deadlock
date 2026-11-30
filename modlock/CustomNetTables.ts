@@ -2,6 +2,8 @@ import { Connection } from "modlock";
 
 export interface ServerPlayerState extends PlayerState {
     connection: Connection;
+    /** Session key of the player this seat belongs to (steamId, or bot:<slot>:<generation>). */
+    key: string;
 }
 
 export interface CustomNetTableDeclarations {
@@ -20,8 +22,13 @@ export interface CustomNetTableDeclarations {
     }
 }
 
-class CustomNetTables {
-    state: CustomNetTableDeclarations = {} as unknown as CustomNetTableDeclarations;
+/**
+ * One set of net tables. Each GameMode owns its own instance, so a finished match keeps its
+ * frozen tables (for the postgame HUD of anyone still on its podium) while a new match runs
+ * with fresh ones. hud.tsx routes each player the tables of the match the session maps them to.
+ */
+export class CustomNetTables {
+    state: Partial<CustomNetTableDeclarations> = {};
     GetTableValue<
         TName extends keyof CustomNetTableDeclarations,
         T extends CustomNetTableDeclarations[TName],
@@ -30,8 +37,7 @@ class CustomNetTables {
         tableName: TName,
         keyName: K,
     ): T[K] {
-        console.log("Fetching ", tableName, keyName, " |state = ",this.state)
-        let table = this.state[tableName] as T;
+        let table = (this.state[tableName] ?? {}) as T;
         return table[keyName];
     }
     SetTableValue<
@@ -43,16 +49,18 @@ class CustomNetTables {
         keyName: K,
         value: T[K],
     ): boolean {
-        let table = this.state[tableName] as T;
+        let table = this.state[tableName] as T | undefined;
         if (!table) {
-            this.state[tableName] = {} as unknown as T;
-            table = this.state[tableName] as T;
+            table = {} as unknown as T;
+            this.state[tableName] = table;
         }
         table[keyName] = value;
         return true;
     }
-
+    /** Drops every table; used when the owning GameMode is disposed. */
+    Clear(): void {
+        this.state = {};
+    }
 }
 
-let instance = new CustomNetTables();
-export default instance;
+export default CustomNetTables;

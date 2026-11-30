@@ -159,6 +159,10 @@ interface BankruptableState extends BaseState {
 interface TransitionTurnState extends BaseState {
     type: "transition";
 }
+interface PostGameTurnState extends BaseState {
+    type: "postgame";
+    winner_hero: string;
+}
 
 interface JailedState extends BaseState {
     type: "jailed";
@@ -212,7 +216,7 @@ interface AuxRollResultState extends BankruptableState {
     value: number
 }
 
-type TurnState = TransitionTurnState | JailedState | StartTurnState | DiceRollState | PayRentState | UnOwnedState | AuctionTurnState | EndTurnState | CardPendingState | CardResultState | AuxRollPromptState | AuxRollResultState;
+type TurnState = TransitionTurnState | PostGameTurnState | JailedState | StartTurnState | DiceRollState | PayRentState | UnOwnedState | AuctionTurnState | EndTurnState | CardPendingState | CardResultState | AuxRollPromptState | AuxRollResultState;
 
 interface BaseCardAction {
     text: string
@@ -314,4 +318,33 @@ interface PlayerState {
 interface PropertyOwnership {
     houseCount: -1|0|1|2|3|4|5;
     owner: PlayerID;
+}
+
+/** Where a player is in the lobby lifecycle (see modlock/session.ts). */
+type SessionPhase = "pregame" | "ingame" | "spectating" | "postgame";
+
+interface SessionViewPlayer {
+    key: string;
+    name: string;
+    steamId: string;
+    bot: boolean;
+    away: boolean;
+    ready: boolean;
+    phase: SessionPhase;
+    heroId: number;
+    /** The match they are attached to, -1 in pregame. */
+    matchId: number;
+}
+
+/** The per-player "session" route: the lobby as this player sees it. */
+interface SessionView {
+    you: { key: string; phase: SessionPhase; ready: boolean; matchId: number };
+    /** The match being played right now, -1 when the board is free. */
+    liveMatchId: number;
+    /** Seconds until the ready-up start, -1 when no countdown is running. */
+    countdown: number;
+    players: SessionViewPlayer[];
+    /** Humans still on a podium. */
+    postgameCount: number;
+    lastResult?: { matchId: number; winnerName: string; winnerHero: string };
 }

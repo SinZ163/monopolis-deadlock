@@ -1,0 +1,366 @@
+import {
+    type Angles, type Connection, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
+    onPlayerReturn, onSpawn, type Player, players, type Vector, vector,
+} from "modlock";
+import { flag } from "./flags";
+import { GameMode, GetBoardTileLocation, type MatchResult } from "./GameMode";
+
+/** Everyone in pregame ready -> start after this many seconds (0 = off, use /start). */
+export const READY_COUNTDOWN_SECONDS = 5;
+/** Fewest seats (humans + bots) a match needs; /start with the tools flag ignores it. */
+export const MIN_PLAYERS = 2;
+/** Stand: distance out from the green/blue side of the board, slot spacing, slot count. */
+const STAND = { offset: 400, spacing: 75, slots: 12 };
+/** A hero is left alone this long after it spawns (or the mod reloads): mid-spawn the game owns the camera. */
+export const SPAWN_SETTLE_SECONDS = 0.50;
+export const BOARD_CAMERA = { position: { x: 325, y: -875, z: 500 } as Vector, facing: { pitch: 45, yaw: 90, roll: 0 } as Angles };
+export const HIDDEN_HUD: readonly HudPart[] = ["abilities", "ammo", "levelUp", "minimap", "ownHealth", "souls", "topBar", "stats", "status", "inventory", "crosshair", "brokerCountdown"];
+
+export interface SessionPlayer {
+    key: string;
+    connection: Connection;
+    bot: boolean;
+    away: boolean;
+    ready: boolean;
+    standSlot: number;
+    /** Live match (ingame/spectating), finished one (postgame), or null (pregame). */
+    game: GameMode | null;
+    /** Hero still to be parked on the stand. */
+    parkPending: boolean;
+    /** HUD and free camera still to be set up. */
+    setupPending: boolean;
+    /** Respawned after setup (bankruptcy): held by spawned(), settled by tryPark. */
+    revived: boolean;
+}
+
+export function playerKey(connection: Connection): string {
+    return connection.bot ? `bot:${connection.player.slot}:${connection.generation}` : connection.steamId.toString();
+}
+
+const mean = (points: readonly Vector[]) =>
+    vector.scale(points.reduce((acc, p) => vector.add(acc, p), { x: 0, y: 0, z: 0 }), 1 / points.length);
+
+export class Session {
+    readonly players = new Map<string, SessionPlayer>();
+    readonly games = new Set<GameMode>();
+    live: GameMode | undefined;
+    private lastResult: MatchResult | undefined;
+    private nextMatchId = 1;
+    private stand: { position: Vector; facing: Angles }[] | undefined;
+    private countdownEndsAt: number | undefined;
+    private now = 0;
+    private lastSweep = -1;
+    /** Latest hero spawn per player slot (at undefined = adopted on reload, settles from the next frame). */
+    private spawns = new Map<number, { entity?: number; at?: number }>();
+    /** Stand slots handed to bots by botSpawn, by player slot, until they join. */
+    private reserved = new Map<number, number>();
+    private rosterCache: { at: number; list: SessionViewPlayer[] } | undefined;
+
+    get(player: Player): SessionPlayer | undefined {
+        return [...this.players.values()].find(rec => rec.connection.player.slot === player.slot);
+    }
+
+    phaseOf(rec: SessionPlayer): SessionPhase {
+        const status = rec.game?.status;
+        if (status === "postgame") return "postgame";
+        if (status !== "live") return "pregame";
+        return rec.game!.HasPlayer(rec.connection.player) ? "ingame" : "spectating";
+    }
+
+    /** The live match this player has a seat in, for game commands. */
+    matchOf(player: Player): GameMode | undefined {
+        const rec = this.get(player);
+        if (rec && this.phaseOf(rec) === "ingame") return rec.game!;
+    }
+
+    /** The match whose tables this player's HUD shows (live or finished). */
+    viewedGame(player: Player): GameMode | undefined {
+        const game = this.get(player)?.game;
+        return game && game.status !== "disposed" ? game : undefined;
+    }
+
+    install() {
+        onPlayerJoin(({ connection }) => this.join(connection));
+        onPlayerReturn(({ connection }) => this.join(connection));
+        onPlayerLeave(({ connection }) => this.leave(connection));
+        onPlayerAway(({ connection }) => { const rec = this.players.get(playerKey(connection)); if (rec) rec.away = true; });
+        onSpawn((player, pawn) => {
+            this.spawns.set(player.slot, { entity: pawn.entity, at: this.now });
+            const rec = this.get(player);
+            if (!rec || !this.needsStand(rec)) return;
+            rec.parkPending = true;
+            // A revive (bankruptcy) holds still until parked; a first spawn is left alone.
+            if (!rec.setupPending) { rec.revived = true; player.freeze(true); }
+        });
+    }
+
+    join(connection: Connection) {
+        const key = playerKey(connection);
+        let rec = this.players.get(key);
+        if (rec) {
+            rec.connection = connection;
+            rec.away = false;
+        } else {
+            const slot = connection.player.slot;
+            rec = {
+                key, connection, bot: connection.bot, away: false, ready: false, standSlot: this.reserved.get(slot) ?? this.freeStandSlot(),
+                game: connection.bot ? null : this.live ?? this.newestFinished() ?? null,
+                parkPending: true, setupPending: true, revived: false,
+            };
+            this.reserved.delete(slot);
+            this.players.set(key, rec);
+        }
+        rec.setupPending = true;
+        if (this.needsStand(rec)) rec.parkPending = true;
+    }
+
+    leave(connection: Connection) {
+        const key = playerKey(connection);
+        const game = this.players.get(key)?.game;
+        if (!this.players.delete(key)) return;
+        this.spawns.delete(connection.player.slot);
+        if (game?.status === "live" && game.RosterEntryFor(key)) game.ForfeitPlayer(key);
+        this.collect();
+    }
+
+    /** Players already in the game when the mod (re)starts; no onSpawn is coming for their heroes. */
+    adoptExisting() {
+        for (const connection of players()) {
+            if (!connection.ready) continue;
+            this.join(connection);
+            this.spawns.set(connection.player.slot, { entity: connection.player.pawn()?.entity });
+        }
+    }
+
+    /** Not seated in the live match, or out of it: the hero belongs on the stand. */
+    private needsStand(rec: SessionPlayer) {
+        return this.phaseOf(rec) !== "ingame" || rec.game?.IsAlive(rec.key) === false;
+    }
+
+    /** Alive, reported by onSpawn (a human's client crashes if its hero moves while connecting), and settled. */
+    private heroSettled(rec: SessionPlayer): boolean {
+        const pawn = rec.connection.player.pawn();
+        if (!pawn || pawn.hero === 0 || pawn.health <= 0) return false;
+        const spawn = this.spawns.get(rec.connection.player.slot);
+        if (!rec.bot && pawn.entity !== spawn?.entity) return false;
+        return spawn?.at === undefined || this.now - spawn.at >= SPAWN_SETTLE_SECONDS;
+    }
+
+    /** Hide the stock HUD and put the player on the board camera; unwatch first drops any camera left behind. */
+    private trySetup(rec: SessionPlayer) {
+        if (!rec.setupPending || rec.away || !this.heroSettled(rec)) return;
+        const player = rec.connection.player;
+        hideHud(player, HIDDEN_HUD);
+        this.recentre(rec);
+        rec.setupPending = false;
+        if (!rec.bot) console.log(`session: setup ${rec.connection.name}`);
+        this.tryPark(rec); // a bot's park waits for this, so its turn sticks
+    }
+
+    private recentre(rec: SessionPlayer) {
+        rec.connection.player.unwatch();
+        rec.connection.player.freeCamera(BOARD_CAMERA.position, BOARD_CAMERA.facing);
+    }
+
+    /** The stand: STAND.offset out from tiles 31-39, facing the board. Undefined until the board exists. */
+    private standSlots() {
+        if (this.stand) return this.stand;
+        try {
+            const all = Array.from({ length: 40 }, (_, i) => GetBoardTileLocation(i));
+            const side = all.slice(31, 40);
+            const along = vector.normalize(vector.sub(side[side.length - 1], side[0]));
+            let out = vector.normalize({ x: -along.y, y: along.x, z: 0 });
+            if (vector.dot(out, vector.sub(mean(side), mean(all))) < 0) out = vector.scale(out, -1);
+            const origin = vector.add(mean(side), vector.scale(out, STAND.offset));
+            return this.stand = Array.from({ length: STAND.slots }, (_, k) => {
+                const position = vector.add(origin, vector.scale(along, (k - (STAND.slots - 1) / 2) * STAND.spacing));
+                return { position, facing: { pitch: 0, yaw: vector.yawToward(position, vector.sub(position, out)), roll: 0 } };
+            });
+        } catch {
+            return undefined; // board tiles not spawned yet
+        }
+    }
+
+    private freeStandSlot(): number {
+        const used = new Set([...this.players.values()].map(rec => rec.standSlot).concat([...this.reserved.values()]));
+        let slot = 0;
+        while (used.has(slot)) slot++;
+        return slot;
+    }
+
+    /** Where to add a new bot: the next free stand slot. Pass the added bot to reserveStand. */
+    botSpawn(): { standSlot: number; position: Vector } | undefined {
+        const slots = this.standSlots();
+        if (!slots) return undefined;
+        const standSlot = this.freeStandSlot();
+        return { standSlot, position: slots[standSlot % slots.length].position };
+    }
+
+    reserveStand = (player: Player, standSlot: number) => this.reserved.set(player.slot, standSlot);
+
+    private park(rec: SessionPlayer) { rec.parkPending = true; this.tryPark(rec, true); }
+
+    private tryPark(rec: SessionPlayer, revive = false) {
+        const player = rec.connection.player;
+        const pawn = player.pawn();
+        const slots = this.standSlots();
+        if (!rec.parkPending || !pawn || pawn.hero === 0 || !slots) return;
+        if (pawn.health <= 0 && revive) { 
+            player.respawn(); 
+            return;
+        }
+        // Bots park after their free camera: before it their brain turns the hero straight back.
+        if (!this.heroSettled(rec) || (rec.bot && rec.setupPending)) return;
+        const slot = slots[rec.standSlot % slots.length];
+        // Bots take the plain teleport, which turns them; humans the zero-velocity one, which leaves their camera alone.
+        if (rec.bot) player.teleport(slot.position, slot.facing);
+        else player.teleport(slot.position, slot.facing, { x: 0, y: 0, z: 0 });
+        if (rec.revived) {
+            // A revive under the free camera never finishes spawning (no walking, no gravity);
+            // freeze/unfreeze restores walking, after releasing spawned()'s hold.
+            player.freeze(true);
+            player.freeze(false);
+            rec.revived = false;
+        }
+        player.heal(1_000_000);
+        rec.parkPending = false;
+    }
+
+    setReady(player: Player, ready: boolean) {
+        const rec = this.get(player);
+        if (!rec || this.phaseOf(rec) !== "pregame") return;
+        rec.ready = ready;
+        if (!ready) this.countdownEndsAt = undefined;
+    }
+
+    private pregame = () => [...this.players.values()].filter(rec => this.phaseOf(rec) === "pregame");
+
+    /** Starts a match with everyone present in pregame; force (/start, autoStart) skips the human check. Returns why not. */
+    startMatch(force: boolean): string | undefined {
+        if (this.live) return "a match is already running";
+        const pregame = this.pregame();
+        const seated = pregame.filter(rec => !rec.away).sort((a, b) => a.connection.player.slot - b.connection.player.slot);
+        if (!force && !seated.some(rec => !rec.bot)) return "nobody is in the lobby";
+        if (seated.length < MIN_PLAYERS && !(force && flag("tools"))) return `need ${MIN_PLAYERS} players, have ${seated.length}`;
+        this.countdownEndsAt = undefined;
+        const game = new GameMode(this.nextMatchId++, seated.map(rec => ({ key: rec.key, connection: rec.connection })), {
+            onPostgame: (finished, result) => this.postgame(finished, result),
+            onEliminated: (_game, entry) => { 
+                const rec = this.players.get(entry.key);
+                if (rec) this.park(rec); 
+            },
+        });
+        this.games.add(game);
+        this.live = game;
+        for (const rec of seated) {
+            if (rec.revived) rec.connection.player.freeze(false); // still held by onSpawn
+            Object.assign(rec, { ready: false, game, revived: false, parkPending: false }); // the match puppets the hero now
+            if (!rec.setupPending) this.recentre(rec);
+        }
+        for (const rec of pregame) if (!rec.game && !rec.bot) rec.game = game; // away humans watch
+        game.StartGame();
+        return undefined;
+    }
+
+    private postgame(game: GameMode, result: MatchResult) {
+        if (this.live === game) this.live = undefined;
+        this.lastResult = result;
+        for (const rec of this.players.values()) {
+            if (rec.game !== game) continue;
+            if (rec.bot) rec.game = null; // bots skip the podium
+            this.park(rec);
+        }
+        this.collect();
+    }
+
+    /** "Back to lobby" for this player only. */
+    leavePostgame(player: Player) {
+        const rec = this.get(player);
+        if (!rec || this.phaseOf(rec) !== "postgame") return;
+        rec.game = this.live ?? null;
+        rec.ready = false;
+        if (!rec.setupPending) this.recentre(rec);
+        this.collect();
+    }
+
+    /** Disposes finished matches nobody is on, and a live match with no humans left seated. */
+    private collect() {
+        for (const game of [...this.games]) {
+            const attached = [...this.players.values()].filter(rec => rec.game === game);
+            const keep = game.status === "live"
+                ? attached.some(rec => !rec.bot && game.RosterEntryFor(rec.key))
+                : attached.length > 0;
+            if (keep) continue;
+            if (game.status === "live") {
+                console.log(`match ${game.matchId}: no humans left, ending it`);
+                for (const rec of attached) { rec.game = null; this.park(rec); }
+            }
+            game.Dispose();
+            this.games.delete(game);
+            if (this.live === game) this.live = undefined;
+        }
+    }
+
+    private newestFinished = () => [...this.games].filter(g => g.status === "postgame").sort((a, b) => b.matchId - a.matchId)[0];
+
+    frame(timeSeconds: number) {
+        this.now = timeSeconds;
+        for (const spawn of this.spawns.values()) spawn.at ??= timeSeconds; // adopted on reload: settle from now
+        const sweep = timeSeconds - this.lastSweep >= 0.25; // revive dead heroes at most every 0.25s
+        if (sweep) this.lastSweep = timeSeconds;
+        for (const rec of this.players.values()) {
+            this.tryPark(rec, sweep);
+            this.trySetup(rec);
+        }
+        this.tickReady();
+    }
+
+    private tickReady() {
+        const present = this.pregame().filter(rec => !rec.away);
+        const humans = present.filter(rec => !rec.bot);
+        if (this.live || READY_COUNTDOWN_SECONDS <= 0 || present.length < MIN_PLAYERS
+            || humans.length === 0 || !humans.every(rec => rec.ready)) {
+            this.countdownEndsAt = undefined;
+        } else if (this.countdownEndsAt === undefined) {
+            this.countdownEndsAt = this.now + READY_COUNTDOWN_SECONDS;
+        } else if (this.now >= this.countdownEndsAt) {
+            const why = this.startMatch(false);
+            if (why) console.log("ready start refused:", why);
+        }
+    }
+
+    viewFor(player: Player): SessionView | undefined {
+        const rec = this.get(player);
+        if (!rec) return undefined;
+        const roster = this.roster();
+        const last = this.lastResult;
+        return {
+            you: { key: rec.key, phase: this.phaseOf(rec), ready: rec.ready, matchId: rec.game?.matchId ?? -1 },
+            liveMatchId: this.live?.matchId ?? -1,
+            countdown: this.countdownEndsAt === undefined ? -1 : Math.max(0, Math.ceil(this.countdownEndsAt - this.now)),
+            players: roster,
+            postgameCount: roster.filter(p => p.phase === "postgame" && !p.bot).length,
+            lastResult: last && {
+                matchId: last.matchId,
+                winnerName: last.placements.find(p => p.key === last.winnerKey)?.name ?? "",
+                winnerHero: last.winnerHero ?? "",
+            },
+        };
+    }
+
+    /** The player list every view shares, built once per frame. */
+    private roster(): SessionViewPlayer[] {
+        if (this.rosterCache?.at === this.now) return this.rosterCache.list;
+        const list = [...this.players.values()]
+            .sort((a, b) => a.connection.player.slot - b.connection.player.slot)
+            .map(rec => ({
+                key: rec.key, name: rec.connection.name, steamId: rec.bot ? "0" : rec.key, bot: rec.bot, away: rec.away,
+                ready: rec.ready, phase: this.phaseOf(rec), heroId: rec.connection.player.pawn()?.hero ?? 0,
+                matchId: rec.game?.matchId ?? -1,
+            }));
+        this.rosterCache = { at: this.now, list };
+        return list;
+    }
+}
+
+export const session = new Session();

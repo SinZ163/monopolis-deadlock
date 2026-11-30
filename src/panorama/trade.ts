@@ -42,12 +42,12 @@ function OnTradePropertyDragDrop(panel: Panel, draggedPanel: Panel) {
             $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_property", property: tile, from: oldPID, to: newPID})}`);
         }
     } else if (draggedPanel.BHasClass("TradeMoneyCell")) {
-        let value = (draggedPanel as NumberEntry).value;
+        let value = (draggedPanel as NumberEntryPanel).value;
         $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_money", money: value, from: oldPID, to: newPID})}`);
     }
 }
 
-function OnTradeMoneyDragStart(panel: NumberEntry, callback: any) {
+function OnTradeMoneyDragStart(panel: NumberEntryPanel, callback: any) {
     let displayPanel = $.CreatePanel("NumberEntry", panel, "TradeDragMoney");
     displayPanel.value = panel.value;
     (displayPanel.Data() as any).pID = (panel.Data() as any).pID;
@@ -72,10 +72,10 @@ Modlock.route("trade", (tradeState: TradeState) => {
     for (let [i, offer] of Object.entries(tradeState.offers)) {
         let panel = $.CreatePanel("Panel", $("#TradeSummary"), "TradeSummary_" + i);
         panel.BLoadLayoutSnippet("TradeOfferRow");
-        (panel.FindChildTraverse("PlayerFromImage") as AvatarImage).steamid = playerStates[offer.from].steamId;
-        (panel.FindChildTraverse("PlayerFromName") as UserName).steamid = playerStates[offer.from].steamId;
-        (panel.FindChildTraverse("PlayerToImage") as AvatarImage).steamid = playerStates[offer.to].steamId;
-        (panel.FindChildTraverse("PlayerToName") as UserName).steamid = playerStates[offer.to].steamId;
+        (panel.FindChildTraverse("PlayerFromImage") as CitadelAvatarImagePanel).steamid = playerStates[offer.from].steamId;
+        (panel.FindChildTraverse("PlayerFromName") as CitadelUserNamePanel).steamid = playerStates[offer.from].steamId;
+        (panel.FindChildTraverse("PlayerToImage") as CitadelAvatarImagePanel).steamid = playerStates[offer.to].steamId;
+        (panel.FindChildTraverse("PlayerToName") as CitadelUserNamePanel).steamid = playerStates[offer.to].steamId;
 
         let contentsPanel = panel.FindChildTraverse("TradeSummaryContents");
         if (!contentsPanel) return;
@@ -118,7 +118,7 @@ Modlock.route("trade", (tradeState: TradeState) => {
             playerPanel.BLoadLayoutSnippet("TradeConfirmationSlot");
             playerPanel.SetHasClass("Accepted", tradeState.confirmations[participant] == true);
             playerPanel.SetHasClass("Rejected", tradeState.confirmations[participant] == false);
-            (playerPanel.FindChildTraverse("PlayerImage") as AvatarImage).steamid = playerStates[participant].steamId;
+            (playerPanel.FindChildTraverse("PlayerImage") as CitadelAvatarImagePanel).steamid = playerStates[participant].steamId;
         }
     }
 });

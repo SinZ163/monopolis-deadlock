@@ -1,6 +1,6 @@
-import { after, createEntity, createModel, createParticle, entityPosition, findEntitiesByName, FrameEvent, killEntity, MovementSample, pawns, Player, players, readField, toast, Vector, vector, WorldObject } from "modlock";
+import { after, Connection, createEntity, createModel, createParticle, entityPosition, findEntitiesByName, findHero, FrameEvent, heroes, killEntity, MovementSample, pawns, Player, readField, toast, Vector, vector, WorldObject } from "modlock";
 import { Puppet } from "modlock/kit";
-import CustomNetTables, { ServerPlayerState } from "./CustomNetTables";
+import { CustomNetTables, ServerPlayerState } from "./CustomNetTables";
 import LocalNetTables from "./LocalNetTables";
 import { flag } from "./flags";
 
@@ -79,7 +79,33 @@ interface PropMapEntry {
     house4?: WorldObject;
     hotel?: WorldObject;
 }
-const PropMap: Record<Tiles, PropMapEntry> = Object.fromEntries(Object.entries(TilesObj).map(val => [val[1].id, {}])) as Record<Tiles, PropMapEntry>;
+function makePropMap(): Record<Tiles, PropMapEntry> {
+    return Object.fromEntries(Object.entries(TilesObj).map(val => [val[1].id, {}])) as Record<Tiles, PropMapEntry>;
+}
+
+/** One player in a match, as the session hands them to GameMode. pID is their index in the roster. */
+export interface RosterEntry {
+    key: string;
+    connection: Connection;
+}
+
+/** Final standings of a finished match, copied out by the session for the lobby. */
+export interface MatchResult {
+    matchId: number;
+    winnerKey: string | undefined;
+    winnerHero: string | undefined;
+    placements: { key: string; pID: PlayerID; name: string; heroId: number; money: number; alive: boolean }[];
+}
+
+/** Calls GameMode makes back into the session that owns it. */
+export interface MatchHooks {
+    /** A winner was decided. World props are already cleaned up; the net tables stay frozen for the podium. */
+    onPostgame(game: GameMode, result: MatchResult): void;
+    /** A player is out (bankrupt or forfeited) but the match goes on: park their hero on the stand. */
+    onEliminated(game: GameMode, entry: RosterEntry): void;
+}
+
+export type MatchStatus = "created" | "live" | "postgame" | "disposed";
 
 export class GameMode {
     OnDebugCommand(player: Player, arg: string): void {
@@ -99,7 +125,6 @@ export class GameMode {
     }
     OnMovement(movements: MovementSample[]) {
         let actor = this.activePuppet?.player;
-        console.log("Movement for ", actor?.slot, movements);
         for (let movement of movements) {
             if (movement.player.slot !== actor?.slot) continue;
             if (this.goBounds
@@ -125,9 +150,11 @@ export class GameMode {
     private lastHero = new Map<number, number>();
 
     OnFrame(frame: FrameEvent) {
+        if (this.status !== "live") return;
         if (frame.timeSeconds - this.lastCheck < 0.5) return;
         this.lastCheck = frame.timeSeconds;
         for (const { player, pawn } of pawns()) {
+            if (!this.HasPlayer(player)) continue;
             if (this.lastHero.get(player.slot) === pawn.hero) continue;
             this.lastHero.set(player.slot, pawn.hero);
             // mid-swap placeholder, wait for the real hero
@@ -157,17 +184,36 @@ export class GameMode {
     private goBounds: {minX: number, minY: number, maxX: number, maxY: number} | undefined;
     public activePuppet: Puppet | undefined;
 
-    constructor() {
-        this.propertyOwnership = new LocalNetTables("property_ownership");
-        this.playerState = new LocalNetTables("player_state");
-        this.miscState = new LocalNetTables("misc");
+    public readonly net = new CustomNetTables();
+    private propMap: Record<Tiles, PropMapEntry> = makePropMap();
+    public status: MatchStatus = "created";
+    public result: MatchResult | undefined;
+
+    constructor(
+        public readonly matchId: number,
+        public readonly roster: readonly RosterEntry[],
+        private readonly hooks: MatchHooks,
+    ) {
+        this.propertyOwnership = new LocalNetTables(this.net, "property_ownership");
+        this.playerState = new LocalNetTables(this.net, "player_state");
+        this.miscState = new LocalNetTables(this.net, "misc");
+    }
+
+    /** True when `player` holds a seat in this match (same slot and generation as when it started). */
+    public HasPlayer(player: Player): boolean {
+        const generation = player.connection()?.generation;
+        return this.roster.some(entry => entry.connection.player.slot === player.slot
+            && (generation === undefined || generation === entry.connection.generation));
+    }
+    public RosterEntryFor(key: string): RosterEntry | undefined {
+        return this.roster.find(entry => entry.key === key);
     }
     /** True when `player` may act for `turnPlayer` (the player whose turn it is), or the tools flag is on. Not for auction bidders or trade participants. */
     private CanActFor(player: Player, turnPlayer: { connection: { player: Player } }): boolean {
         return flag("tools") || player.slot === turnPlayer.connection.player.slot;
     }
     private GetActionContext(current: ServerPlayerState & { turnState: TurnState }, uiOverride?: UIState) {
-        const ui = uiOverride ?? CustomNetTables.GetTableValue("misc", "ui_state") ?? { type: "n/a" };
+        const ui = uiOverride ?? this.net.GetTableValue("misc", "ui_state") ?? { type: "n/a" };
         const players = Object.values(this.playerState.GetAllValues());
         const debt = getDebt(current.turnState, players);
         const caps = allowedActions({
@@ -180,11 +226,8 @@ export class GameMode {
     }
     TradeEvent(player: Player, args: string): void {
         const event = JSON.parse(args) as MonopolisTradeEvent;
-        // event: MonopolisTradeEvent & {PlayerID: PlayerID}
-        DeepPrintTable(event);
-        let uiState = CustomNetTables.GetTableValue("misc", "ui_state");
-        DeepPrintTable(uiState);
-        // TODO: restricted trade scenarios
+        let uiState = this.net.GetTableValue("misc", "ui_state");
+
         if (uiState.type !== "trade") return;
         let tradeState = this.miscState.GetValue("trade");
         let currentTrader = this.playerState.GetValue(tradeState.current.toFixed(0));
@@ -254,14 +297,14 @@ export class GameMode {
                 tradeState.status = TradeStateStatus.Confirmation;
                 tradeState.confirmations = {}
             } else if (event.type === "cancel") {
-                CustomNetTables.SetTableValue("misc", "ui_state", {type: "n/a"});
+                this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
             }
         } else if (tradeState.status === TradeStateStatus.Confirmation) {
             const localPlayer = Object.values(this.playerState.GetAllValues()).find(ps => ps.connection.player.slot === player.slot);
             console.log(localPlayer?.pID, player.slot)
             if (!localPlayer) return;
             if (!flag("tools") && tradeState.participants.indexOf(localPlayer.pID) === -1) return;
-            // Test hack (tradeAutoConfirm): one confirm marks every participant as accepted
+            // Test hack, confirm button (not accept) marks every participant as accepted
             if (flag("tradeAutoConfirm") && event.type === "confirm") {
                 for (let participant of participantSet) {
                     tradeState.confirmations[participant] = true;
@@ -272,7 +315,7 @@ export class GameMode {
             else if (event.type === "reject") {
                 tradeState.confirmations[localPlayer.pID] = false;
                 after(3, () => {
-                    CustomNetTables.SetTableValue("misc", "ui_state", {type: "n/a"});
+                    this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
                 });
             }
             let isSuccess = true;
@@ -285,7 +328,7 @@ export class GameMode {
             if (isSuccess) {
                 tradeState.status = TradeStateStatus.Finalized;
                 after(3, () => {
-                    CustomNetTables.SetTableValue("misc", "ui_state", {type: "n/a"});
+                    this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
                     for (let offer of tradeState.offers) {
                         if (offer.type === "property") {
                             let propertyState = this.propertyOwnership.GetValue(offer.property);
@@ -316,7 +359,7 @@ export class GameMode {
         const { caps } = this.GetActionContext(current);
         if (!caps.trade) return;
 
-        CustomNetTables.SetTableValue("misc", "ui_state", {type: "trade"});
+        this.net.SetTableValue("misc", "ui_state", {type: "trade"});
         this.miscState.SetValue("trade", {initiator: current.pID, current: current.pID, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}, deltaMoney: {}});
     }
 
@@ -332,10 +375,10 @@ export class GameMode {
         if (numRemaining < 2) {
             print("All withdrawn");
             if (numRemaining === 0 && auctionState.current_owner === -1) {
-                for (let {player} of players()) {
-                    toast(player, "#monopolis_auction_failed");
+                for (let {connection} of this.roster) {
+                    toast(connection.player, "#monopolis_auction_failed");
                 }
-                CustomNetTables.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+                this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
                 return;
             } else if (auctionState.current_owner !== -1) {
                 let bidder = this.playerState.GetValue(tostring(auctionState.current_owner));
@@ -344,7 +387,7 @@ export class GameMode {
                 property.owner = auctionState.current_owner;
                 this.propertyOwnership.SetValue(current.turnState.property, property);
                 this.SavePlayer(bidder);
-                CustomNetTables.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+                this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
                 return;
             } else {
                 // valid scenario, continue
@@ -354,15 +397,15 @@ export class GameMode {
         do {
             auctionState.current_bidder = (auctionState.current_bidder + 1) % Object.keys(auctionState.playerStates).length;
         } while(auctionState.playerStates[auctionState.current_bidder]!.hasWithdrawn);
-        CustomNetTables.SetTableValue("misc", "auction", auctionState);
+        this.net.SetTableValue("misc", "auction", auctionState);
     }
     AuctionWithdraw(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
         DeepPrintTable(current);
         if (current.turnState.type !== "auction") return;
-        let auctionState = CustomNetTables.GetTableValue("misc", "auction");
+        let auctionState = this.net.GetTableValue("misc", "auction");
         DeepPrintTable(auctionState);
-        const currentBidder = CustomNetTables.GetTableValue("player_state", auctionState.current_bidder.toFixed(0));
+        const currentBidder = this.net.GetTableValue("player_state", auctionState.current_bidder.toFixed(0));
         if (!flag("tools") && currentBidder.connection.player.slot !== player.slot) return;
         print("Lets play?");
         let playerState = auctionState.playerStates[auctionState.current_bidder];
@@ -375,10 +418,9 @@ export class GameMode {
         this.AdvanceAuctionTurn(auctionState);
     }
     AuctionBid(player: Player, args: string): void {
-        // event: { amount: 10 | 50 | 100; PlayerID: PlayerID; }
         let current = this.GetCurrentPlayerState();
         if (current.turnState.type !== "auction") return;
-        let auctionState = CustomNetTables.GetTableValue("misc", "auction");
+        let auctionState = this.net.GetTableValue("misc", "auction");
         let playerState = this.playerState.GetValue(tostring(auctionState.current_bidder));
         if (!flag("tools") && player.slot !== playerState.connection.player.slot) return;
         let amount = Number.parseInt(args, 10);
@@ -411,7 +453,7 @@ export class GameMode {
             let propertyOwnership = this.propertyOwnership.GetValue(TilesReverseLookup[current.location] as PurchasableTiles);
             let owner = this.playerState.GetValue(tostring(propertyOwnership.owner));
             owner.money += current.turnState.value;
-            CustomNetTables.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+            this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
             this.SavePlayer(current);
             this.SavePlayer(owner);
             return;
@@ -484,7 +526,7 @@ export class GameMode {
                     this.MoveBackwardToLocation(current.location + card.value);
                 return;
         }
-        CustomNetTables.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+        this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
     }
     DrawCard(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
@@ -500,7 +542,7 @@ export class GameMode {
         } else {
             // TODO: Work out how we are going to keep it
         }
-        CustomNetTables.SetTableValue("misc", "current_turn", {type: "card_result", pID: current.pID, rolls: current.turnState.rolls, card, potentialBankrupt: -1});
+        this.net.SetTableValue("misc", "current_turn", {type: "card_result", pID: current.pID, rolls: current.turnState.rolls, card, potentialBankrupt: -1});
     }
     ApplyRenovation(player: Player, args: string): void {
         const event = JSON.parse(args) as { property: PurchasableTiles; houseCount: number; }; 
@@ -591,7 +633,7 @@ export class GameMode {
                 toast(current.connection.player, "#monopolis_property_needmonopoly");
                 return;
             }
-            let market = CustomNetTables.GetTableValue("misc", "housing_market");
+            let market = this.net.GetTableValue("misc", "housing_market");
             
             DeepPrintTable({propertyState, event, delta, market, tile});
             // If you want houses and aren't going to a hotel, needs to have houses in the market
@@ -614,7 +656,7 @@ export class GameMode {
                 toast(current.connection.player, "#monopolis_property_broke");
                 return;
             }
-            function spawnBuilding(index: 1|2|3|4|5) {
+            const spawnBuilding = (index: 1|2|3|4|5) => {
                 let space = findEntitiesByName(tile.id)[0];
                 let entPos = entityPosition(space);                
                 let buildingFacing = {...entPos!.facing, yaw: (entPos!.facing.yaw + 90 % 360)};
@@ -634,7 +676,7 @@ export class GameMode {
                     color = 0x00A046FF;
                     scale = 0.007;
                 }
-                PropMap[tile.id][propKey] = createModel({
+                this.propMap[tile.id][propKey] = createModel({
                     position,
                     facing: buildingFacing,
                     resource,
@@ -647,8 +689,8 @@ export class GameMode {
                 market.hotels += 1;
                 propertyState.houseCount = 0;
                 current.money += (tile.housePrice / 2) * 5;
-                PropMap[tile.id].hotel?.remove();
-                PropMap[tile.id].hotel = undefined;
+                this.propMap[tile.id].hotel?.remove();
+                this.propMap[tile.id].hotel = undefined;
             }
             // Buy a hotel (hotels are on the market, delta must be 1 and can afford it)
             else if (event.houseCount === 5 && delta > 0) {
@@ -656,14 +698,14 @@ export class GameMode {
                 market.hotels -= 1;
                 market.houses += 4;
                 spawnBuilding(5);
-                PropMap[tile.id].house1?.remove();
-                PropMap[tile.id].house1 = undefined;
-                PropMap[tile.id].house2?.remove();
-                PropMap[tile.id].house2 = undefined;
-                PropMap[tile.id].house3?.remove();
-                PropMap[tile.id].house3 = undefined;
-                PropMap[tile.id].house4?.remove();
-                PropMap[tile.id].house4 = undefined;
+                this.propMap[tile.id].house1?.remove();
+                this.propMap[tile.id].house1 = undefined;
+                this.propMap[tile.id].house2?.remove();
+                this.propMap[tile.id].house2 = undefined;
+                this.propMap[tile.id].house3?.remove();
+                this.propMap[tile.id].house3 = undefined;
+                this.propMap[tile.id].house4?.remove();
+                this.propMap[tile.id].house4 = undefined;
                 current.money -= tile.housePrice;
             }
             // Buy a house (cant be hotel, houses are on the market, delta must be 1 and can afford it)
@@ -682,8 +724,8 @@ export class GameMode {
                 if (propertyState.houseCount === 5) {
                     market.houses -= (5 + delta);
                     market.hotels += 1;
-                    PropMap[tile.id].hotel?.remove();
-                    PropMap[tile.id].hotel = undefined;
+                    this.propMap[tile.id].hotel?.remove();
+                    this.propMap[tile.id].hotel = undefined;
                     spawnBuilding(1);
                     spawnBuilding(2);
                     spawnBuilding(3);
@@ -692,8 +734,8 @@ export class GameMode {
                     market.houses -= delta;
                     let currentHouseCount = propertyState.houseCount;
                     if (currentHouseCount != 0 && currentHouseCount != -1) {
-                        PropMap[tile.id][`house${currentHouseCount}`]?.remove();
-                        PropMap[tile.id][`house${currentHouseCount}`] = undefined;
+                        this.propMap[tile.id][`house${currentHouseCount}`]?.remove();
+                        this.propMap[tile.id][`house${currentHouseCount}`] = undefined;
                     }
                 }
                 propertyState.houseCount += delta;
@@ -705,7 +747,7 @@ export class GameMode {
                 return;
             }
             
-            CustomNetTables.SetTableValue("misc", "housing_market", market);
+            this.net.SetTableValue("misc", "housing_market", market);
         }
         
         this.propertyOwnership.SetValue(tile.id, propertyState);
@@ -717,13 +759,13 @@ export class GameMode {
         if (!this.CanActFor(player, current)) {return;}
         if (current.turnState.type !== "unowned") {return;}
 
-        CustomNetTables.SetTableValue("misc", "current_turn", {type: "auction", pID: current.pID, rolls: current.turnState.rolls, property: current.turnState.property});
+        this.net.SetTableValue("misc", "current_turn", {type: "auction", pID: current.pID, rolls: current.turnState.rolls, property: current.turnState.property});
         let playerStates: Partial<Record<PlayerID, AuctionPlayerState>> = {};
         let playerInfo = this.playerState.GetAllValues();
         for (let player of Object.values(playerInfo)) {
             playerStates[player.pID] = {hasWithdrawn: !player.alive}
         }
-        CustomNetTables.SetTableValue("misc", "auction", {
+        this.net.SetTableValue("misc", "auction", {
             current_bid: 0,
             current_owner: -1,
             current_bidder: current.pID,
@@ -736,7 +778,7 @@ export class GameMode {
     Bankrupt(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
         if (!this.CanActFor(player, current)) {return;}
-        const uiState = CustomNetTables.GetTableValue("misc", "ui_state") ?? { type: "n/a" };
+        const uiState = this.net.GetTableValue("misc", "ui_state") ?? { type: "n/a" };
         if (uiState.type !== "n/a" && uiState.type !== "bankrupt_confirm") return;
 
         // Evaluate debt capability as if no modal were open so the confirm click still works while
@@ -746,12 +788,12 @@ export class GameMode {
         // if you made it this far, you are genuinely broke, good job
 
         if (uiState.type === "n/a") {
-            CustomNetTables.SetTableValue("misc", "ui_state", {type: "bankrupt_confirm"});
+            this.net.SetTableValue("misc", "ui_state", {type: "bankrupt_confirm"});
             return;
         }
         const creditor = debt.creditor;
         let propertyStates = this.propertyOwnership.GetAllValues();
-        let market = CustomNetTables.GetTableValue("misc", "housing_market");
+        let market = this.net.GetTableValue("misc", "housing_market");
 
         let modifiedProperties: Array<[string, PropertyOwnership]> = [];
         for (let [id, state] of Object.entries(propertyStates)) {
@@ -768,10 +810,10 @@ export class GameMode {
                     }
                     current.money += propertyInfo.purchasePrice / 2;
                 }
-                for (const [key, entity] of Object.entries(PropMap[id as PurchasableTiles]) as [keyof PropMapEntry, PropMapEntry[keyof PropMapEntry]][]) {
+                for (const [key, entity] of Object.entries(this.propMap[id as PurchasableTiles]) as [keyof PropMapEntry, PropMapEntry[keyof PropMapEntry]][]) {
                     if (entity !== undefined) {
                         entity.remove();
-                        PropMap[id as PurchasableTiles][key] = undefined;
+                        this.propMap[id as PurchasableTiles][key] = undefined;
                     }
                 }
                 modifiedProperties.push([id, {
@@ -796,7 +838,8 @@ export class GameMode {
             current.connection.player.kill();
         }
         after(3, () => {
-            current.connection.player.spectate();
+            const entry = this.RosterEntryFor(current.key);
+            if (entry && this.status === "live") this.hooks.onEliminated(this, entry);
         })
         for (let [id, state] of modifiedProperties) {
             this.propertyOwnership.SetValue(id as PurchasableTiles, state);
@@ -804,27 +847,23 @@ export class GameMode {
         current.money = 0;
         current.alive = false;
         this.SavePlayer(current);
-        CustomNetTables.SetTableValue("misc", "ui_state", {type: "n/a"});
-        // TODO: Make them not respawn / spectator stand
-        //Timers.CreateTimer(() => hero?.SetUnitCanRespawn(false));
+        this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
         this.NextTurn();
     }
     CancelBankrupt(player: Player, args: string): void {
         const current = this.GetCurrentPlayerState();
         if (!this.CanActFor(player, current)) {return;}
-        const ui = CustomNetTables.GetTableValue("misc", "ui_state");
+        const ui = this.net.GetTableValue("misc", "ui_state");
         if (ui?.type !== "bankrupt_confirm") return;
-        CustomNetTables.SetTableValue("misc", "ui_state", { type: "n/a" });
+        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
     }
     PayRent(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
         print("Pay Rent", current.pID);
-        DeepPrintTable(current);
 
-        // Anti Cheat, its just this simple
         if (!this.CanActFor(player, current)) {return;}
 
-        let turnState = CustomNetTables.GetTableValue("misc", "current_turn");
+        let turnState = this.net.GetTableValue("misc", "current_turn");
         if (turnState.type !== "jailed" && turnState.type !== "payrent") return;
 
         const { ui, caps } = this.GetActionContext(current);
@@ -843,7 +882,7 @@ export class GameMode {
             if (turnState.preRolled) {
                 let diceRoll = turnState.rolls.pop();
                 if (!diceRoll) throw new Error("Why is there no dice roll?");
-                CustomNetTables.SetTableValue("misc", "current_turn", {type: "diceroll", dice1: diceRoll.dice1, dice2: diceRoll.dice2, pID: current.pID, rolls: current.turnState.rolls});
+                this.net.SetTableValue("misc", "current_turn", {type: "diceroll", dice1: diceRoll.dice1, dice2: diceRoll.dice2, pID: current.pID, rolls: current.turnState.rolls});
                 this.MoveForwardToLocation((current.location + diceRoll.dice1 + diceRoll.dice2) % 40);
             } else {
                 this.StartTurn();
@@ -861,16 +900,15 @@ export class GameMode {
         }
         current.money -= turnState.price;
         this.SavePlayer(current);
-        CustomNetTables.SetTableValue("misc", "current_turn", {pID: current.pID, rolls: current.turnState.rolls, type: "endturn"});
+        this.net.SetTableValue("misc", "current_turn", {pID: current.pID, rolls: current.turnState.rolls, type: "endturn"});
     }
     PurchaseProperty(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
         print("Purchase Property", current.pID);
 
-        // Anti Cheat, its just this simple
         if (!this.CanActFor(player, current)) {return;}
 
-        let turnState = CustomNetTables.GetTableValue("misc", "current_turn");
+        let turnState = this.net.GetTableValue("misc", "current_turn");
         if (turnState.type !== "unowned") return;
 
         let tile = TilesObj[turnState.property];
@@ -885,7 +923,7 @@ export class GameMode {
         propertyState.owner = current.pID;
         this.SavePlayer(current);
         this.propertyOwnership.SetValue(tile.id, propertyState);
-        CustomNetTables.SetTableValue("misc", "current_turn", {pID: current.pID, rolls: current.turnState.rolls, type: "endturn"});
+        this.net.SetTableValue("misc", "current_turn", {pID: current.pID, rolls: current.turnState.rolls, type: "endturn"});
     }
 
     public IsPurchasableTile(tile: SpaceDefinition): tile is PropertyDefinition | RailroadDefinition | UtilityDefinition {
@@ -900,9 +938,9 @@ export class GameMode {
 
     public StartGame(): void {
         print("Game starting!");
-        CustomNetTables.SetTableValue("misc", "price_definition", TilesObj);
-        CustomNetTables.SetTableValue("misc", "housing_market", {houses: 32, hotels: 12});
-        CustomNetTables.SetTableValue("misc", "ui_state", {type: "n/a"});
+        this.net.SetTableValue("misc", "price_definition", TilesObj);
+        this.net.SetTableValue("misc", "housing_market", {houses: 32, hotels: 12});
+        this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
         this.currentDecks = {
             chance: ShuffleArray([...CardDeck.chance]),
             communitychest: ShuffleArray([...CardDeck.communitychest]),
@@ -924,14 +962,13 @@ export class GameMode {
         }
         if (flag("randomOwnership")) {
             this.RandomiseOwnershipForTesting();
-            //CustomNetTables.SetTableValue("misc", "ui_state", {type: "trade"});
+            //this.net.SetTableValue("misc", "ui_state", {type: "trade"});
             //this.miscState.SetValue("trade", {initiator: 0, current: 0, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}, deltaMoney: {}});
         }
-        CustomNetTables.SetTableValue("misc", "current_turn", {pID: 0, rolls: [], type: "transition"});
+        this.net.SetTableValue("misc", "current_turn", {pID: 0, rolls: [], type: "transition"});
         
-        // TODO: Do logic to determine roll order
-        for (let [index, connection] of Object.entries(players())) {
-            const i = Number(index);
+        this.status = "live";
+        for (let [i, { key, connection }] of ShuffleArray([...this.roster.entries()])) {
 
             let hero = connection.player.pawn();
 
@@ -947,19 +984,19 @@ export class GameMode {
 
             this.playerState.SetValue(tostring(i), {
                 connection,
+                key,
                 pID: i,
                 money: 1500,
                 location: 0,
                 jailed: 0,
                 alive: true,
-                heroId:connection.player.pawn()!.hero,
+                heroId: connection.player.pawn()?.hero ?? 0,
             });
         }
 
         
         if (flag("bankruptPlayer")) {
             const alivePlayers = Object.values(this.playerState.GetAllValues()).filter(p => p.alive);
-            // Lua table iteration order is not guaranteed, so index the last slot directly.
             const victimId = (alivePlayers)[alivePlayers.length - 1].pID;
             if (alivePlayers.length >= 3 && victimId !== 0) {
                 const victim = this.playerState.GetValue(tostring(victimId));
@@ -976,6 +1013,18 @@ export class GameMode {
             this.StartRandomAuctionForTesting();
             return;
         }
+        
+        if (flag("autoGameEnd")) {
+            const alivePlayers = Object.values(this.playerState.GetAllValues()).filter(p => p.alive);
+            for (let player of alivePlayers) {
+                if (player.pID == 0) continue;
+                player.alive = false;
+                player.money = 0;
+                this.SavePlayer(player);
+            }
+            this.NextTurn();
+            return;   
+        }
         this.StartTurn();
     }
     // TEMP TEST: same setup as StartAuction, minus the "unowned" turn check, on a random unowned property.
@@ -990,12 +1039,12 @@ export class GameMode {
         const starter = 0;
         print("TEST auction: auctioning", tile.id, "starting with player", starter);
 
-        CustomNetTables.SetTableValue("misc", "current_turn", {type: "auction", pID: starter, rolls: [], property: tile.id});
+        this.net.SetTableValue("misc", "current_turn", {type: "auction", pID: starter, rolls: [], property: tile.id});
         let playerStates: Partial<Record<PlayerID, AuctionPlayerState>> = {};
         for (let player of Object.values(this.playerState.GetAllValues())) {
             playerStates[player.pID] = {hasWithdrawn: !player.alive};
         }
-        CustomNetTables.SetTableValue("misc", "auction", {
+        this.net.SetTableValue("misc", "auction", {
             current_bid: 0,
             current_owner: -1,
             current_bidder: starter,
@@ -1004,7 +1053,7 @@ export class GameMode {
         });
     }
     private RandomiseOwnershipForTesting(): void {
-        const playerCount = Object.keys(players()).length;
+        const playerCount = this.roster.length;
         if (playerCount === 0) return;
         for (const tile of Object.values(TilesObj)) {
             if (!this.IsPurchasableTile(tile)) continue;
@@ -1029,21 +1078,15 @@ export class GameMode {
     }
 
     public GetCurrentPlayerState() {
-        const turnState = CustomNetTables.GetTableValue("misc", "current_turn");
+        const turnState = this.net.GetTableValue("misc", "current_turn");
         const playerState = this.playerState.GetValue(tostring(turnState.pID));
         let out = {...playerState, turnState: {...turnState}};
         return out as ServerPlayerState & {turnState: TurnState};
     }
 
-    public GetStartLocationOfTile(tileId: number) {
-        let tile = findEntitiesByName(TilesReverseLookup[tileId])[0];
-        if (!tile) {
-            throw new Error("Tile not found");
-        }
-        const pos = entityPosition(tile)!;
-        const isCorner = tileId % 10 === 0;
-        const middleOffset = isCorner ? vector.at(100, 100, 0) : vector.at(62.5, 100, 0);
-        return localToWorld(pos.position, pos.facing.yaw, middleOffset);
+    /** False once the player went bankrupt or forfeited; undefined when they are not in this match. */
+    public IsAlive(key: string): boolean | undefined {
+        return Object.values(this.playerState.GetAllValues()).find(ps => ps.key === key)?.alive;
     }
     public SavePlayer(player: ServerPlayerState & {turnState?: TurnState}) {
         let newPlayer = {...player};
@@ -1058,14 +1101,14 @@ export class GameMode {
         this.activePuppet = undefined;
         current.connection.player.watchMovement(false);
         current.connection.player.teleport(vector.at(0,0,500), {pitch: 0, yaw: 0, roll: 0});
-        CustomNetTables.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+        this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
         current.jailed = 3;
         current.location = -1;
         this.SavePlayer(current);
     }
     public LeaveJail() {
         let current = this.GetCurrentPlayerState();
-        let pos = this.GetStartLocationOfTile(10);
+        let pos = GetBoardTileLocation(10);
         // TODO: Make teleport pretty
         this.activePuppet?.pause();
         this.activePuppet = undefined;
@@ -1078,7 +1121,7 @@ export class GameMode {
 
     public StartTurn(preRolled = false) {
         let current = this.GetCurrentPlayerState();
-        print("Turn Start", current.pID);
+        print("Turn Start ", current.pID);
 
         print(current.jailed);
         if (preRolled || current.jailed > 0) {
@@ -1088,11 +1131,11 @@ export class GameMode {
                 let indicatorSpot = (10 + i) % 40;
                 indicators[TilesReverseLookup[indicatorSpot]] = i;
             }
-            CustomNetTables.SetTableValue("misc", "current_turn", {type: "jailed", pID: current.pID, rolls: current.turnState.rolls, indicators, preRolled});
+            this.net.SetTableValue("misc", "current_turn", {type: "jailed", pID: current.pID, rolls: current.turnState.rolls, indicators, preRolled});
         } else {
             let currentPos = current.connection.player.pawn()!.position;
             let currentAngles = current.connection.player.pawn()!.cameraAngles;
-            let destPos = this.GetStartLocationOfTile(current.location);
+            let destPos = GetBoardTileLocation(current.location);
             this.activePuppet = new Puppet(current.connection.player, {
                 stepTicks: 64,
                 x: [currentPos.x, destPos.x],
@@ -1108,7 +1151,7 @@ export class GameMode {
                 let indicatorSpot = (current.location + i) % 40;
                 indicators[TilesReverseLookup[indicatorSpot]] = i;
             }
-            CustomNetTables.SetTableValue("misc", "current_turn", {type: "start", pID: current.pID, rolls: current.turnState.rolls, indicators});
+            this.net.SetTableValue("misc", "current_turn", {type: "start", pID: current.pID, rolls: current.turnState.rolls, indicators});
         }
     }
     public RollDice(player: Player, args: string) {
@@ -1116,7 +1159,6 @@ export class GameMode {
         print("Roll Dice", current.pID);
         DeepPrintTable(current);
 
-        // Anti Cheat, its just this simple
         if (!this.CanActFor(player, current)) {return;}
         const { caps } = this.GetActionContext(current);
         if (!caps.roll) return;
@@ -1126,13 +1168,12 @@ export class GameMode {
         if (flag("tools") && args.length > 0) {
             [dice1,dice2] = args.split(" ").map(val => Number(val));
         }
-        //let dice1 = 4;
-        //let dice2 = 3;
+
         if (current.turnState.type === "auxroll_prompt") {
             let propertyState = this.propertyOwnership.GetValue(TilesReverseLookup[current.location] as PurchasableTiles);
             // TODO: Make more generic
             let value = 10 * (dice1 + dice2);
-            CustomNetTables.SetTableValue("misc", "current_turn", {type: "auxroll_result", pID: current.pID, rolls: current.turnState.rolls, card: current.turnState.card, dice1, dice2, value, potentialBankrupt: propertyState.owner})
+            this.net.SetTableValue("misc", "current_turn", {type: "auxroll_result", pID: current.pID, rolls: current.turnState.rolls, card: current.turnState.card, dice1, dice2, value, potentialBankrupt: propertyState.owner})
             return;
         }
         current.turnState.rolls = [...current.turnState.rolls, {dice1,dice2}];
@@ -1142,10 +1183,10 @@ export class GameMode {
             current.jailed--;
             this.SavePlayer(current);
             if (current.jailed === 0) {
-                CustomNetTables.SetTableValue("misc", "current_turn", current.turnState);
+                this.net.SetTableValue("misc", "current_turn", current.turnState);
                 this.StartTurn(true);
             } else {
-                CustomNetTables.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+                this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
             }
             return;
         } else if (current.jailed > 0) {
@@ -1163,7 +1204,7 @@ export class GameMode {
             dice1,
             dice2,
         }
-        CustomNetTables.SetTableValue("misc", "current_turn", turnState);
+        this.net.SetTableValue("misc", "current_turn", turnState);
 
         if (dice1 === dice2 && turnState.rolls.length >= 3) {
             this.GotoJail();
@@ -1190,7 +1231,7 @@ export class GameMode {
             const goPos = entityPosition(tile)!;
             const goWidth = readField(tile, "CPointClientUIWorldPanel", "m_flWidth", "float32") as number;
             const goHeight = readField(tile, "CPointClientUIWorldPanel", "m_flHeight", "float32") as number;
-            let pos = vector.add(this.GetStartLocationOfTile(0), vector.at(30, 0, 0));
+            let pos = GetBoardTileLocation(0);
             this.goBounds = {minX: goPos.position.x, minY: goPos.position.y, maxX: goPos.position.x + goWidth, maxY: goPos.position.y + goHeight };
             this.goParticle = createParticle({
                 resource: "particles/{addon}/go-square.vpcf",
@@ -1199,13 +1240,13 @@ export class GameMode {
             })
         }
 
-        let prevPosition = this.GetStartLocationOfTile(current.location);
+        let prevPosition = GetBoardTileLocation(current.location);
         let positions = [];
         let angles = [];
         do {            
             const delta = backwards ? -1 : 1;
             current.location = (current.location + delta) % 40;
-            const position = this.GetStartLocationOfTile(current.location);
+            const position = GetBoardTileLocation(current.location);
             positions.push(position);
             angles.push(vector.yawToward(prevPosition, position));
             prevPosition = position;
@@ -1236,8 +1277,6 @@ export class GameMode {
     public FoundHeroForGold() {
         let current = this.GetCurrentPlayerState();
         current.money += 200;
-        //let hero = PlayerResource.GetPlayer(current.pID)?.GetAssignedHero();
-        //hero?.HeroLevelUp(true);
         this.SavePlayer(current);
     }
     public FoundHero() {
@@ -1257,32 +1296,32 @@ export class GameMode {
                 const price = this.CalculateRent(tile, current, propertyState);
                 DeepPrintTable({price, current, a:Number.isNaN(price)});
                 if (Number.isNaN(price) && current.turnState.type === "card_result") {
-                    CustomNetTables.SetTableValue("misc", "current_turn", {pID: current.pID, type: "auxroll_prompt", rolls: current.turnState.rolls, card: current.turnState.card});
+                    this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "auxroll_prompt", rolls: current.turnState.rolls, card: current.turnState.card});
                 } else {
-                    CustomNetTables.SetTableValue("misc", "current_turn", {pID: current.pID, type: "payrent", rolls: current.turnState.rolls, property: tile.id, price, potentialBankrupt: propertyState.owner});
+                    this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "payrent", rolls: current.turnState.rolls, property: tile.id, price, potentialBankrupt: propertyState.owner});
                 }
             }
             else if (propertyState.owner === -1) {
-                CustomNetTables.SetTableValue("misc", "current_turn", {pID: current.pID, type: "unowned", rolls: current.turnState.rolls, property: tile.id});
+                this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "unowned", rolls: current.turnState.rolls, property: tile.id});
             } else {
                 // owner exists but either current player owns it or its mortgaged. skip to endturn state
-                CustomNetTables.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+                this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
             }
         } else if (tile.type === "tax") {
-            CustomNetTables.SetTableValue("misc", "current_turn", {pID: current.pID, type: "payrent", rolls: current.turnState.rolls, property: tile.id, price: tile.cost, potentialBankrupt: -1});
+            this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "payrent", rolls: current.turnState.rolls, property: tile.id, price: tile.cost, potentialBankrupt: -1});
         } else if (tile.type === "card") {
-            CustomNetTables.SetTableValue("misc", "current_turn", {type: "card_prompt", pID: current.pID, rolls: current.turnState.rolls, deck: tile.deck});
+            this.net.SetTableValue("misc", "current_turn", {type: "card_prompt", pID: current.pID, rolls: current.turnState.rolls, deck: tile.deck});
         } else if (tile.id === "gotojail") {
             this.GotoJail();
         } else {
             this.SavePlayer(current);
-            CustomNetTables.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+            this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
         }
     }
 
     public CalculateRent(tile: PropertyDefinition | UtilityDefinition | RailroadDefinition, current: PlayerState, propertyState: PropertyOwnership): number {
         DeepPrintTable({tile, current, propertyState});
-        let turnState = CustomNetTables.GetTableValue("misc", "current_turn");
+        let turnState = this.net.GetTableValue("misc", "current_turn");
         if (propertyState.houseCount === -1) { 
             return 0;
         }
@@ -1352,7 +1391,6 @@ export class GameMode {
         let current = this.GetCurrentPlayerState();
         print("End Turn", current.pID);
 
-        // Anti Cheat, its just this simple
         if (!this.CanActFor(player, current)) {return;}
         const { caps } = this.GetActionContext(current);
         if (!caps.endTurn) return;
@@ -1409,21 +1447,117 @@ export class GameMode {
                 let indicatorSpot = (current.location + i) % 40;
                 indicators[TilesReverseLookup[indicatorSpot]] = i;
             }
-            CustomNetTables.SetTableValue("misc", "current_turn", {type: "start", pID: current.pID, rolls: current.turnState.rolls, indicators});
+            this.net.SetTableValue("misc", "current_turn", {type: "start", pID: current.pID, rolls: current.turnState.rolls, indicators});
         }
     }
-    public NextTurn() {
-        const uiState = CustomNetTables.GetTableValue("misc", "ui_state");
-        if (uiState?.type === "bankrupt_confirm") {
-            CustomNetTables.SetTableValue("misc", "ui_state", { type: "n/a" });
+    private Finish(winner: ServerPlayerState | undefined) {
+        if (this.status !== "live") return;
+        this.status = "postgame";
+        let heroData = winner ? heroes.find(hero => hero.id === winner.heroId) : undefined;
+        this.net.SetTableValue("misc", "current_turn", { pID: winner?.pID ?? -1, rolls: [], type: "postgame", winner_hero: heroData?.name ?? ""});
+        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        this.result = {
+            matchId: this.matchId,
+            winnerKey: winner?.key,
+            winnerHero: heroData?.name,
+            placements: Object.values(this.playerState.GetAllValues())
+                .map(ps => ({ key: ps.key, pID: ps.pID, name: ps.connection.name, heroId: ps.heroId, money: ps.money, alive: ps.alive }))
+                .sort((a, b) => Number(b.alive) - Number(a.alive) || b.money - a.money),
+        };
+        this.CleanupWorld();
+        this.hooks.onPostgame(this, this.result);
+    }
+
+    /**
+     * Removes everything this match put in the world: building props, the go and destination
+     * particles and the active puppet. Runs as soon as postgame starts, so the board is clean
+     * for pregame and the next match while stragglers still look at this match's podium.
+     */
+    public CleanupWorld() {
+        for (const entry of Object.values(this.propMap)) {
+            for (const key of Object.keys(entry) as (keyof PropMapEntry)[]) {
+                entry[key]?.remove();
+                entry[key] = undefined;
+            }
         }
-        let currentTurn = CustomNetTables.GetTableValue("misc", "current_turn");
+        this.goParticle?.remove();
+        this.goParticle = undefined;
+        this.goBounds = undefined;
+        this.destParticle?.remove();
+        this.destParticle = undefined;
+        this.destPos = undefined;
+        const puppet = this.activePuppet;
+        this.activePuppet = undefined;
+        if (puppet) {
+            // Puppet.stop() also removes a bot (see modlock kit/puppet.ts), so only pause a bot's puppet.
+            if (puppet.player.connection()?.bot) puppet.pause();
+            else puppet.stop();
+            puppet.player.watchMovement(false);
+        }
+    }
+
+    /** Last player mapped to this match has gone: drop the tables. Safe to call more than once. */
+    public Dispose() {
+        if (this.status === "disposed") return;
+        this.CleanupWorld();
+        this.net.Clear();
+        this.status = "disposed";
+    }
+
+    /**
+     * A player left the server mid-match (seat ended, not just away). Their estate goes back to
+     * the bank, they are marked out, and the turn moves on if it was theirs.
+     */
+    public ForfeitPlayer(key: string) {
+        if (this.status !== "live") return;
+        const state = Object.values(this.playerState.GetAllValues()).find(ps => ps.key === key);
+        if (!state || !state.alive) return;
+        print("Forfeit", state.pID, key);
+        const market = this.net.GetTableValue("misc", "housing_market");
+        for (const [id, prop] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
+            if (prop.owner !== state.pID) continue;
+            if (prop.houseCount === 5) market.hotels += 1;
+            else if (prop.houseCount > 0) market.houses += prop.houseCount;
+            const entry = this.propMap[id];
+            for (const k of Object.keys(entry) as (keyof PropMapEntry)[]) {
+                entry[k]?.remove();
+                entry[k] = undefined;
+            }
+            this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
+        }
+        this.net.SetTableValue("misc", "housing_market", market);
+        state.money = 0;
+        state.alive = false;
+        this.SavePlayer(state);
+
+        // TODO: an open auction or trade that involves them is not unwound yet.
+        const auction = this.net.GetTableValue("misc", "auction");
+        const auctionEntry = auction?.playerStates?.[state.pID];
+        if (auctionEntry) auctionEntry.hasWithdrawn = true;
+
+        const turn = this.net.GetTableValue("misc", "current_turn");
+        if (turn?.pID === state.pID) {
+            this.activePuppet?.pause();
+            this.activePuppet = undefined;
+            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+            this.NextTurn();
+        } else if (Object.values(this.playerState.GetAllValues()).filter(ps => ps.alive).length <= 1) {
+            this.NextTurn();
+        }
+    }
+
+    public NextTurn() {
+        const uiState = this.net.GetTableValue("misc", "ui_state");
+        if (uiState?.type === "bankrupt_confirm") {
+            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        }
+        let currentTurn = this.net.GetTableValue("misc", "current_turn");
         let playerStates = Object.values(this.playerState.GetAllValues()).filter(player => player.alive);
         print("Have we won yet?", playerStates.length);
-        if (playerStates.length === 1) {
+        if (playerStates.length <= 1) {
             print("Win?");
-            // TODO: Replace with custom postgame as dedi servers instantly turn off when a winner is announced
-            //GameRules.SetGameWinner(PlayerResource.GetPlayer(playerStates[0].pID)!.GetTeam());
+            this.Finish(playerStates[0]);
+            return;
         }
         let nextIndex = currentTurn.pID as number;
         let nextPlayer: PlayerState;
@@ -1434,9 +1568,20 @@ export class GameMode {
         } while (!nextPlayer.alive);
         let savedTurn: TurnState = { pID: nextPlayer.pID, rolls: [], type: "transition"};
         DeepPrintTable(savedTurn);
-        CustomNetTables.SetTableValue("misc", "current_turn", savedTurn);
+        this.net.SetTableValue("misc", "current_turn", savedTurn);
         this.StartTurn();
     }
+}
+
+export function GetBoardTileLocation(tileId: number): Vector {
+    let tile = findEntitiesByName(TilesReverseLookup[tileId])[0];
+    if (!tile) {
+        throw new Error("Tile not found");
+    }
+    const pos = entityPosition(tile)!;
+    const isCorner = tileId % 10 === 0;
+    const middleOffset = isCorner ? vector.at(100, 100, 0) : vector.at(62.5, 100, 0);
+    return localToWorld(pos.position, pos.facing.yaw, middleOffset);
 }
 
 function ShuffleArray<T>(array: T[]): T[] {

@@ -393,6 +393,74 @@
     opacity: 0;
 }
 
+#PostGameScreen {
+    width: 100%;
+    height: 100%;
+    background-image: url("s2r://panorama/images/post_game/postgame_bg_psd.vtex");
+    background-size: cover;
+    background-position: cover;
+}
+#MVPHeroSpotlight {
+    width: 100%;
+    height: 100%;
+    opacity-mask: url("s2r://panorama/images/post_game/mvp_scene_psd.vtex");
+    transform: translateX( -600px );
+    horizontal-align: right;
+}
+
+.MVPTrophySet
+{
+    margin-top: 456px;
+    margin-left: -80px;
+    overflow: noclip;
+    pre-transform-rotate2d: -3deg;
+    transition-property: opacity, transform;
+    transition-duration: 0.5s;
+    transition-delay: 2.0s;
+    transition-timing-function: ease-in-out;
+    flow-children: right;
+}
+.MVPTrophySet .MVPTitle
+{
+    font-size: 72px;
+    text-align: left;
+    color:eggshell;
+    margin-top: 20px;
+    font-family: oracle;
+    font-weight: bold;
+    text-shadow: 0px 0px 20 #070707;
+    opacity-mask: url("s2r://panorama/images/post_game/hero_logo_mask_psd.vtex") 0.2;
+    opacity-mask-scale: 100% 100%;
+    padding: 4px;
+}
+
+.MVPTrophySet .MVPTrophy
+{
+    background-image: url("s2r://panorama/images/post_game/mvp_trophy.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    horizontal-align: left;
+    brightness: 1.9;
+    saturation: 0.9;
+    opacity: 1;
+    width: 180px;
+    height: 240px;
+    img-shadow: 0px 0px 4px #00000088;
+    ui-scale: 50%;
+}
+
+#MVPHeroLogo
+{
+    horizontal-align: center;
+    vertical-align: bottom;
+    opacity-mask: url("s2r://panorama/images/post_game/hero_logo_mask_psd.vtex") 0.8;
+    opacity-mask-scale: 100% 100%;
+    min-width: 400px;
+    max-width: 600px;
+    height: 160px;
+}
+
 #RollDiceButton,
 #PayRentButton,
 #EndturnButton,
@@ -428,6 +496,7 @@
 .OnCardResult,
 .OnAuxRollPrompt,
 .OnAuxRollResult,
+.OnPostGame,
 .OnAuction {
     visibility: collapse;
 }
@@ -437,6 +506,7 @@
 .card_result .OnCardResult,
 .auxroll_prompt .OnAuxRollPrompt,
 .auxroll_result .OnAuxRollResult,
+.postgame .OnPostGame,
 .auction .OnAuction {
     visibility: visible;
 }
@@ -463,4 +533,113 @@
 }
 .poor .inlinegold {
     wash-color: #ffa1a1;
+}
+/* ------------------------------------------------------------------------------------------
+   Session phases (Phase_* on the layout root, from the "session" route).
+   ------------------------------------------------------------------------------------------ */
+
+#LobbyScreen {
+    width: 100%;
+    height: 100%;
+    visibility: collapse;
+}
+.Phase_pregame #LobbyScreen {
+    visibility: visible;
+}
+/* In the lobby the board HUD (and any leftover state from the last match) is hidden. */
+.Phase_pregame #MonopolisHud {
+    visibility: collapse;
+}
+/* Spectators see the board, money table and podium, but never get action buttons. */
+.Phase_spectating #BottomBar,
+.Phase_spectating #PropertyManagement,
+.Phase_spectating #CardPromptButton,
+.Phase_spectating #AuxRollDiceButton,
+.Phase_spectating #CardResultButton,
+.Phase_spectating #AuctionButtons,
+.Phase_spectating #TradeConfirm,
+.Phase_spectating #TradeAcceptButtons {
+    visibility: collapse;
+}
+/* Back to lobby only makes sense on your own podium. */
+#LeavePostgameButton {
+    visibility: collapse;
+    horizontal-align: right;
+    vertical-align: bottom;
+    margin: 0px 60px 60px 0px;
+}
+.Phase_postgame #LeavePostgameButton {
+    visibility: visible;
+}
+
+#LobbyCard {
+    flow-children: down;
+    horizontal-align: left;
+    vertical-align: center;
+    margin-left: 60px;
+    width: 480px;
+    padding: 24px;
+    background-color: #0b0d10d0;
+    border-radius: 6px;
+}
+#LobbyTitle {
+    font-size: 40px;
+    color: white;
+    margin-bottom: 8px;
+}
+#LobbyStatus,
+#LobbyLastResult {
+    font-size: 20px;
+    color: #c8c8c8;
+    margin-bottom: 6px;
+}
+#LobbyPostgamePill {
+    font-size: 18px;
+    color: #f0d080;
+    background-color: #f0d08026;
+    border-radius: 12px;
+    padding: 4px 12px;
+    margin-bottom: 10px;
+}
+#LobbyPlayers {
+    flow-children: down;
+    width: 100%;
+    margin: 8px 0px 16px 0px;
+}
+.LobbyPlayerRow {
+    flow-children: right;
+    width: 100%;
+    height: 40px;
+    margin-bottom: 4px;
+}
+.LobbyPlayerRow CitadelAvatarImage {
+    width: 36px;
+    height: 36px;
+    margin-right: 10px;
+}
+.LobbyPlayerName {
+    width: fill-parent-flow(1.0);
+    font-size: 20px;
+    color: white;
+    vertical-align: center;
+}
+.LobbyPlayerStatus {
+    font-size: 18px;
+    color: #a0a0a0;
+    vertical-align: center;
+}
+.LobbyReady .LobbyPlayerStatus {
+    color: #6fd08c;
+}
+.LobbyPhase_postgame .LobbyPlayerStatus {
+    color: #f0d080;
+}
+.LobbyAway {
+    opacity: 0.5;
+}
+.LobbyYou .LobbyPlayerName {
+    font-weight: bold;
+}
+#ReadyButton.IsReady {
+    wash-color: #c0c0c0;
 }

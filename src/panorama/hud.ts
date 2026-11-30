@@ -33,6 +33,20 @@
     }
 })();
 
+/**
+ * The current value of a route as JSON, or {} when there is none. A route the server cleared (pregame
+ * routes undefined for the match tables) leaves the attribute as "", which JSON.parse would throw on.
+ */
+function ReadRoute(name: string): any {
+    const raw = $.GetContextPanel().GetAttributeString(`modlock_route_${name}`, "");
+    if (raw === "") return {};
+    try {
+        return JSON.parse(raw);
+    } catch (e) {
+        return {};
+    }
+}
+
 Modlock.route("price_definition", (priceDefs) => {
     if (!priceDefs) return;
     let purchasabletiles = Object.entries(TilesObj).filter(([k,v]) => v.type === "property" || v.type === "railroad" || v.type === "utility") as Array<[PurchasableTiles, PropertyDefinition|RailroadDefinition|UtilityDefinition]>;
@@ -43,11 +57,16 @@ Modlock.route("price_definition", (priceDefs) => {
         }
         let tile = tileStr as PurchasableTiles;
 
-        let panel = $.CreatePanel("Panel", $("#PropertyManagement"), `PropertyManagement_${tile}`);
-        panel.BLoadLayoutSnippet("PropertyManagementRow");
-        (panel.FindChildTraverse("PropertyName") as LabelPanel).text = locale[`tile_${tile}`];
-        panel.FindChildTraverse("BuyHouse")?.SetPanelEvent("onactivate", () => AddHouse(tile));
-        panel.FindChildTraverse("SellHouse")?.SetPanelEvent("onactivate", () => RemoveHouse(tile));
+        // price_definition arrives again for every match (pregame clears the match routes) and after a
+        // hot reload, so reuse the panels built last time instead of appending duplicates by id.
+        let panel = $("#PropertyManagement").FindChild(`PropertyManagement_${tile}`);
+        if (!panel) {
+            panel = $.CreatePanel("Panel", $("#PropertyManagement"), `PropertyManagement_${tile}`);
+            panel.BLoadLayoutSnippet("PropertyManagementRow");
+            (panel.FindChildTraverse("PropertyName") as LabelPanel).text = locale[`tile_${tile}`];
+            panel.FindChildTraverse("BuyHouse")?.SetPanelEvent("onactivate", () => AddHouse(tile));
+            panel.FindChildTraverse("SellHouse")?.SetPanelEvent("onactivate", () => RemoveHouse(tile));
+        }
         let colourPanel = panel.FindChildTraverse("PropertyColour");
         if (!colourPanel) return;
         switch (tile) {
@@ -100,7 +119,7 @@ Modlock.route("price_definition", (priceDefs) => {
                 colourPanel.AddClass("white");
                 break;
         }
-        const playerStates = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_player_state", "{}")) as PanoramaPlayerState;
+        const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
         for (let {pID} of Object.values(playerStates)) {
             let playerPropertyContainer = $(`#MoneyPropertyContainer_${pID}`);
             const categoryContainerId = `MoneyPropertyContainer_${pID}_${tileInfo.categoryId}`;
@@ -109,25 +128,27 @@ Modlock.route("price_definition", (priceDefs) => {
                 existingCategoryContainer = $.CreatePanel("Panel", playerPropertyContainer, categoryContainerId);
                 existingCategoryContainer.AddClass("MoneyPropertyCategoryContainer");
             }
-            let propTile = $.CreatePanel("Panel", existingCategoryContainer, `MoneyProperty_${pID}_${tile}`);
-            function CreateTooltip() {
-                const params = `property=${tile}`;
-                $.DispatchEvent(
-                    'UIShowCustomLayoutParametersTooltip',
-                    propTile,
-                    'MonopolisPropertyTooltip',
-                    'file://{resources}/layout/{addon}/property.xml',
-                    params,
-                );
+            if (!existingCategoryContainer.FindChild(`MoneyProperty_${pID}_${tile}`)) {
+                let propTile = $.CreatePanel("Panel", existingCategoryContainer, `MoneyProperty_${pID}_${tile}`);
+                const CreateTooltip = () => {
+                    const params = `property=${tile}`;
+                    $.DispatchEvent(
+                        'UIShowCustomLayoutParametersTooltip',
+                        propTile,
+                        'MonopolisPropertyTooltip',
+                        'file://{resources}/layout/{addon}/property.xml',
+                        params,
+                    );
+                };
+                propTile.SetPanelEvent('onmouseover', CreateTooltip);
+                propTile.SetPanelEvent('onmouseout', function() {
+                    $.DispatchEvent('UIHideCustomLayoutTooltip', propTile, 'MonopolisPropertyTooltip');
+                });
+                propTile.AddClass(`MoneyPropertyCategoryCell`);
+                propTile.AddClass(tileInfo.type === "property" ? tileInfo.category : tileInfo.type);
+                $.CreatePanel("Panel", propTile, "Body");
+                $.CreatePanel("Panel", propTile, "MortgageSlash");
             }
-            propTile.SetPanelEvent('onmouseover', CreateTooltip);
-            propTile.SetPanelEvent('onmouseout', function() {
-                $.DispatchEvent('UIHideCustomLayoutTooltip', propTile, 'MonopolisPropertyTooltip');
-            });
-            propTile.AddClass(`MoneyPropertyCategoryCell`);
-            propTile.AddClass(tileInfo.type === "property" ? tileInfo.category : tileInfo.type);
-            $.CreatePanel("Panel", propTile, "Body");
-            $.CreatePanel("Panel", propTile, "MortgageSlash");
             
             const categoryTradeContainerId = `TradePlayerSlot_${pID}_${tileInfo.categoryId}`;
             let tradePropertyContainer = $(`#TradePropertyContainer_${pID}`);
@@ -136,18 +157,20 @@ Modlock.route("price_definition", (priceDefs) => {
                 existingTradeCategoryContainer = $.CreatePanel("Panel", tradePropertyContainer, categoryTradeContainerId);
                 existingTradeCategoryContainer.AddClass("TradePlayerSlotCategoryContainer");
             }
-            let tradeTile = $.CreatePanel("Panel", existingTradeCategoryContainer, `TradeProperty_${pID}_${tile}`);
+            if (!existingTradeCategoryContainer.FindChild(`TradeProperty_${pID}_${tile}`)) {
+                let tradeTile = $.CreatePanel("Panel", existingTradeCategoryContainer, `TradeProperty_${pID}_${tile}`);
             
-            $.CreatePanel("Panel", tradeTile, "Body");
-            $.CreatePanel("Panel", tradeTile, "MortgageSlash");
-            tradeTile.SetDraggable(true);
-            tradeTile.AddClass(`TradePropertyCategoryCell`);
-            tradeTile.AddClass(tileInfo.type === "property" ? tileInfo.category : tileInfo.type);
-            $.RegisterEventHandler("DragStart", tradeTile, OnTradePropertyDragStart);
-            $.RegisterEventHandler("DragEnd", tradeTile, OnTradePropertyDragEnd);
-            (tradeTile.Data() as any).category = tileInfo.type === "property" ? tileInfo.category : tileInfo.type;
-            (tradeTile.Data() as any).tile = tile;
-            (tradeTile.Data() as any).pID = pID;
+                $.CreatePanel("Panel", tradeTile, "Body");
+                $.CreatePanel("Panel", tradeTile, "MortgageSlash");
+                tradeTile.SetDraggable(true);
+                tradeTile.AddClass(`TradePropertyCategoryCell`);
+                tradeTile.AddClass(tileInfo.type === "property" ? tileInfo.category : tileInfo.type);
+                $.RegisterEventHandler("DragStart", tradeTile, OnTradePropertyDragStart);
+                $.RegisterEventHandler("DragEnd", tradeTile, OnTradePropertyDragEnd);
+                (tradeTile.Data() as any).category = tileInfo.type === "property" ? tileInfo.category : tileInfo.type;
+                (tradeTile.Data() as any).tile = tile;
+                (tradeTile.Data() as any).pID = pID;
+            }
             (existingTradeCategoryContainer.Data() as any).pID = pID;
         }
     }
@@ -164,7 +187,7 @@ Modlock.route("auction", (auction: AuctionState) => {
     $.Msg("Auction| ", auction);
     if (!auction) return;
 
-    const turnState = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_current_turn", "{}")) as TurnState;
+    const turnState = ReadRoute("current_turn") as TurnState;
     if (turnState.type === "auction") {
         const showcaseContainer = $("#AuctionPropertyShowcase");
         showcaseContainer.RemoveAndDeleteChildren();
@@ -187,7 +210,7 @@ Modlock.route("auction", (auction: AuctionState) => {
 
     // TODO: Show who is in vs withdrawn
 
-    const playerStates = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_player_state", "{}")) as PanoramaPlayerState;
+    const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
     for (let bidId = historicalBidCount; bidId < bids.length; bidId++) {
         let bid = bids[bidId];
 
@@ -217,7 +240,7 @@ function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership) {
         existingPanel.AddClass(`Owner_${value.owner}`);
         existingPanel.SetAttributeInt("current_owner", value.owner);
     }
-    const playerStates = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_player_state", "{}")) as PanoramaPlayerState;
+    const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
     for (let {pID} of Object.values(playerStates)) {
         let playerTile = $(`#MoneyProperty_${pID}_${tile}`);
         playerTile.SetHasClass("Unowned", value.owner === -1);
@@ -388,7 +411,7 @@ Modlock.route("current_turn", (turnState: TurnState) => {
             ($("#endturnLabel") as LabelPanel).text = locale["endturn"];
         }
     }
-    const playerStates = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_player_state", "{}")) as PanoramaPlayerState;
+    const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
     let playerState = playerStates[turnState.pID];
 
     switch(turnState.type) {
@@ -401,6 +424,17 @@ Modlock.route("current_turn", (turnState: TurnState) => {
                 }
                 moneyContainer.RemoveClass("Hidden");
             }
+            break;
+        case "postgame":
+            const spotlightContainer = $("#MVPHeroSpotlight");
+            spotlightContainer.AddClass("ShowingHero");
+            spotlightContainer.SwitchClass("hero", turnState.winner_hero);
+            const heroPanel = spotlightContainer.FindChildTraverse("HeroScenePanel") as CitadelHeroScenePanelNewPanel;
+            // Should always exist but preview UI doesn't know what the CitadelHeroSpotlight would be and misses it
+            if (heroPanel) {
+                heroPanel.heroid = playerState.heroId;
+            }
+            ($("#MVPHeroLogo") as CitadelHeroLogoPanel).heroid = playerState.heroId;
             break;
         case "unowned":
             $("#buypropertyLabel").SetDialogVariable("property", locale[`tile_${turnState.property}`]);
@@ -621,7 +655,7 @@ Modlock.route("player_state", (state: PanoramaPlayerState) => {
 
 function AddHouse(tile: PurchasableTiles) {
     $.Msg("Adding house to ", tile);
-    const propertyOwnerships = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_property_ownership", "{}")) as Record<PurchasableTiles, PropertyOwnership>;
+    const propertyOwnerships = ReadRoute("property_ownership") as Record<PurchasableTiles, PropertyOwnership>;
     const property = propertyOwnerships[tile];
     if (!property) return;
     if (property.houseCount > 5) return;
@@ -629,9 +663,136 @@ function AddHouse(tile: PurchasableTiles) {
 }
 function RemoveHouse(tile: PurchasableTiles) {
     $.Msg("Removing house from ", tile);
-    const propertyOwnerships = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_property_ownership", "{}")) as Record<PurchasableTiles, PropertyOwnership>;
+    const propertyOwnerships = ReadRoute("property_ownership") as Record<PurchasableTiles, PropertyOwnership>;
     const property = propertyOwnerships[tile];
     if (!property) return;
     if (property.houseCount < -1) return;
     $.DispatchEvent('CitadelConCommand', `monopolis_requestrenovation ${JSON.stringify({property: tile, houseCount: property.houseCount - 1})}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Session / lobby (route "session", see modlock/session.ts). The phase class on the root decides
+// which screen shows: Phase_pregame -> #LobbyScreen, Phase_postgame -> the podium of the match
+// this player finished, Phase_ingame / Phase_spectating -> the board HUD (spectators get no buttons).
+// ---------------------------------------------------------------------------------------------
+
+let latestSession: SessionView | undefined;
+
+const PHASE_LABEL: Record<SessionPhase, string> = {
+    pregame: "In lobby",
+    ingame: "Playing",
+    spectating: "Watching",
+    postgame: "Viewing results",
+};
+
+/** Clears what the last match left on the HUD, so a player back in the lobby doesn't see its turn state. */
+function ResetMatchHud() {
+    const root = $.GetContextPanel();
+    const currentState = root.GetAttributeString("currentstate", "undefined");
+    if (currentState !== "undefined") root.RemoveClass(currentState);
+    root.SwitchClass("turnType", "lobby");
+    root.SetAttributeString("currentstate", "undefined");
+    const currentTurn = root.GetAttributeInt("currentturn", -1);
+    root.RemoveClass(`Turn_${currentTurn}`);
+    root.RemoveClass("JailDice");
+    root.SetAttributeInt("currentturn", -1);
+    $("#MoneyTable").AddClass("Hidden");
+    for (const row of $("#MoneyTable").Children()) {
+        row.AddClass("Hidden");
+        row.RemoveClass("CurrentTurn");
+    }
+    for (const slot of $("#TradePlayerSlots").Children()) slot.AddClass("Hidden");
+    $("#MVPHeroSpotlight").RemoveClass("ShowingHero");
+    latestTurnState = undefined;
+}
+
+Modlock.route("session", (view: SessionView | undefined) => {
+    // Breadcrumbs: the client has crashed right after connect, so log each step to console.log.
+    $.Msg("Session view ", view ? view.you.phase : "none");
+    if (!view) return;
+    const previous = latestSession;
+    latestSession = view;
+    const root = $.GetContextPanel();
+    root.SwitchClass("phase", `Phase_${view.you.phase}`);
+
+    // Back in the lobby from a match or podium: wipe the old match's HUD state. Pregame gets no
+    // match routes, so nothing overwrites this afterwards. Joining a match never resets here: that
+    // match's routes may already have been applied (current_turn only re-sends on change), and
+    // resetting would clobber them with turnType "lobby". Its own routes replace the old values.
+    // Skipped on the very first view: there is no old match state to clear yet.
+    const changedMatch = previous !== undefined && previous.you.matchId !== view.you.matchId;
+    if (previous !== undefined && view.you.phase === "pregame" && (changedMatch || previous.you.phase !== "pregame")) {
+        ResetMatchHud();
+        $.Msg("Session: reset match HUD");
+    }
+
+    DrawLobby(view);
+    $.Msg("Session: lobby drawn");
+});
+
+/**
+ * Text-only rows, created once per player and updated in place. No native avatar panels and no
+ * delete-and-recreate on every update (the first version rebuilt CitadelAvatarImage rows on each
+ * route change, a suspect for the access violation right after connect).
+ */
+function DrawLobby(view: SessionView) {
+    const list = $("#LobbyPlayers");
+    const seen: Record<string, boolean> = {};
+    for (const p of view.players) {
+        const id = `LobbyPlayer_${p.key.replace(/[^A-Za-z0-9_]/g, "_")}`;
+        seen[id] = true;
+        let row = list.FindChild(id);
+        if (!row) {
+            row = $.CreatePanel("Panel", list, id);
+            row.AddClass("LobbyPlayerRow");
+            const name = $.CreatePanel("Label", row, "LobbyPlayerName");
+            name.AddClass("LobbyPlayerName");
+            const status = $.CreatePanel("Label", row, "LobbyPlayerStatus");
+            status.AddClass("LobbyPlayerStatus");
+        }
+        row.SwitchClass("lobbyphase", `LobbyPhase_${p.phase}`);
+        row.SetHasClass("LobbyReady", p.ready);
+        row.SetHasClass("LobbyAway", p.away);
+        row.SetHasClass("LobbyYou", p.key === view.you.key);
+        (row.FindChild("LobbyPlayerName") as LabelPanel).text = p.bot ? `${p.name} (bot)` : p.name;
+        let text = PHASE_LABEL[p.phase];
+        if (p.phase === "pregame" && p.ready) text = "Ready";
+        if (p.away) text += " (away)";
+        (row.FindChild("LobbyPlayerStatus") as LabelPanel).text = text;
+    }
+    for (const row of list.Children()) {
+        if (!seen[row.id]) row.DeleteAsync(0);
+    }
+
+    const pill = $("#LobbyPostgamePill") as LabelPanel;
+    pill.SetHasClass("Hidden", view.postgameCount === 0);
+    pill.text = view.postgameCount === 1 ? "1 player still viewing results" : `${view.postgameCount.toFixed(0)} players still viewing results`;
+
+    const status = $("#LobbyStatus") as LabelPanel;
+    if (view.liveMatchId !== -1) status.text = "A match is in progress";
+    else if (view.countdown >= 0) status.text = `Starting in ${view.countdown.toFixed(0)}...`;
+    else status.text = "Waiting for everyone to ready up";
+
+    const last = $("#LobbyLastResult") as LabelPanel;
+    last.SetHasClass("Hidden", !view.lastResult || view.lastResult.winnerName === "");
+    if (view.lastResult) last.text = `Last match won by ${view.lastResult.winnerName}`;
+
+    ($("#ReadyLabel") as LabelPanel).text = view.you.ready ? "Not ready" : "Ready";
+    $("#ReadyButton").SetHasClass("IsReady", view.you.ready);
+}
+
+/** Lobby actions go through Modlock.press (authenticated, only while this HUD is shown); the console command is the fallback. */
+function SendLobbyAction(action: string, fallbackCommand: string) {
+    if (!Modlock.press(action)) {
+        $.DispatchEvent('CitadelConCommand', fallbackCommand);
+    }
+}
+
+function LeavePostgame() {
+    SendLobbyAction("leave_postgame", "monopolis_leavepostgame");
+}
+
+function ToggleReady() {
+    const ready = latestSession?.you.ready ?? false;
+    SendLobbyAction(ready ? "unready" : "ready", ready ? "monopolis_unready" : "monopolis_ready");
 }
