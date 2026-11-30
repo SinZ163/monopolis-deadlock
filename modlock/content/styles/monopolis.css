@@ -146,18 +146,15 @@
 #ExampleCorner {
     width: 500px;
     height: 500px;
-    /* Using a background image already in dota */
-    background-color: white;
-
-    border-color: black;
-    border-width: 2px;
-    border-style: solid;
 
     horizontal-align: center;
     vertical-align: center;
+
+    pre-transform-rotate2d: -45deg;
 }
 
 #CornerTextAbove, #CornerTextBelow {
+    horizontal-align: center;
     font-size: 33px;
     text-align: center;
     font-weight: bold;
@@ -165,15 +162,9 @@
     color: offBlack;
     text-shadow: 0px 0px 12px 0 black;
 
-    x: 100px;
-    y: 100px;
-
-    pre-transform-rotate2d: -45deg;
-
 }
 #CornerTextBelow {
-    x: 350px;
-    y: 350px;
+    vertical-align: bottom;
 }
 
 #CornerImage {
@@ -181,10 +172,8 @@
     height: 250px;
     padding: 5px;
 
-    x: 125px;
-    y: 125px;
-
-    pre-transform-rotate2d: -45deg;
+    horizontal-align: center;
+    vertical-align: center;
 
     img-shadow: 0px 0px 0px 4.0 offBlack;
 }

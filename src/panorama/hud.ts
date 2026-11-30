@@ -179,7 +179,7 @@ Modlock.route("price_definition", (priceDefs) => {
 Modlock.route("property_ownership", (ownership: Record<PurchasableTiles, PropertyOwnership>) => {
     if (!ownership) return;
     for (let [key, property] of Object.entries(ownership)) {
-        OnPropertyChanged(key as PurchasableTiles, property);
+        OnPropertyChanged(key as PurchasableTiles, property, ownership);
     }
 });
 
@@ -227,7 +227,7 @@ Modlock.route("auction", (auction: AuctionState) => {
     $("#AuctionScreen").SetAttributeInt("historicalBids", bids.length);
 });
 
-function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership) {
+function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, ownership: Record<PurchasableTiles, PropertyOwnership>) {
     let existingPanel = $(`#PropertyManagement_${tile}`);
     if (!existingPanel) {
         return;
@@ -241,6 +241,9 @@ function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership) {
         existingPanel.SetAttributeInt("current_owner", value.owner);
     }
     const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
+    const tileDef = TilesObj[tile] as PropertyDefinition | RailroadDefinition | UtilityDefinition;
+    const group = getColourGroupInfo(tileDef, value.owner, id => ownership[id]);
+    const groupLocked = value.owner > -1 && group.isMonopoly && group.hasImprovements;
     for (let {pID} of Object.values(playerStates)) {
         let playerTile = $(`#MoneyProperty_${pID}_${tile}`);
         playerTile.SetHasClass("Unowned", value.owner === -1);
@@ -250,9 +253,15 @@ function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership) {
         let tradeTile = $(`#TradeProperty_${pID}_${tile}`);
         tradeTile.SetHasClass("Unowned", value.owner === -1);
         tradeTile.SetHasClass("Owner", value.owner === pID);
-        tradeTile.SetHasClass("Upgrades", value.houseCount > 0);
         tradeTile.SetHasClass("Mortgaged", value.houseCount === -1);
         tradeTile.SetHasClass("Owned", value.owner > -1 && value.owner !== pID);
+    }
+    // Mark every title in a developed monopoly so vacant sisters cannot be dragged either.
+    for (const title of group.titles) {
+        for (let {pID} of Object.values(playerStates)) {
+            const cell = $(`#TradeProperty_${pID}_${title.id}`);
+            if (cell) cell.SetHasClass("GroupLocked", groupLocked && pID === value.owner);
+        }
     }
     // TODO: Proper naming convention for houses / hotels
     // TODO: Block + and - buttons in correct conditions

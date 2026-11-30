@@ -110,6 +110,12 @@
     brightness: 0.45;
 }
 
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.GroupLocked {
+    saturation: 0.35;
+    brightness: 0.6;
+    opacity: 0.75;
+}
+
 .TradePropertyCategoryCell.brown #Body {
     background-color: brown;
 }

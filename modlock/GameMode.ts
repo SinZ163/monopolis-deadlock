@@ -68,7 +68,7 @@ function localToWorld(origin: Vector, yawDeg: number, local: Vector): Vector {
 }
 
 // The shared file is a Panorama script, not an ES module with named exports.
-const { TilesObj, TradeStateStatus, getDebt, allowedActions } = globalThis.MonopolisCommon;
+const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo } = globalThis.MonopolisCommon;
 
 const TilesReverseLookup: Record<number,Tiles> = Object.fromEntries(Object.entries(TilesObj).map<[number, Tiles]>(val => [val[1].index, val[0] as Tiles]));
 
@@ -245,10 +245,15 @@ export class GameMode {
                     toast(currentTrader.connection.player, "#monpolis_trade_dead");
                     return;
                 }
-                if (propertyState.houseCount > 0) {
-                    toast(currentTrader.connection.player, "#monopolis_trade_improvement");
-                    return;
+                const propDefinition = TilesObj[event.property];
+                if (propDefinition.type === "property") {
+                    const group = getColourGroupInfo(propDefinition, propertyState.owner, id => this.propertyOwnership.GetValue(id));
+                    if (group.isMonopoly && group.hasImprovements) {
+                        toast(currentTrader.connection.player, "#monopolis_trade_improvement");
+                        return;
+                    }
                 }
+                
                 // don't duplicate
                 if (tradeState.offers.find(offer => offer.type === "property" && offer.property === event.property)) {
                     toast(currentTrader.connection.player, "#monopolis_trade_inoffer");
@@ -589,24 +594,8 @@ export class GameMode {
         }
 
         if (tile.type === "property") {
-            let properties = Object.values(TilesObj).filter(row => row.type === "property" && row.category === (tile as PropertyDefinition).category) as PropertyDefinition[];
-            let owners = properties.map(row => [row, this.propertyOwnership.GetValue(row.id)]) as [PropertyDefinition, PropertyOwnership][];
-            let isMonopoly = true;
-            let minHouseCount = Number.MAX_SAFE_INTEGER;
-            let maxHouseCount = -1 * Number.MAX_SAFE_INTEGER;
-            for (let owner of owners) {
-                if (owner[1].owner !== propertyState.owner) {
-                    isMonopoly = false;
-                } else {
-                    if (owner[1].houseCount < minHouseCount) {
-                        minHouseCount = owner[1].houseCount;
-                    }
-                    if (owner[1].houseCount > maxHouseCount) {
-                        maxHouseCount = owner[1].houseCount;
-                    }
-                }
-            }
-            let currentDelta = maxHouseCount - minHouseCount;
+            const group = getColourGroupInfo(tile, propertyState.owner, id => this.propertyOwnership.GetValue(id));
+            let currentDelta = group.maxHouseCount - group.minHouseCount;
             if (currentDelta > 1) {
                 print("Wait what, this is illegal.");
                 return;
@@ -624,12 +613,12 @@ export class GameMode {
                 print("Illegal");
                 return;
             }
-            if (currentDelta > 0 && (event.houseCount > maxHouseCount || event.houseCount < minHouseCount)) {
+            if (currentDelta > 0 && (event.houseCount > group.maxHouseCount || event.houseCount < group.minHouseCount)) {
                 toast(current.connection.player, "#monopolis_property_buildevenly");
                 return;
             }
             // If you don't have the monopoly fuck off
-            if (event.houseCount > 0 && !isMonopoly) {
+            if (event.houseCount > 0 && !group.isMonopoly) {
                 toast(current.connection.player, "#monopolis_property_needmonopoly");
                 return;
             }
@@ -1325,20 +1314,11 @@ export class GameMode {
         if (propertyState.houseCount === -1) { 
             return 0;
         }
+        const group = getColourGroupInfo(tile, propertyState.owner, id => this.propertyOwnership.GetValue(id));
         if (tile.type === "property") {
-            let properties = Object.values(TilesObj).filter(row => row.type === "property" && row.category === tile.category) as PropertyDefinition[];
-            let owners = properties.map(row => [row, this.propertyOwnership.GetValue(row.id)]) as [PropertyDefinition, PropertyOwnership][];
-            DeepPrintTable(owners);
-            let isMonopoly = true;
-            for (let owner of owners) {
-                if (owner[1].owner !== propertyState.owner) {
-                    print(owner);
-                    isMonopoly = false;
-                    break;
-                }
-            }
-            print(isMonopoly);
-            if (isMonopoly) {
+            DeepPrintTable(group);
+            print(group.isMonopoly);
+            if (group.isMonopoly) {
                 switch(propertyState.houseCount) {
                     case 5:
                         return tile.hotelPrice;
@@ -1357,14 +1337,7 @@ export class GameMode {
             return tile.rentPrice;
         }
         else if (tile.type === "railroad") {
-            let railroads = [
-                this.propertyOwnership.GetValue("railroad1"),
-                this.propertyOwnership.GetValue("railroad2"),
-                this.propertyOwnership.GetValue("railroad3"),
-                this.propertyOwnership.GetValue("railroad4")
-            ];
-            let ownedRailroads = railroads.filter(railroad => railroad.owner === propertyState.owner).length;
-            let price = tile.prices[ownedRailroads - 1];
+            let price = tile.prices[group.ownedCount - 1];
             if (turnState.type === "card_result" && turnState.card.type === "teleport_category") {
                 return price * 2;
             }
@@ -1373,12 +1346,7 @@ export class GameMode {
             DeepPrintTable({turnState});
             if (turnState.type === "diceroll") {
                 let diceSum = turnState.dice1 + turnState.dice2;
-                let railroads = [
-                    this.propertyOwnership.GetValue("utility1"),
-                    this.propertyOwnership.GetValue("utility2"),
-                ];
-                let ownedUtilities = railroads.filter(railroad => railroad.owner === propertyState.owner).length;
-                return tile.multipliers[ownedUtilities - 1] * diceSum;
+                return tile.multipliers[group.ownedCount - 1] * diceSum;
             } else if (turnState.type === "card_result") {
                 return NaN;
             } else {

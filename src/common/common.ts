@@ -699,6 +699,63 @@ function allowedActions(opts: {
     };
 }
 
+/** Ownership and building state of a colour group, railroad set, or utility pair. */
+interface ColourGroupInfo {
+    titles: Array<PropertyDefinition | RailroadDefinition | UtilityDefinition>;
+    /** How many titles in the group are owned by the reference owner. */
+    ownedCount: number;
+    /** True when the reference owner holds every title in the group. */
+    isMonopoly: boolean;
+    /** True when any of the reference owner's titles has a house or hotel. */
+    hasImprovements: boolean;
+    /** True when any of the reference owner's titles is mortgaged. */
+    hasMortgaged: boolean;
+    /** Lowest houseCount among the reference owner's titles in the group. */
+    minHouseCount: number;
+    /** Highest houseCount among the reference owner's titles in the group. */
+    maxHouseCount: number;
+}
+
+/**
+ * Scan the colour group (or railroad/utility set) that `tile` belongs to.
+ * Improvement, mortgage, and min/max house counts only include titles owned
+ * by `referenceOwner`, matching the existing renovation and trade scans.
+ */
+function getColourGroupInfo(
+    tile: PropertyDefinition | RailroadDefinition | UtilityDefinition,
+    referenceOwner: PlayerID,
+    ownershipOf: (id: PurchasableTiles) => PropertyOwnership,
+): ColourGroupInfo {
+    const titles = Object.values(TilesObj).filter((row): row is PropertyDefinition | RailroadDefinition | UtilityDefinition => {
+        if (tile.type === "property") {
+            return row.type === "property" && row.category === tile.category;
+        }
+        return row.type === tile.type;
+    });
+
+    let isMonopoly = true;
+    let hasImprovements = false;
+    let hasMortgaged = false;
+    let ownedCount = 0;
+    let minHouseCount = Number.MAX_SAFE_INTEGER;
+    let maxHouseCount = -1 * Number.MAX_SAFE_INTEGER;
+
+    for (const title of titles) {
+        const ownership = ownershipOf(title.id);
+        if (ownership.owner !== referenceOwner) {
+            isMonopoly = false;
+            continue;
+        }
+        ownedCount++;
+        if (ownership.houseCount > 0) hasImprovements = true;
+        if (ownership.houseCount === -1) hasMortgaged = true;
+        if (ownership.houseCount < minHouseCount) minHouseCount = ownership.houseCount;
+        if (ownership.houseCount > maxHouseCount) maxHouseCount = ownership.houseCount;
+    }
+
+    return { titles, ownedCount, isMonopoly, hasImprovements, hasMortgaged, minHouseCount, maxHouseCount };
+}
+
 // Keep this file a plain script for Panorama's ordered layout includes.
 // An explicit global also survives module scoping and tree-shaking in modlock.
 declare var MonopolisCommon: {
@@ -707,5 +764,6 @@ declare var MonopolisCommon: {
     TradeStateStatus: typeof TradeStateStatus;
     getDebt: typeof getDebt;
     allowedActions: typeof allowedActions;
+    getColourGroupInfo: typeof getColourGroupInfo;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo };

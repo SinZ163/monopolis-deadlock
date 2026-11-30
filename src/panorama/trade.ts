@@ -1,7 +1,10 @@
 function OnTradePropertyDragStart(panel: Panel, callback: any) {
     $.Msg("DragStart", panel);
     $.Msg("DragStart2", callback);
-    if (panel.BHasClass("Owner") || panel.BHasClass("Mortgaged")) {
+    if (panel.BHasClass("GroupLocked")) {
+        return false;
+    }
+    if (panel.BHasClass("Owner")) {
         let displayPanel = $.CreatePanel("Panel", panel, "TradeDragImage");
         (displayPanel.Data() as any).tile = (panel.Data() as any).tile;
         (displayPanel.Data() as any).category = (panel.Data() as any).category;
