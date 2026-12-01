@@ -374,6 +374,51 @@ Modlock.route("ui_state", (state: UIState) => {
 });
 
 
+function setRepairsBreakdownLine(id: string, text: string | undefined) {
+    const label = $(`#${id}`) as LabelPanel;
+    if (!text) {
+        label.text = "";
+        label.AddClass("Hidden");
+        return;
+    }
+    label.text = text;
+    label.RemoveClass("Hidden");
+}
+
+function fillRepairsTerm(key: string, count: number, rate: number): string {
+    return locale[key]
+        .replaceAll("{d:count}", count.toFixed(0))
+        .replaceAll("{d:rate}", rate.toFixed(0))
+        .replaceAll("{d:subtotal}", (count * rate).toFixed(0));
+}
+
+function showRepairsBreakdown(turn: RepairsCardResultState) {
+    const { houses, hotels } = turn.repairs;
+    if (houses === 0 && hotels === 0) {
+        setRepairsBreakdownLine("CardRepairsHouses", undefined);
+        setRepairsBreakdownLine("CardRepairsHotels", undefined);
+        setRepairsBreakdownLine("CardRepairsNone", locale["card_repairs_none"]);
+    } else {
+        const houseText = houses > 0
+            ? fillRepairsTerm(houses === 1 ? "card_repairs_house" : "card_repairs_houses", houses, turn.card.house)
+            : undefined;
+        const hotelText = hotels > 0
+            ? fillRepairsTerm(hotels === 1 ? "card_repairs_hotel" : "card_repairs_hotels", hotels, turn.card.hotel)
+            : undefined;
+        setRepairsBreakdownLine("CardRepairsHouses", houseText);
+        setRepairsBreakdownLine("CardRepairsHotels", hotelText);
+        setRepairsBreakdownLine("CardRepairsNone", undefined);
+    }
+    ($("#CardRepairsBreakdown") as Panel).RemoveClass("Hidden");
+}
+
+function hideRepairsBreakdown() {
+    setRepairsBreakdownLine("CardRepairsHouses", undefined);
+    setRepairsBreakdownLine("CardRepairsHotels", undefined);
+    setRepairsBreakdownLine("CardRepairsNone", undefined);
+    ($("#CardRepairsBreakdown") as Panel).AddClass("Hidden");
+}
+
 Modlock.route("current_turn", (turnState: TurnState) => {
     $.Msg("CurrentTurn", turnState);
     if (!turnState) return;
@@ -469,6 +514,9 @@ Modlock.route("current_turn", (turnState: TurnState) => {
             break;
         case "card_result":
         case "auxroll_result":
+            if (turnState.type === "card_result") {
+                ($("#CardDeckType") as LabelPanel).text = locale[`deck_${turnState.deck}`];
+            }
             let colourClass = "";
             $("#CardResultButton").RemoveClass("green");
             $("#CardResultButton").RemoveClass("red");
@@ -514,10 +562,13 @@ Modlock.route("current_turn", (turnState: TurnState) => {
                         text = text.replaceAll("{d:total}", value.toFixed(0));
                     }
                     break;
-                case "repairs":
+                case "repairs": {
                     resultText = resultText.replaceAll("{d:house}", turnState.card.house.toFixed(0))
                                         .replaceAll("{d:hotel}", turnState.card.hotel.toFixed(0));
+                    if (!isRepairsCardResult(turnState)) break;
+                    text = text.replaceAll("{d:value}", turnState.repairs.amount.toFixed(0));
                     break;
+                }
                 case "teleport":
                     resultText = resultText.replaceAll("{s:dest}", locale["tile_" + turnState.card.dest]);
                     break;
@@ -531,9 +582,13 @@ Modlock.route("current_turn", (turnState: TurnState) => {
                     }
             }
             
-            // TODO: Repairs!
             ($("#CardResultText") as LabelPanel).text = resultText;
             ($("#CardResultButtonText") as LabelPanel).text = text;
+            if (isRepairsCardResult(turnState)) {
+                showRepairsBreakdown(turnState);
+            } else {
+                hideRepairsBreakdown();
+            }
             
             if (colourClass !== "") {
                 $("#CardResultButton").AddClass(colourClass);

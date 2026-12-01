@@ -160,7 +160,14 @@
             <Panel id="PropertyManagement" />
             <Panel id="CardScreen" class="OnCardPrompt OnCardResult OnAuxRollPrompt OnAuxRollResult">
                 <Label id="CardDeckType" />
-                <Label id="CardResultText" class="OnCardResult OnAuxRollPrompt OnAuxRollResult"  html="true" />
+                <Panel id="CardResultBody" class="OnCardResult OnAuxRollPrompt OnAuxRollResult">
+                    <Label id="CardResultText" html="true" />
+                    <Panel id="CardRepairsBreakdown" class="Hidden">
+                        <Label id="CardRepairsHouses" class="Hidden" html="true" />
+                        <Label id="CardRepairsHotels" class="Hidden" html="true" />
+                        <Label id="CardRepairsNone" class="Hidden" html="true" />
+                    </Panel>
+                </Panel>
                 <Image id="CardPromptImage" class="OnCardPrompt" />
                 <Panel id="CardPromptButton" class="ButtonContainer green OnCardPrompt">
                     <Button class="Choice" onactivate="DrawCard()">

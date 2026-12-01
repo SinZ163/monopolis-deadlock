@@ -537,45 +537,50 @@ const locale: Record<string,string> = {
 
     "card_money_gain": "Gain <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}",
     "card_money_gain_others": "Gain <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:total}",
-    "card_money_lose": "Pay {d:value}",
+    "card_money_lose": "Pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}",
     "card_money_lose_others": "Pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:total}",
-    "card_repairs": "Pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:var1} ({d:var2} houses, {d:var3} hotels)",
+    "card_repairs": "Pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}",
+    "card_repairs_house": "{d:count} house × <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:rate}</span> = <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:subtotal}</span>",
+    "card_repairs_houses": "{d:count} houses × <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:rate}</span> = <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:subtotal}</span>",
+    "card_repairs_hotel": "{d:count} hotel × <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:rate}</span> = <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:subtotal}</span>",
+    "card_repairs_hotels": "{d:count} hotels × <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:rate}</span> = <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:subtotal}</span>",
+    "card_repairs_none": "You have no houses or hotels.",
 
     "card_teleport": "OK",
     "card_teleport_category": "OK",
     "card_teleport_relative": "OK",
     "card_jail": "OK",
 
-    "card_jail_text": "Go to Jail. Go directly to Jail. Do not pass GO, do not collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />200.",
+    "card_jail_text": "Go to Jail. Go directly to Jail. Do not pass GO, do not collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060200</span>.",
     "card_fuckjail_text": "Get out of Jail Free. This card may be kept until needed, or traded/sold.",
 
-    "card_adv": "Advance to {s:dest}. If you pass Go, collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />200.",
-    "card_adv_go": "Advance to {s:dest}. (Collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />200)",
-    "card_adv_railroad1": "Take a trip to {s:dest}. If you pass Go, collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />200.",
+    "card_adv": "Advance to {s:dest}. If you pass Go, collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060200</span>.",
+    "card_adv_go": "Advance to {s:dest}. (Collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060200</span>)",
+    "card_adv_railroad1": "Take a trip to {s:dest}. If you pass Go, collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060200</span>.",
     "card_adv_blue2": "Take a walk on the {s:dest}.",
     "card_adv_utility": "Advance token to the nearest Utility. If unowned, you may buy it from the Bank. If owned, throw dice and pay owner a total 10 times the amount thrown.",
     "card_adv_railroad": "Advance to the next Railroad. If unowned, you may buy it from the Bank. If owned, pay the owner twice the rent to which they are otherwise entitled. If railroad is unowned, you may buy it from the Bank.",
     "card_adv_relative_back": "Go back {d:value} spaces.",
 
-    "CHANCE_BankDividend": "Bank pays you dividend of <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "CHANCE_GeneralRepairs": "Make general repairs on all your property: For each house pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:house}, For each hotel pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:hotel}.",
-    "CHANCE_Speeding": "Speeding fine <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}",
-    "CHANCE_Chairman": "You have been elected Chairman of the Board.<br> Pay each player <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "CHANCE_BuildingLoan": "Your building loan matures. Receive <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
+    "CHANCE_BankDividend": "Bank pays you dividend of <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "CHANCE_GeneralRepairs": "Make general repairs on all your property: For each house pay <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:house}</span>, For each hotel pay <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:hotel}</span>.",
+    "CHANCE_Speeding": "Speeding fine <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>",
+    "CHANCE_Chairman": "You have been elected Chairman of the Board.<br> Pay each player <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "CHANCE_BuildingLoan": "Your building loan matures. Receive <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
 
-    "COMMUNITYCHEST_BankError": "Bank error in your favor. Collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_Doctor": "Doctor's fees. Pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_Stock": "From sale of stock you get <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_HolidaySeason": "Holiday Fund matures. Receive <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_Income": "Income tax refund. Collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_Birthday": "It is your birthday. Collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value} from every player.",
-    "COMMUNITYCHEST_LifeInsurance": "Life insurance matures - Collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_Hospital": "Hospital Fees. Pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_School": "School fees. Pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_Consultancy": "Receive <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value} consultancy fee.",
-    "COMMUNITYCHEST_StreetRepairs": "You are assessed for street repairs: Pay <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:house} per house and <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:hotel} per hotel you own.",
-    "COMMUNITYCHEST_Beauty": "You have won second prize in a beauty contest. Collect <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
-    "COMMUNITYCHEST_Inherit": "You inherit <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:value}.",
+    "COMMUNITYCHEST_BankError": "Bank error in your favor. Collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_Doctor": "Doctor's fees. Pay <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_Stock": "From sale of stock you get <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_HolidaySeason": "Holiday Fund matures. Receive <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_Income": "Income tax refund. Collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_Birthday": "It is your birthday. Collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span> from every player.",
+    "COMMUNITYCHEST_LifeInsurance": "Life insurance matures - Collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_Hospital": "Hospital Fees. Pay <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_School": "School fees. Pay <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_Consultancy": "Receive <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span> consultancy fee.",
+    "COMMUNITYCHEST_StreetRepairs": "You are assessed for street repairs: Pay <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:house}</span> per house and <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:hotel}</span> per hotel you own.",
+    "COMMUNITYCHEST_Beauty": "You have won second prize in a beauty contest. Collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
+    "COMMUNITYCHEST_Inherit": "You inherit <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060{d:value}</span>.",
 
     "monopolis_propertymanagement_mortgaged": "Mortgaged",
     "monopolis_propertymanagement_owned": "Owned",
@@ -626,6 +631,10 @@ interface ActionCaps {
     roll: boolean;
 }
 
+function isRepairsCardResult(turn: TurnState): turn is RepairsCardResultState {
+    return turn.type === "card_result" && turn.card.type === "repairs";
+}
+
 function moneyLoseAmount(turn: CardResultState, players: readonly PlayerState[]): number {
     const card = turn.card;
     if (card.type === "money_lose") return card.value;
@@ -639,7 +648,6 @@ function moneyLoseAmount(turn: CardResultState, players: readonly PlayerState[])
 function getDebt(
     turn: TurnState,
     players: readonly PlayerState[],
-    _properties?: Readonly<Record<string, PropertyOwnership>>,
 ): DebtInfo | undefined {
     if (turn.type === "payrent") {
         return { amount: turn.price, creditor: turn.potentialBankrupt, reason: "payrent" };
@@ -647,10 +655,14 @@ function getDebt(
     if (turn.type === "auxroll_result") {
         return { amount: turn.value, creditor: turn.potentialBankrupt, reason: "auxroll" };
     }
+    if (isRepairsCardResult(turn)) {
+        const amount = turn.repairs.amount;
+        if (amount > 0) return { amount, creditor: -1, reason: "repairs" };
+        return undefined;
+    }
     if (turn.type === "card_result") {
         const amount = moneyLoseAmount(turn, players);
         if (amount > 0) return { amount, creditor: -1, reason: "card_fee" };
-        // future: repairs via _properties
     }
     // Mandatory jail fine only; optional early pay (!preRolled) does not force debt/bankruptcy.
     if (turn.type === "jailed" && turn.preRolled) {
@@ -664,7 +676,6 @@ function allowedActions(opts: {
     ui: UIState;
     player: PlayerState;
     players: readonly PlayerState[];
-    properties?: Readonly<Record<string, PropertyOwnership>>;
 }): ActionCaps {
     const none: ActionCaps = {
         pay: false,
@@ -680,7 +691,7 @@ function allowedActions(opts: {
         return none;
     }
 
-    const debt = getDebt(opts.turn, opts.players, opts.properties);
+    const debt = getDebt(opts.turn, opts.players);
     const inDebt = !!debt && opts.player.money < debt.amount;
     const canPayDebt = !!debt && opts.player.money >= debt.amount;
     const canPayEarlyJail = opts.turn.type === "jailed" && !opts.turn.preRolled && opts.player.money >= 50;
@@ -765,5 +776,6 @@ declare var MonopolisCommon: {
     getDebt: typeof getDebt;
     allowedActions: typeof allowedActions;
     getColourGroupInfo: typeof getColourGroupInfo;
+    isRepairsCardResult: typeof isRepairsCardResult;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult };

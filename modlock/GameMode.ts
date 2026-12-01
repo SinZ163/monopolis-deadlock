@@ -30,7 +30,7 @@ const CardDeck: Record<Deck, CardAction[]> = {
         //{type: "fuckjail", text: "card_fuckjail_text"},
         {type: "teleport_relative", value: -3, text: "card_adv_relative_back"},
         {type: "jail", text: "card_jail_text"},
-        //{type: "repairs", house: 25, hotel: 100, text: "CHANCE_GeneralRepairs"},
+        {type: "repairs", house: 25, hotel: 100, text: "CHANCE_GeneralRepairs"},
         {type: "money_lose", value: 15, text: "CHANCE_Speeding"},
         {type: "teleport", dest: "railroad1", text: "card_adv_railroad1"},
         {type: "teleport", dest: "blue2", text: "card_adv_blue2"},
@@ -51,7 +51,7 @@ const CardDeck: Record<Deck, CardAction[]> = {
         {type: "money_lose", value: 50, text: "COMMUNITYCHEST_Hospital"},
         {type: "money_lose", value: 50, text: "COMMUNITYCHEST_School"},
         {type: "money_gain", value: 25, text: "COMMUNITYCHEST_Consultancy"},
-        //{type: "repairs", house: 40, hotel: 115, text: "COMMUNITYCHEST_StreetRepairs"},
+        {type: "repairs", house: 40, hotel: 115, text: "COMMUNITYCHEST_StreetRepairs"},
         {type: "money_gain", value: 10, text: "COMMUNITYCHEST_Beauty"},
         {type: "money_gain", value: 100, text: "COMMUNITYCHEST_Inherit"},
     ],
@@ -68,9 +68,27 @@ function localToWorld(origin: Vector, yawDeg: number, local: Vector): Vector {
 }
 
 // The shared file is a Panorama script, not an ES module with named exports.
-const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo } = globalThis.MonopolisCommon;
+const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult } = globalThis.MonopolisCommon;
 
 const TilesReverseLookup: Record<number,Tiles> = Object.fromEntries(Object.entries(TilesObj).map<[number, Tiles]>(val => [val[1].index, val[0] as Tiles]));
+
+/** Count houses (1-4) and hotels (5) on the owner's colour-property titles, then the repairs fee. Mortgaged (-1) and vacant (0) count as nothing. Railroads and utilities are ignored. */
+function getRepairsAssessment(
+    card: RepairsCardAction,
+    owner: PlayerID,
+    properties: Readonly<Record<string, PropertyOwnership>>,
+): RepairsCardResultState["repairs"] {
+    let houses = 0;
+    let hotels = 0;
+    for (const [id, ownership] of Object.entries(properties)) {
+        if (!ownership || ownership.owner !== owner) continue;
+        const tile = TilesObj[id as Tiles];
+        if (!tile || tile.type !== "property") continue;
+        if (ownership.houseCount === 5) hotels += 1;
+        else if (ownership.houseCount >= 1 && ownership.houseCount <= 4) houses += ownership.houseCount;
+    }
+    return { houses, hotels, amount: houses * card.house + hotels * card.hotel };
+}
 
 interface PropMapEntry {
     house1?: WorldObject;
@@ -121,6 +139,54 @@ export class GameMode {
         playerState.money = value;
         console.log(`Setting player ${pID} gold to ${value}`)
         this.SavePlayer(playerState);
+        return;
+      }
+      if (args[0] === "draw") {
+        const deck = args[1];
+        const which = args[2] ?? "repairs";
+        if (deck !== "chance" && deck !== "communitychest") {
+          console.log("Usage: monopolis_debug draw <chance|communitychest> [repairs|card text]");
+          return;
+        }
+        const matches = (card: CardAction) => (
+            card.type === which
+            || card.text === which
+            || card.text === `CHANCE_${which}`
+            || card.text === `COMMUNITYCHEST_${which}`
+        );
+        const index = this.currentDecks[deck].findIndex(matches);
+        let card = index >= 0
+            ? this.currentDecks[deck].splice(index, 1)[0]
+            : CardDeck[deck].find(matches);
+        if (!card) {
+          console.log("No matching card in", deck, which);
+          return;
+        }
+        this.currentDecks[deck].unshift(card);
+        let current = this.GetCurrentPlayerState();
+        const canForce = current.turnState.type === "card_prompt"
+            || current.turnState.type === "start"
+            || current.turnState.type === "endturn";
+        if (canForce) {
+          if (current.turnState.type !== "card_prompt" || current.turnState.deck !== deck) {
+            this.net.SetTableValue("misc", "current_turn", {
+              type: "card_prompt",
+              pID: current.pID,
+              rolls: current.turnState.rolls,
+              deck,
+            });
+          }
+          this.DrawCard(player, "");
+          current = this.GetCurrentPlayerState();
+          if (isRepairsCardResult(current.turnState)) {
+            console.log("Drew repairs", current.turnState.repairs);
+          } else {
+            console.log("Drew", current.turnState.type === "card_result" ? current.turnState.card : current.turnState.type);
+          }
+        } else {
+          console.log("Queued", card.text, "on", deck, "- current turn is", current.turnState.type);
+        }
+        return;
       }
     }
     OnMovement(movements: MovementSample[]) {
@@ -506,9 +572,15 @@ export class GameMode {
                 }
                 this.SavePlayer(current);
                 break;
-            case "repairs":
-                print("Fuck repairs");
+            case "repairs": {
+                if (!isRepairsCardResult(current.turnState)) break;
+                const repairsDue = current.turnState.repairs.amount;
+                if (repairsDue > 0) {
+                    current.money -= repairsDue;
+                    this.SavePlayer(current);
+                }
                 break;
+            }
             case "teleport":
                 this.MoveForwardToLocation(TilesObj[card.dest].index);
                 return;
@@ -547,7 +619,25 @@ export class GameMode {
         } else {
             // TODO: Work out how we are going to keep it
         }
-        this.net.SetTableValue("misc", "current_turn", {type: "card_result", pID: current.pID, rolls: current.turnState.rolls, card, potentialBankrupt: -1});
+        const result: CardResultState = card.type === "repairs"
+            ? {
+                type: "card_result",
+                pID: current.pID,
+                rolls: current.turnState.rolls,
+                deck: current.turnState.deck,
+                card,
+                potentialBankrupt: -1,
+                repairs: getRepairsAssessment(card, current.pID, this.propertyOwnership.GetAllValues()),
+            }
+            : {
+                type: "card_result",
+                pID: current.pID,
+                rolls: current.turnState.rolls,
+                deck: current.turnState.deck,
+                card,
+                potentialBankrupt: -1,
+            };
+        this.net.SetTableValue("misc", "current_turn", result);
     }
     ApplyRenovation(player: Player, args: string): void {
         const event = JSON.parse(args) as { property: PurchasableTiles; houseCount: number; }; 

@@ -292,12 +292,38 @@
     font-size: 40px;
     color: black;
 }
-#CardResultText {
+#CardResultBody {
+    width: 90%;
     margin-top: 25%;
     vertical-align: top;
     horizontal-align: center;
+    flow-children: down;
+}
+#CardResultText {
+    horizontal-align: center;
     font-size: 30px;
+    line-height: 40px;
     color: black;
+}
+#CardRepairsBreakdown {
+    margin-top: 24px;
+    horizontal-align: center;
+    flow-children: down;
+}
+#CardRepairsBreakdown Label {
+    horizontal-align: right;
+    font-size: 26px;
+    color: black;
+}
+#CardRepairsNone {
+    horizontal-align: center;
+}
+#CardResultText .inlinegold,
+#CardRepairsBreakdown .inlinegold {
+    height: 32px;
+}
+.goldamount {
+    white-space: nowrap;
 }
 #CardPromptImage {
     margin-top: 25%;

@@ -199,10 +199,23 @@ interface CardPendingState extends BaseState {
     type: "card_prompt",
     deck: Deck
 }
-interface CardResultState extends BankruptableState {
+interface BaseCardResultState extends BankruptableState {
     type: "card_result",
-    card: CardAction,
+    deck: Deck,
+    card: Exclude<CardAction, RepairsCardAction>,
 }
+interface RepairsCardResultState extends BankruptableState {
+    type: "card_result",
+    deck: Deck,
+    card: RepairsCardAction,
+    /** Houses, hotels and fee snapshotted when the card is drawn. */
+    repairs: {
+        houses: number,
+        hotels: number,
+        amount: number,
+    },
+}
+type CardResultState = BaseCardResultState | RepairsCardResultState;
 
 interface AuxRollPromptState extends BaseState {
     type: "auxroll_prompt",
@@ -263,6 +276,7 @@ interface RepairsCardAction extends BaseCardAction {
     type: "repairs",
     house: number,
     hotel: number,
+    text: "CHANCE_GeneralRepairs" | "COMMUNITYCHEST_StreetRepairs",
 }
 
 type CardAction = TeleportCardAction | TeleportCategoryCardAction | TeleportRelativeCardAction | MoneyGainCardAction | MoneyLoseCardAction | MoneyGainOthersCardAction | MoneyLoseOthersCardAction | GOTOJailCardAction | FUCKJailCardAction | RepairsCardAction;
