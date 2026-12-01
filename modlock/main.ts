@@ -104,6 +104,7 @@ command("monopolis_requestdiceroll", inMatch((game, player, args) => game.RollDi
 command("monopolis_requestpurchase", inMatch((game, player, args) => game.PurchaseProperty(player, args)));
 command("monopolis_requestrenovation", inMatch((game, player, args) => game.ApplyRenovation(player, args)));
 command("monopolis_requestpayrent", inMatch((game, player, args) => game.PayRent(player, args)));
+command("monopolis_usejailcard", inMatch((game, player, args) => game.UseJailCard(player, args)));
 command("monopolis_requestauction", inMatch((game, player, args) => game.StartAuction(player, args)));
 command("monopolis_requestcard", inMatch((game, player, args) => game.DrawCard(player, args)));
 command("monopolis_acknowledgecard", inMatch((game, player, args) => game.AcknowledgeCard(player, args)));

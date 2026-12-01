@@ -550,6 +550,13 @@ const locale: Record<string,string> = {
     "card_teleport_category": "OK",
     "card_teleport_relative": "OK",
     "card_jail": "OK",
+    "card_fuckjail": "Keep",
+    "usejailcard": "Use Get Out of Jail Free",
+    "jail_cards": "Free \u00d7{d:count}",
+    "jail_card_chance": "Get Out of Jail Free (Chance)",
+    "jail_card_communitychest": "Get Out of Jail Free (Community Chest)",
+    "monopolis_trade_jailcard_held": "That player already has this card.",
+    "monopolis_trade_jailcard_missing": "That player does not have this card.",
 
     "card_jail_text": "Go to Jail. Go directly to Jail. Do not pass GO, do not collect <span class=\"goldamount\"><img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />\u2060200</span>.",
     "card_fuckjail_text": "Get out of Jail Free. This card may be kept until needed, or traded/sold.",
@@ -629,6 +636,7 @@ interface ActionCaps {
     bankrupt: boolean;
     endTurn: boolean;
     roll: boolean;
+    useJailCard: boolean;   // jailed, holding a Get Out of Jail Free card
 }
 
 function isRepairsCardResult(turn: TurnState): turn is RepairsCardResultState {
@@ -686,6 +694,7 @@ function allowedActions(opts: {
         bankrupt: false,
         endTurn: false,
         roll: false,
+        useJailCard: false,
     };
     if (opts.ui.type === "trade" || opts.ui.type === "bankrupt_confirm") {
         return none;
@@ -707,6 +716,7 @@ function allowedActions(opts: {
         roll: opts.turn.type === "start" ||
             opts.turn.type === "auxroll_prompt" ||
             (opts.turn.type === "jailed" && !opts.turn.preRolled),
+        useJailCard: opts.turn.type === "jailed" && (opts.player.jailCards ?? []).length > 0,
     };
 }
 

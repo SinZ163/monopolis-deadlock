@@ -27,7 +27,7 @@ const CardDeck: Record<Deck, CardAction[]> = {
         {type: "teleport_category", dest: "railroad", text: "card_adv_railroad"}, // intentionally repeated
         {type: "teleport_category", dest: "railroad", text: "card_adv_railroad"},
         {type: "money_gain", value: 50, text: "CHANCE_BankDividend"},
-        //{type: "fuckjail", text: "card_fuckjail_text"},
+        {type: "fuckjail", text: "card_fuckjail_text"},
         {type: "teleport_relative", value: -3, text: "card_adv_relative_back"},
         {type: "jail", text: "card_jail_text"},
         {type: "repairs", house: 25, hotel: 100, text: "CHANCE_GeneralRepairs"},
@@ -42,7 +42,7 @@ const CardDeck: Record<Deck, CardAction[]> = {
         {type: "money_gain", value: 200, text: "COMMUNITYCHEST_BankError"},
         {type: "money_lose", value: 50, text: "COMMUNITYCHEST_Doctor"},
         {type: "money_gain", value: 50, text: "COMMUNITYCHEST_Stock"},
-        //{type: "fuckjail", text: "card_fuckjail_text"},
+        {type: "fuckjail", text: "card_fuckjail_text"},
         {type: "jail", text: "card_jail_text"},
         {type: "money_gain", value: 100, text: "COMMUNITYCHEST_HolidaySeason"},
         {type: "money_gain", value: 20, text: "COMMUNITYCHEST_Income"},
@@ -145,16 +145,27 @@ export class GameMode {
         const deck = args[1];
         const which = args[2] ?? "repairs";
         if (deck !== "chance" && deck !== "communitychest") {
-          console.log("Usage: monopolis_debug draw <chance|communitychest> [repairs|card text]");
+          console.log("Usage: monopolis_debug draw <chance|communitychest> [repairs|fuckjail|jail|card text]");
           return;
         }
+        const jailFreeAlias = which === "fuckjail" || which === "getoutofjail" || which === "jailfree" || which === "goojf";
         const matches = (card: CardAction) => (
             card.type === which
+            || (jailFreeAlias && card.type === "fuckjail")
             || card.text === which
             || card.text === `CHANCE_${which}`
             || card.text === `COMMUNITYCHEST_${which}`
         );
         const index = this.currentDecks[deck].findIndex(matches);
+        if (index < 0) {
+          const holder = Object.values(this.playerState.GetAllValues()).find(ps =>
+            (ps.jailCards ?? []).includes(deck) && matches({ type: "fuckjail", text: "card_fuckjail_text" })
+          );
+          if (holder) {
+            console.log("Get Out of Jail Free from", deck, "is held by player", holder.pID);
+            return;
+          }
+        }
         let card = index >= 0
             ? this.currentDecks[deck].splice(index, 1)[0]
             : CardDeck[deck].find(matches);
@@ -186,6 +197,32 @@ export class GameMode {
         } else {
           console.log("Queued", card.text, "on", deck, "- current turn is", current.turnState.type);
         }
+        return;
+      }
+      if (args[0] === "jail") {
+        const current = this.GetCurrentPlayerState();
+        const pID = args[1] !== undefined && args[1] !== "" ? Number(args[1]) : current.pID;
+        if (!Number.isFinite(pID)) {
+          console.log("Usage: monopolis_debug jail [pID]");
+          return;
+        }
+        if (pID === current.pID) {
+          this.GotoJail();
+          this.StartTurn();
+          console.log("Jailed current player", pID);
+          return;
+        }
+        const target = this.playerState.GetValue(tostring(pID));
+        if (!target || !target.alive) {
+          console.log("No alive player", pID);
+          return;
+        }
+        target.connection.player.watchMovement(false);
+        target.connection.player.teleport(vector.at(0, 0, 500), {pitch: 0, yaw: 0, roll: 0});
+        target.jailed = 3;
+        target.location = -1;
+        this.SavePlayer(target);
+        console.log("Jailed player", pID, "(will prompt on their next turn)");
         return;
       }
     }
@@ -357,6 +394,33 @@ export class GameMode {
                     tradeState.offers.splice(moneyOfferId, 1);
                     participantSet = new Set(tradeState.offers.flatMap(offer => [offer.from, offer.to]));
                 }
+            } else if (event.type === "add_jailcard") {
+                if (event.from === event.to) return;
+                if (event.deck !== "chance" && event.deck !== "communitychest") return;
+                let fromPlayer = this.playerState.GetValue(event.from.toFixed(0));
+                let toPlayer = this.playerState.GetValue(event.to.toFixed(0));
+                if (!toPlayer || !fromPlayer || !toPlayer.alive || !fromPlayer.alive) {
+                    toast(currentTrader.connection.player, "#monpolis_trade_dead");
+                    return;
+                }
+                if (!(fromPlayer.jailCards ?? []).includes(event.deck)) {
+                    toast(currentTrader.connection.player, "#monopolis_trade_jailcard_missing");
+                    return;
+                }
+                if ((toPlayer.jailCards ?? []).includes(event.deck)) {
+                    toast(currentTrader.connection.player, "#monopolis_trade_jailcard_held");
+                    return;
+                }
+                if (tradeState.offers.find(offer => offer.type === "jailcard" && offer.deck === event.deck)) {
+                    toast(currentTrader.connection.player, "#monopolis_trade_inoffer");
+                    return;
+                }
+                tradeState.offers.push({type: "jailcard", from: event.from, to: event.to, deck: event.deck});
+                participantSet.add(event.from);
+                participantSet.add(event.to);
+            } else if (event.type === "remove_jailcard") {
+                tradeState.offers = tradeState.offers.filter(offer => offer.type !== "jailcard" || offer.deck !== event.deck);
+                participantSet = new Set(tradeState.offers.flatMap(offer => [offer.from, offer.to]));
             } else if (event.type === "confirm") {
                 if (participantSet.size === 0) {
                     toast(currentTrader.connection.player, "#monopolis_trade_noparticipant");
@@ -410,6 +474,18 @@ export class GameMode {
                             let playerToState = this.playerState.GetValue(offer.to.toFixed(0));
                             playerFromState.money -= offer.money;
                             playerToState.money += offer.money;
+                            this.SavePlayer(playerFromState);
+                            this.SavePlayer(playerToState);
+                        } else if (offer.type === "jailcard") {
+                            let playerFromState = this.playerState.GetValue(offer.from.toFixed(0));
+                            let playerToState = this.playerState.GetValue(offer.to.toFixed(0));
+                            const fromCards = [...(playerFromState.jailCards ?? [])];
+                            const cardIndex = fromCards.indexOf(offer.deck);
+                            if (cardIndex < 0) continue;
+                            if ((playerToState.jailCards ?? []).includes(offer.deck)) continue;
+                            fromCards.splice(cardIndex, 1);
+                            playerFromState.jailCards = fromCards;
+                            playerToState.jailCards = [...(playerToState.jailCards ?? []), offer.deck];
                             this.SavePlayer(playerFromState);
                             this.SavePlayer(playerToState);
                         }
@@ -534,6 +610,8 @@ export class GameMode {
             case "jail":
                 this.GotoJail();
                 return;
+            case "fuckjail":
+                break;
             case "money_gain":
                 current.money += card.value;
                 this.SavePlayer(current);
@@ -617,7 +695,8 @@ export class GameMode {
         if (card.type !== "fuckjail") {
             this.currentDecks[current.turnState.deck].push(card);
         } else {
-            // TODO: Work out how we are going to keep it
+            current.jailCards = [...(current.jailCards ?? []), current.turnState.deck];
+            this.SavePlayer(current);
         }
         const result: CardResultState = card.type === "repairs"
             ? {
@@ -923,6 +1002,7 @@ export class GameMode {
         for (let [id, state] of modifiedProperties) {
             this.propertyOwnership.SetValue(id as PurchasableTiles, state);
         }
+        this.ReturnHeldJailCards(current);
         current.money = 0;
         current.alive = false;
         this.SavePlayer(current);
@@ -980,6 +1060,33 @@ export class GameMode {
         current.money -= turnState.price;
         this.SavePlayer(current);
         this.net.SetTableValue("misc", "current_turn", {pID: current.pID, rolls: current.turnState.rolls, type: "endturn"});
+    }
+    UseJailCard(player: Player, args: string): void {
+        let current = this.GetCurrentPlayerState();
+        if (!this.CanActFor(player, current)) {return;}
+
+        let turnState = this.net.GetTableValue("misc", "current_turn");
+        if (turnState.type !== "jailed") return;
+
+        const { caps } = this.GetActionContext(current);
+        if (!caps.useJailCard) return;
+
+        const held = [...(current.jailCards ?? [])];
+        const deck = held.shift();
+        if (!deck) return;
+        current.jailCards = held;
+        this.currentDecks[deck].push({ type: "fuckjail", text: "card_fuckjail_text" });
+        this.SavePlayer(current);
+        this.LeaveJail();
+        current = this.GetCurrentPlayerState();
+        if (turnState.preRolled) {
+            let diceRoll = turnState.rolls.pop();
+            if (!diceRoll) throw new Error("Why is there no dice roll?");
+            this.net.SetTableValue("misc", "current_turn", {type: "diceroll", dice1: diceRoll.dice1, dice2: diceRoll.dice2, pID: current.pID, rolls: current.turnState.rolls});
+            this.MoveForwardToLocation((current.location + diceRoll.dice1 + diceRoll.dice2) % 40);
+        } else {
+            this.StartTurn();
+        }
     }
     PurchaseProperty(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
@@ -1068,6 +1175,7 @@ export class GameMode {
                 money: 1500,
                 location: 0,
                 jailed: 0,
+                jailCards: [],
                 alive: true,
                 heroId: connection.player.pawn()?.hero ?? 0,
             });
@@ -1184,6 +1292,18 @@ export class GameMode {
         current.jailed = 3;
         current.location = -1;
         this.SavePlayer(current);
+    }
+    /** Put any held Get Out of Jail Free cards back on the bottom of their decks. */
+    private ReturnHeldJailCards(player: ServerPlayerState) {
+        const held = player.jailCards ?? [];
+        if (held.length === 0) {
+            player.jailCards = [];
+            return;
+        }
+        for (const deck of held) {
+            this.currentDecks[deck].push({ type: "fuckjail", text: "card_fuckjail_text" });
+        }
+        player.jailCards = [];
     }
     public LeaveJail() {
         let current = this.GetCurrentPlayerState();
@@ -1584,6 +1704,7 @@ export class GameMode {
             this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
         }
         this.net.SetTableValue("misc", "housing_market", market);
+        this.ReturnHeldJailCards(state);
         state.money = 0;
         state.alive = false;
         this.SavePlayer(state);

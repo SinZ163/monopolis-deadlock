@@ -47,7 +47,38 @@ function OnTradePropertyDragDrop(panel: Panel, draggedPanel: Panel) {
     } else if (draggedPanel.BHasClass("TradeMoneyCell")) {
         let value = (draggedPanel as NumberEntryPanel).value;
         $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_money", money: value, from: oldPID, to: newPID})}`);
+    } else if (draggedPanel.BHasClass("TradeJailCardCell")) {
+        let deck: Deck = (draggedPanel.Data() as any).deck;
+        if (newPID !== oldPID) {
+            $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_jailcard", deck, from: oldPID, to: newPID})}`);
+        }
     }
+}
+
+function jailCardIcon(deck: Deck): string {
+    return deck === "chance"
+        ? "s2r://panorama/images/icons/icon_info.vsvg"
+        : "s2r://panorama/images/icons/icon_treasure.vsvg";
+}
+
+function OnTradeJailCardDragStart(panel: Panel, callback: any) {
+    let displayPanel = $.CreatePanel("Panel", panel, "TradeDragJailCard");
+    const deck: Deck = (panel.Data() as any).deck;
+    (displayPanel.Data() as any).deck = deck;
+    (displayPanel.Data() as any).pID = (panel.Data() as any).pID;
+    displayPanel.AddClass("JailKeycard");
+    displayPanel.AddClass(deck);
+    displayPanel.AddClass("TradeJailCardCell");
+    const icon = $.CreatePanel("Image", displayPanel, "JailKeycardIcon") as ImagePanel;
+    icon.SetImage(jailCardIcon(deck));
+    callback.displayPanel = displayPanel;
+    callback.offsetX = 0;
+    callback.offsetY = 0;
+    return true;
+}
+function OnTradeJailCardDragEnd(panel: Panel, draggedPanel: Panel) {
+    draggedPanel.DeleteAsync(0);
+    return true;
 }
 
 function OnTradeMoneyDragStart(panel: NumberEntryPanel, callback: any) {
@@ -107,6 +138,15 @@ Modlock.route("trade", (tradeState: TradeState) => {
             contentsPanel.SetPanelEvent("onactivate", () => {
                 let moneyOffer = offer as MoneyTradeOffer;
                 $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "remove_money", money: moneyOffer.money, from: moneyOffer.from, to: moneyOffer.to})}`);
+            });
+        } else if (offer.type === "jailcard") {
+            let cardPanel = $.CreatePanel("Panel", contentsPanel, "TradeJailCardContainer_"+i);
+            cardPanel.AddClass("JailKeycard");
+            cardPanel.AddClass(offer.deck);
+            const icon = $.CreatePanel("Image", cardPanel, "JailKeycardIcon") as ImagePanel;
+            icon.SetImage(jailCardIcon(offer.deck));
+            contentsPanel.SetPanelEvent("onactivate", () => {
+                $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "remove_jailcard", deck: (offer as JailCardTradeOffer).deck})}`);
             });
         }
     }

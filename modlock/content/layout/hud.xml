@@ -36,6 +36,7 @@
                     <Panel class="GoldContainer" hittest="false">
                         <Panel class="GoldIcon" />
                         <Label id="GoldAmount" hittest="false" />
+                        <Panel id="JailCards" class="JailCards Hidden" />
                     </Panel>
                 </Panel>
             </Panel>
@@ -56,6 +57,7 @@
                         <Panel class="GoldContainer" hittest="false">
                             <Panel class="GoldIcon" />
                             <Label id="GoldAmount" hittest="false" />
+                            <Panel id="JailCards" class="JailCards Hidden" />
                         </Panel>
                     </Panel>
                     <NumberEntry id="TransferMoney" draggable="true" />
@@ -133,6 +135,11 @@
                 <Panel id="PayRentButton" class="ButtonContainer red">
                     <Button class="Choice" onactivate="PayRent()">
                         <Label id="payrentLabel" text="Pay &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
+                    </Button>
+                </Panel>
+                <Panel id="UseJailCardButton" class="ButtonContainer green">
+                    <Button class="Choice" onactivate="UseJailCard()">
+                        <Label id="useJailCardLabel" text="Use Get Out of Jail Free" />
                     </Button>
                 </Panel>
                 <Panel id="EndturnButton" class="ButtonContainer red">

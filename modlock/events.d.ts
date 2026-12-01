@@ -40,6 +40,16 @@ interface MonopolisRemoveMoneyTradeEvent {
     from: PlayerID,
     to: PlayerID,
 }
+interface MonopolisAddJailCardTradeEvent {
+    type: "add_jailcard",
+    deck: Deck,
+    from: PlayerID,
+    to: PlayerID,
+}
+interface MonopolisRemoveJailCardTradeEvent {
+    type: "remove_jailcard",
+    deck: Deck,
+}
 interface MonopolisConfirmTradeEvent {
     type: "confirm"
 }
@@ -53,4 +63,4 @@ interface MonopolisRejectTradeEvent {
     type: "reject"
 }
 
-type MonopolisTradeEvent = MonopolisAddPropertyTradeEvent | MonopolisRemovePropertyTradeEvent | MonopolisAddMoneyTradeEvent | MonopolisRemoveMoneyTradeEvent | MonopolisConfirmTradeEvent | MonopolisCancelTradeEvent | MonopolisAcceptTradeEvent | MonopolisRejectTradeEvent;
+type MonopolisTradeEvent = MonopolisAddPropertyTradeEvent | MonopolisRemovePropertyTradeEvent | MonopolisAddMoneyTradeEvent | MonopolisRemoveMoneyTradeEvent | MonopolisAddJailCardTradeEvent | MonopolisRemoveJailCardTradeEvent | MonopolisConfirmTradeEvent | MonopolisCancelTradeEvent | MonopolisAcceptTradeEvent | MonopolisRejectTradeEvent;

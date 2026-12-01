@@ -308,7 +308,13 @@ interface MoneyTradeOffer {
     from: PlayerID;
     to: PlayerID;
 }
-type TradeOffers = PropertyTradeOffer | MoneyTradeOffer;
+interface JailCardTradeOffer {
+    type: "jailcard";
+    deck: Deck;
+    from: PlayerID;
+    to: PlayerID;
+}
+type TradeOffers = PropertyTradeOffer | MoneyTradeOffer | JailCardTradeOffer;
 interface TradeState {
     initiator: PlayerID,
     current: PlayerID,
@@ -325,6 +331,8 @@ interface PlayerState {
     money: number;
     location: number;
     jailed: number;
+    /** Get Out of Jail Free cards this player is holding, recorded as the deck each came from. */
+    jailCards: Deck[];
     alive: boolean;
     heroId: number;
 }

@@ -301,6 +301,7 @@ const CAP_CLASSES = [
     "CanPay",
     "CanEndTurn",
     "CanRoll",
+    "CanUseJailCard",
 ] as const;
 
 function setPayControlState(containerId: string, canActivate: boolean, poor: boolean) {
@@ -323,6 +324,7 @@ function refreshCaps() {
         }
         setPayControlState("PayRentButton", false, false);
         setPayControlState("CardResultButton", false, false);
+        setPayControlState("UseJailCardButton", false, false);
         return;
     }
     const players = Object.values(latestPlayerStates);
@@ -342,6 +344,7 @@ function refreshCaps() {
     root.SetHasClass("CanPay", caps.pay);
     root.SetHasClass("CanEndTurn", caps.endTurn);
     root.SetHasClass("CanRoll", caps.roll);
+    root.SetHasClass("CanUseJailCard", caps.useJailCard);
 
     const bankruptLabel = $("#bankruptLabel") as LabelPanel;
     if (bankruptLabel) {
@@ -354,6 +357,11 @@ function refreshCaps() {
 
     const isRentOrJail = latestTurnState.type === "payrent" || latestTurnState.type === "jailed";
     setPayControlState("PayRentButton", caps.pay, cantAfford && isRentOrJail);
+    setPayControlState("UseJailCardButton", caps.useJailCard, false);
+    const useJailCardLabel = $("#useJailCardLabel") as LabelPanel;
+    if (useJailCardLabel) {
+        useJailCardLabel.text = locale["usejailcard"];
+    }
 
     const isCardPay = latestTurnState.type === "card_result" || latestTurnState.type === "auxroll_result";
     setPayControlState("CardResultButton", caps.pay || caps.acknowledge, cantAfford && isCardPay);
@@ -624,6 +632,10 @@ function PayRent() {
     if (!$("#PayRentButton")?.enabled) return;
     $.DispatchEvent('CitadelConCommand', `monopolis_requestpayrent`);
 }
+function UseJailCard() {
+    if (!$("#UseJailCardButton")?.enabled) return;
+    $.DispatchEvent('CitadelConCommand', `monopolis_usejailcard`);
+}
 
 function Endturn() {
     $.DispatchEvent('CitadelConCommand', `monopolis_endturn`);
@@ -660,6 +672,41 @@ function AuctionBid(bidAmount: number) {
 function AuctionWithdraw() {
     $.Msg("Withdraw");
     $.DispatchEvent('CitadelConCommand', `monopolis_auctionwithdraw`);
+}
+
+function jailCardIconUrl(deck: Deck): string {
+    return deck === "chance"
+        ? "s2r://panorama/images/icons/icon_info.vsvg"
+        : "s2r://panorama/images/icons/icon_treasure.vsvg";
+}
+
+function syncJailKeycards(container: Panel | null, cards: readonly Deck[], opts: { pID: number, draggable: boolean }) {
+    if (!container) return;
+    container.RemoveAndDeleteChildren();
+    container.SetHasClass("Hidden", cards.length === 0);
+    for (const deck of cards) {
+        const prefix = opts.draggable ? "trade" : "row";
+        const card = $.CreatePanel("Panel", container, `JailKeycard_${prefix}_${opts.pID}_${deck}`);
+        card.AddClass("JailKeycard");
+        card.AddClass(deck);
+        const icon = $.CreatePanel("Image", card, "JailKeycardIcon") as ImagePanel;
+        icon.SetImage(jailCardIconUrl(deck));
+        const tooltip = locale[`jail_card_${deck}`];
+        card.SetPanelEvent("onmouseover", () => {
+            $.DispatchEvent("UIShowTextTooltip", card, tooltip);
+        });
+        card.SetPanelEvent("onmouseout", () => {
+            $.DispatchEvent("UIHideTextTooltip");
+        });
+        if (opts.draggable) {
+            card.SetDraggable(true);
+            card.AddClass("TradeJailCardCell");
+            (card.Data() as any).deck = deck;
+            (card.Data() as any).pID = opts.pID;
+            $.RegisterEventHandler("DragStart", card, OnTradeJailCardDragStart);
+            $.RegisterEventHandler("DragEnd", card, OnTradeJailCardDragEnd);
+        }
+    }
 }
 
 type PanoramaPlayerState = Record<string, PlayerState & { steamId: string, connection: {name: string, bot: boolean}} >;
@@ -703,6 +750,8 @@ Modlock.route("player_state", (state: PanoramaPlayerState) => {
 
         (existingPanel.FindChildTraverse("GoldAmount") as LabelPanel).text = player.money.toFixed(0);
         (existingTradePanel.FindChildTraverse("GoldAmount") as LabelPanel).text = player.money.toFixed(0);
+        syncJailKeycards(existingPanel.FindChildTraverse("JailCards"), player.jailCards ?? [], { pID: pID, draggable: false });
+        syncJailKeycards(existingTradePanel.FindChildTraverse("JailCards"), player.jailCards ?? [], { pID: pID, draggable: true });
         //existingPanel.style.borderColor = ColorToHexCode2(Players.GetPlayerColor(Number.parseInt(pID) as PlayerID));
 
         let currentTurn = $.GetContextPanel().GetAttributeInt("currentturn", -1);
