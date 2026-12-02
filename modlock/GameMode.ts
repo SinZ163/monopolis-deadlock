@@ -534,6 +534,9 @@ export class GameMode {
             if (isSuccess) {
                 tradeState.status = TradeStateStatus.Finalized;
                 after(3, () => {
+                    // A forfeit/bankrupt in the 3s window cancels the trade UI, so only apply if it is still finalized.
+                    const liveTrade = this.miscState.GetValue("trade");
+                    if (this.net.GetTableValue("misc", "ui_state")?.type !== "trade" || liveTrade?.status !== TradeStateStatus.Finalized) return;
                     this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
                     for (let offer of tradeState.offers) {
                         if (offer.type === "property") {
@@ -583,8 +586,33 @@ export class GameMode {
         this.miscState.SetValue("trade", {initiator: actor.pID, current: actor.pID, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}, deltaMoney: {}});
     }
 
+    /**
+     * Roll back the top bid(s) held by a player who is no longer alive. Each bid adds its amount to
+     * current_bid, so popping a dead bidder's entry subtracts it again; the high bid reverts to the
+     * previous valid bidder, or to the $10 floor held by nobody (current_owner -1) when none is left.
+     * Returns true if anything changed.
+     */
+    private RollBackDeadTopBids(auctionState: AuctionState): boolean {
+        let changed = false;
+        while (auctionState.historical_bids.length > 0) {
+            const top = auctionState.historical_bids[auctionState.historical_bids.length - 1];
+            const topState = this.playerState.GetValue(tostring(top.pID));
+            if (topState && topState.alive) break;
+            auctionState.historical_bids.pop();
+            auctionState.current_bid -= top.amount;
+            changed = true;
+            print("Auction: rolled back dead top bid", top.pID, top.amount, "current_bid", auctionState.current_bid);
+        }
+        if (changed) {
+            const newTop = auctionState.historical_bids[auctionState.historical_bids.length - 1];
+            auctionState.current_owner = newTop ? newTop.pID : -1;
+        }
+        return changed;
+    }
     AdvanceAuctionTurn(auctionState: AuctionState) {
         if (!this.IsHeadAuction()) return;
+        // A dead player can never hold the high bid (never charged, never awarded the title).
+        this.RollBackDeadTopBids(auctionState);
         let numRemaining = 0;
         for (let player of Object.values(auctionState.playerStates)) {
             if (player && !player.hasWithdrawn) {
@@ -1144,6 +1172,7 @@ export class GameMode {
         const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
         if (liveAuction && auctionEntry) {
             auctionEntry.hasWithdrawn = true;
+            if (this.IsHeadAuction()) this.RollBackDeadTopBids(liveAuction);
             this.net.SetTableValue("misc", "auction", liveAuction);
         }
 
@@ -1190,6 +1219,9 @@ export class GameMode {
                 const resume = leftover.resume;
                 clearTaskQueue(this.net);
                 this.ApplyQueueResume(resume);
+            }
+            if (wasCurrentBidder && liveAuction) {
+                this.AdvanceAuctionTurn(liveAuction);
             }
             return;
         }
@@ -1319,6 +1351,7 @@ export class GameMode {
         const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
         if (liveAuction && auctionEntry) {
             auctionEntry.hasWithdrawn = true;
+            if (this.IsHeadAuction()) this.RollBackDeadTopBids(liveAuction);
             this.net.SetTableValue("misc", "auction", liveAuction);
         }
 
