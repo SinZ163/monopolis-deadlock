@@ -18,7 +18,8 @@ export interface CustomNetTableDeclarations {
         price_definition: Record<Tiles,SpaceDefinition>,
         auction: AuctionState,
         trade: TradeState,
-        ui_state: UIState
+        ui_state: UIState,
+        task_queue: TaskQueueState,
     }
 }
 

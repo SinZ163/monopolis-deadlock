@@ -2,7 +2,7 @@ import { players, route, show, type Player } from "modlock";
 import { session } from "./session";
 
 /** Routes that carry a match's net tables; cleared while the player is in pregame. */
-const MATCH_ROUTES = ["current_turn", "ui_state", "auction", "trade", "price_definition", "property_ownership", "player_state"] as const;
+const MATCH_ROUTES = ["current_turn", "ui_state", "auction", "trade", "price_definition", "property_ownership", "player_state", "task_queue"] as const;
 /** Player slots that currently hold match routes, so pregame clears them once rather than every frame. */
 const hasMatchRoutes = new Set<number>();
 
@@ -31,6 +31,7 @@ export function drawHud() {
             route(player, "ui_state", state.misc?.ui_state);
             route(player, "auction", state.misc?.auction);
             route(player, "trade", state.misc?.trade);
+            route(player, "task_queue", state.misc?.task_queue);
             route(player, "price_definition", state.misc?.price_definition);
 
             route(player, "property_ownership", state.property_ownership);

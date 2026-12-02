@@ -190,10 +190,6 @@ interface UnOwnedState extends BaseState {
     type: "unowned";
     property: PurchasableTiles;
 }
-interface AuctionTurnState extends BaseState {
-    type: "auction";
-    property: PurchasableTiles;
-}
 
 interface CardPendingState extends BaseState {
     type: "card_prompt",
@@ -229,7 +225,7 @@ interface AuxRollResultState extends BankruptableState {
     value: number
 }
 
-type TurnState = TransitionTurnState | PostGameTurnState | JailedState | StartTurnState | DiceRollState | PayRentState | UnOwnedState | AuctionTurnState | EndTurnState | CardPendingState | CardResultState | AuxRollPromptState | AuxRollResultState;
+type TurnState = TransitionTurnState | PostGameTurnState | JailedState | StartTurnState | DiceRollState | PayRentState | UnOwnedState | EndTurnState | CardPendingState | CardResultState | AuxRollPromptState | AuxRollResultState;
 
 interface BaseCardAction {
     text: string
@@ -285,6 +281,7 @@ interface AuctionPlayerState {
     hasWithdrawn: boolean
 }
 interface AuctionState {
+    property: PurchasableTiles,
     current_bid: number,
     current_bidder: PlayerID,
     current_owner: PlayerID,
@@ -294,6 +291,48 @@ interface AuctionState {
         pID: PlayerID,
         amount: number
     }>
+}
+
+/** Snapshot of how to continue once the queue drains. Captured once, when the queue first becomes non-empty. */
+type QueueResume =
+    | { mode: "restore"; turn: TurnState }
+    | { mode: "finish_birthday"; birthdayPlayer: PlayerID; rolls: Array<{dice1: number, dice2: number}> }
+    | { mode: "next_turn"; after: PlayerID };
+
+type QueueTask =
+    | AuctionTask
+    | MortgageDecisionTask
+    | PayDebtTask;
+
+interface AuctionTask {
+    id: string;
+    type: "auction";
+    property: PurchasableTiles;
+    /** Decliner on an unowned landing; next alive after the bankrupt / leaver on a bank-bankruptcy auction. */
+    firstBidder: PlayerID;
+}
+
+interface MortgageDecisionTask {
+    id: string;
+    type: "mortgage_decision";
+    actor: PlayerID;
+    property: PurchasableTiles;
+    source: "trade" | "bankruptcy";
+}
+
+interface PayDebtTask {
+    id: string;
+    type: "pay_debt";
+    actor: PlayerID;
+    amount: number;
+    creditor: PlayerID;
+    reason: "birthday";
+}
+
+interface TaskQueueState {
+    /** Head is the active task. Empty means the official turn is in control. */
+    tasks: QueueTask[];
+    resume?: QueueResume;
 }
 
 interface PropertyTradeOffer {
@@ -361,6 +400,8 @@ interface SessionViewPlayer {
 /** The per-player "session" route: the lobby as this player sees it. */
 interface SessionView {
     you: { key: string; phase: SessionPhase; ready: boolean; matchId: number };
+    /** True when the tools flag is on; display-only, the server is still authoritative. */
+    tools: boolean;
     /** The match being played right now, -1 when the board is free. */
     liveMatchId: number;
     /** Seconds until the ready-up start, -1 when no countdown is running. */

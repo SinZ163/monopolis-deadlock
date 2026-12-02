@@ -76,6 +76,9 @@
 .PlayerContainer.CurrentTurn {
     
 }
+.PlayerContainer.Acting {
+    box-shadow: fill #e8b84a99 -2px -2px 8px 8px;
+}
 #PlayerContents {
     flow-children: down;
 }
@@ -373,15 +376,21 @@
 
 #AuctionScreen {
     horizontal-align: center;
-    vertical-align: center;
-    width: 800px;
+    vertical-align: top;
+    width: 920px;
     height: 600px;
+    /* 240px sits the panel just under a full actor ribbon (tools
+       title, type, remaining, paused) without changing the 1200x600
+       size. Bid row and deed stay inside the panel. */
+    margin-top: 240px;
     border: 10px solid black;
     background-color: rgba(255,255,255, 0.3);
 }
 #AuctionPropertyShowcase {
-    vertical-align: center;
+    vertical-align: top;
     horizontal-align: right;
+    margin-top: 38px;
+    margin-right: 24px;
 }
 #AuctionValue {
     vertical-align: top;
@@ -399,8 +408,10 @@
 }
 #AuctionButtons {
     vertical-align: bottom;
-    horizontal-align: center;
+    horizontal-align: left;
     flow-children: right;
+    margin-left: 16px;
+    margin-bottom: 10px;
 }
 #BidHistory {
     vertical-align: center;
@@ -408,6 +419,7 @@
     flow-children: up;
 
     height: 100%;
+    margin-left: 10px;
     margin-top: 50px;
     margin-bottom: 100px;
     width: 600px;
@@ -415,7 +427,7 @@
     overflow: clip clip;
 }
 #AuctionButtons .ButtonBackground {
-    width: 190px;
+    width: 150px;
 }
 #AuctionButtons .Choice Label {
     font-size: 23px;
@@ -423,6 +435,30 @@
 #AuctionButtons .Choice .inlinegold {
     height: 30px;
 }
+
+#MortgageDecisionScreen {
+    horizontal-align: center;
+    width: 400px;
+    height: 440px;
+    margin-top: 240px;
+    background-color: rgba(255,255,255, 0.3);
+    border-color: black;
+    border-width: 10px;
+    border-style: solid;
+    flow-children: down;
+}
+#MortgagePropertyShowcase {
+    horizontal-align: center;
+    margin-top: 8px;
+    ui-scale: 80%;
+}
+#MortgageDecisionTitle {
+    font-size: 32px;
+    font-weight: bold;
+    color: black;
+    horizontal-align: center;
+}
+
 .Bid {
     width: 400px;
     flow-children: right;
@@ -441,13 +477,17 @@
 .Bid10 {
     height: 20px;
 }
+.Bid1 {
+    height: 16px;
+}
 .Bid50 Label {
     font-size: 20px;
 }
 .Bid100 Label {
     font-size: 30px;
 }
-.Bid10 CitadelAvatarImage {
+.Bid10 CitadelAvatarImage,
+.Bid1 CitadelAvatarImage {
     opacity: 0;
 }
 
@@ -523,6 +563,8 @@
 #PayRentButton,
 #UseJailCardButton,
 #EndturnButton,
+#MortgageKeepButton,
+#MortgageUnmortgageButton,
 #StartTradeButton,
 #PropertyManagement,
 #BankruptButton,
@@ -547,9 +589,13 @@
 .UIbankrupt_confirm #PayRentButton,
 .UIbankrupt_confirm #UseJailCardButton,
 .UIbankrupt_confirm #CardResultButton,
+.UIbankrupt_confirm #MortgageKeepButton,
+.UIbankrupt_confirm #MortgageUnmortgageButton,
 .UItrade #PayRentButton,
 .UItrade #UseJailCardButton,
-.UItrade #CardResultButton {
+.UItrade #CardResultButton,
+.UItrade #MortgageKeepButton,
+.UItrade #MortgageUnmortgageButton {
     visibility: collapse;
 }
 .OnDiceroll,
@@ -559,7 +605,8 @@
 .OnAuxRollPrompt,
 .OnAuxRollResult,
 .OnPostGame,
-.OnAuction {
+.OnAuction,
+.OnMortgageDecision {
     visibility: collapse;
 }
 .diceroll .OnDiceroll,
@@ -569,7 +616,128 @@
 .auxroll_prompt .OnAuxRollPrompt,
 .auxroll_result .OnAuxRollResult,
 .postgame .OnPostGame,
-.auction .OnAuction {
+.Task_auction .OnAuction,
+.Task_mortgage_decision .OnMortgageDecision {
+    visibility: visible;
+}
+/* Official-turn prompts stay hidden while a queued task is active.
+   Bankrupt stays under .CanBankrupt / .UIbankrupt_confirm so a queued actor
+   (pay_debt, or a mortgage_decision they cannot fund) can confirm. */
+.HasTask .OnUnowned,
+.HasTask #RollDiceButton,
+.HasTask #EndturnButton,
+.HasTask #AuxRollDiceButton,
+.HasTask #CardPromptButton,
+.HasTask #PayRentButton,
+.HasTask .OnCardResult,
+.HasTask #CardResultButton {
+    visibility: collapse;
+}
+.HasTask.Task_pay_debt #PayRentButton {
+    visibility: visible;
+}
+.HasTask.Task_mortgage_decision #MortgageKeepButton,
+.HasTask.Task_mortgage_decision #MortgageUnmortgageButton {
+    visibility: visible;
+}
+/* Keep the four-button mortgage row on one line at 1280-wide. */
+#MortgageKeepButton .Choice,
+#MortgageUnmortgageButton .Choice {
+    padding: 8px 20px 6px;
+}
+#MortgageKeepButton .Choice Label,
+#MortgageUnmortgageButton .Choice Label {
+    font-size: 32px;
+}
+#MortgageKeepButton .Choice .inlinegold,
+#MortgageUnmortgageButton .Choice .inlinegold {
+    height: 36px;
+}
+/* Leave the mid-board band clear of the property list while the
+   centred mortgage popup is up. */
+.HasTask.Task_mortgage_decision #PropertyManagement {
+    width: 260px;
+}
+.HasTask.Task_mortgage_decision #PropertyName {
+    width: 120px;
+    font-size: 18px;
+}
+.HasTask.Task_mortgage_decision #PropertyStatus {
+    width: 70px;
+    font-size: 16px;
+}
+/* Mortgage already repeats the debt copy in its own popup. */
+.HasTask.Task_mortgage_decision #TaskSubtitle,
+.HasTask.Task_mortgage_decision #TaskDebtLine,
+.HasTask.Task_mortgage_decision #TaskDebtRaise {
+    visibility: collapse;
+}
+/* Actor ribbon stays at the top for every queued task, clear of popups
+   and the bottom bar. 6% leaves room for the game's top chrome. */
+#TaskPanel {
+    visibility: collapse;
+    horizontal-align: center;
+    vertical-align: top;
+    margin-top: 6%;
+    margin-bottom: 0;
+    width: 520px;
+    padding: 8px 16px;
+    flow-children: down;
+    background-color: #0b0d10e0;
+    border-radius: 6px;
+    z-index: 5;
+}
+#BottomBar {
+    z-index: 10;
+}
+.HasTask #TaskPanel {
+    visibility: visible;
+}
+#TaskRibbon {
+    font-size: 32px;
+    font-weight: bold;
+    color: white;
+    horizontal-align: center;
+    text-align: center;
+}
+#TaskSubtitle,
+#TaskDebtLine,
+#TaskRemaining {
+    font-size: 20px;
+    color: #c8c8c8;
+    horizontal-align: center;
+    text-align: center;
+    margin-top: 4px;
+}
+#TaskDebtRaise {
+    font-size: 18px;
+    color: #ffd080;
+    horizontal-align: center;
+    text-align: center;
+    margin-top: 6px;
+}
+#TaskPausedNote {
+    font-size: 18px;
+    color: #ffd080;
+    horizontal-align: center;
+    text-align: center;
+    margin-top: 8px;
+}
+.Watching #StartTradeButton,
+.Watching #BankruptButton,
+.Watching #PayRentButton,
+.Watching #UseJailCardButton,
+.Watching #CardResultButton,
+.Watching #CardPromptButton,
+.Watching #AuctionButtons,
+.Watching #PropertyManagement,
+.Watching #MortgageKeepButton,
+.Watching #MortgageUnmortgageButton {
+    brightness: 0.45;
+    saturation: 0.35;
+}
+/* Spectators still see the task popup and (greyed) action buttons when a task is up. */
+.Phase_spectating.HasTask #BottomBar {
     visibility: visible;
 }
 
@@ -590,7 +758,10 @@
 }
 /* Same red as world-panel / property-card .poor */
 .poor #payrentLabel,
-.poor #CardResultButtonText {
+.poor #CardResultButtonText,
+.poor #mortgageKeepLabel,
+.poor #mortgageUnmortgageLabel,
+#AuctionButtons .poor Label {
     color: #ffa1a1;
 }
 .poor .inlinegold {

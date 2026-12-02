@@ -525,6 +525,25 @@ const locale: Record<string,string> = {
     "monopolis_bankrupt": "Bankrupt",
     "monopolis_bankrupt_confirm": "Confirm bankrupt",
     "monopolis_cancel": "Cancel",
+    "task_ribbon_yours": "Your decision",
+    "task_ribbon_waiting": "Waiting for {s:name}",
+    "task_ribbon_tools": "Acting for {s:name} (tools)",
+    "task_remaining": "{d:count} remaining",
+    "task_paused": "Your turn is paused — waiting for {s:name}",
+    "task_type_pay_debt": "Birthday payment",
+    "task_type_mortgage_decision": "Mortgage decision",
+    "task_type_auction": "Auction",
+    "task_debt_line": "Owes ${d:amount} to {s:creditor} — has ${d:cash}",
+    "task_debt_line_you": "You owe ${d:amount} to {s:creditor} — you have ${d:cash}",
+    "task_debt_bank": "the bank",
+    "task_debt_birthday": "the birthday player",
+    "task_debt_raise": "They must raise funds (trade, sell, or mortgage) or go bankrupt.",
+    "task_debt_raise_you": "You must raise funds (trade, sell, or mortgage) or go bankrupt.",
+    "task_debt_ready": "Ready",
+    "task_mortgage_title": "Mortgaged title",
+    "task_mortgage_keep": "Keep mortgaged <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:price}",
+    "task_mortgage_keep_you": "Keep your mortgage <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:price}",
+    "task_mortgage_unmortgage": "Unmortgage <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:price}",
     "drawcard": "Draw Card",
 
     "buyproperty": "Buy {s:property}",
@@ -595,11 +614,13 @@ const locale: Record<string,string> = {
     "monopolis_propertymanagement_hotel": "Hotel",
 
     "monopolis_auction_value": "Auction Value: ",
+    "monopolis_auction_bid1_button": "Bid <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />1",
     "monopolis_auction_bid10_button": "Bid <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />10",
     "monopolis_auction_bid50_button": "Bid <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />50",
     "monopolis_auction_bid100_button": "Bid <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />100",
     "monopolis_auction_withdraw_button": "Withdraw",
 
+    "monopolis_auction_bid1": "<img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />1",
     "monopolis_auction_bid10": "<img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />10",
     "monopolis_auction_bid50": "<img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />50",
     "monopolis_auction_bid100": "<img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />100",
@@ -624,7 +645,7 @@ enum TradeStateStatus {
 interface DebtInfo {
     amount: number;
     creditor: PlayerID; // -1 = bank
-    reason: "payrent" | "card_fee" | "auxroll" | "jail_fine" | "repairs";
+    reason: "payrent" | "card_fee" | "auxroll" | "jail_fine" | "repairs" | "mortgage_interest" | "birthday";
 }
 
 interface ActionCaps {
@@ -653,10 +674,41 @@ function moneyLoseAmount(turn: CardResultState, players: readonly PlayerState[])
     return 0;
 }
 
+function mortgageInterestOf(property: PurchasableTiles): number {
+    const tile = TilesObj[property];
+    if (!tile || !("purchasePrice" in tile)) return 0;
+    return Math.round((tile.purchasePrice / 2) * 0.10);
+}
+
+function unmortgageCostOf(property: PurchasableTiles): number {
+    const tile = TilesObj[property];
+    if (!tile || !("purchasePrice" in tile)) return 0;
+    return Math.round((tile.purchasePrice / 2) * 1.10);
+}
+
+function queueActorId(task: QueueTask | undefined, auction?: { current_bidder: PlayerID }): PlayerID | undefined {
+    if (!task) return undefined;
+    if (task.type === "auction") {
+        if (auction && auction.current_bidder !== undefined) return auction.current_bidder;
+        return task.firstBidder;
+    }
+    return task.actor;
+}
+
 function getDebt(
     turn: TurnState,
     players: readonly PlayerState[],
+    task?: QueueTask,
 ): DebtInfo | undefined {
+    if (task) {
+        if (task.type === "pay_debt") {
+            return { amount: task.amount, creditor: task.creditor, reason: task.reason };
+        }
+        if (task.type === "mortgage_decision") {
+            return { amount: mortgageInterestOf(task.property), creditor: -1, reason: "mortgage_interest" };
+        }
+        return undefined;
+    }
     if (turn.type === "payrent") {
         return { amount: turn.price, creditor: turn.potentialBankrupt, reason: "payrent" };
     }
@@ -684,6 +736,7 @@ function allowedActions(opts: {
     ui: UIState;
     player: PlayerState;
     players: readonly PlayerState[];
+    task?: QueueTask;
 }): ActionCaps {
     const none: ActionCaps = {
         pay: false,
@@ -697,6 +750,32 @@ function allowedActions(opts: {
         useJailCard: false,
     };
     if (opts.ui.type === "trade" || opts.ui.type === "bankrupt_confirm") {
+        return none;
+    }
+
+    if (opts.task) {
+        const debt = getDebt(opts.turn, opts.players, opts.task);
+        const inDebt = !!debt && opts.player.money < debt.amount;
+        const canPayDebt = !!debt && opts.player.money >= debt.amount;
+        if (opts.task.type === "pay_debt") {
+            return {
+                ...none,
+                pay: canPayDebt,
+                renovateSell: inDebt,
+                trade: inDebt,
+                bankrupt: inDebt,
+            };
+        }
+        if (opts.task.type === "mortgage_decision") {
+            // Keep / Unmortgage are popup buttons (later step); pay is not a rent button.
+            return {
+                ...none,
+                renovateSell: inDebt,
+                trade: inDebt,
+                bankrupt: inDebt,
+            };
+        }
+        // auction: official-turn actions stay off while a task is active.
         return none;
     }
 
@@ -785,7 +864,8 @@ declare var MonopolisCommon: {
     TradeStateStatus: typeof TradeStateStatus;
     getDebt: typeof getDebt;
     allowedActions: typeof allowedActions;
+    queueActorId: typeof queueActorId;
     getColourGroupInfo: typeof getColourGroupInfo;
     isRepairsCardResult: typeof isRepairsCardResult;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isRepairsCardResult };

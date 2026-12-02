@@ -2,6 +2,7 @@ import { after, Connection, createEntity, createModel, createParticle, entityPos
 import { Puppet } from "modlock/kit";
 import { CustomNetTables, ServerPlayerState } from "./CustomNetTables";
 import LocalNetTables from "./LocalNetTables";
+import { clearTaskQueue, completeHeadTask, enqueueTask, getTaskQueue, insertTasksAt, isQueueEmpty, newTaskId, removeActorTasks, removeBirthdayPayDebts, setQueueResume, unshiftTasks } from "./taskQueue";
 import { flag } from "./flags";
 
 import "../src/common/common";
@@ -46,7 +47,7 @@ const CardDeck: Record<Deck, CardAction[]> = {
         {type: "jail", text: "card_jail_text"},
         {type: "money_gain", value: 100, text: "COMMUNITYCHEST_HolidaySeason"},
         {type: "money_gain", value: 20, text: "COMMUNITYCHEST_Income"},
-        //{type: "money_gain_others", value: 10, text: "COMMUNITYCHEST_Birthday"},
+        {type: "money_gain_others", value: 10, text: "COMMUNITYCHEST_Birthday"},
         {type: "money_gain", value: 100, text: "COMMUNITYCHEST_LifeInsurance"},
         {type: "money_lose", value: 50, text: "COMMUNITYCHEST_Hospital"},
         {type: "money_lose", value: 50, text: "COMMUNITYCHEST_School"},
@@ -149,9 +150,11 @@ export class GameMode {
           return;
         }
         const jailFreeAlias = which === "fuckjail" || which === "getoutofjail" || which === "jailfree" || which === "goojf";
+        const birthdayAlias = which.toLowerCase() === "birthday";
         const matches = (card: CardAction) => (
             card.type === which
             || (jailFreeAlias && card.type === "fuckjail")
+            || (birthdayAlias && card.type === "money_gain_others")
             || card.text === which
             || card.text === `CHANCE_${which}`
             || card.text === `COMMUNITYCHEST_${which}`
@@ -223,6 +226,34 @@ export class GameMode {
         target.location = -1;
         this.SavePlayer(target);
         console.log("Jailed player", pID, "(will prompt on their next turn)");
+        return;
+      }
+      if (args[0] === "own") {
+        this.OnDebugOwn(args.slice(1));
+        return;
+      }
+      if (args[0] === "tradedmortgage") {
+        this.OnDebugTradedMortgage(args.slice(1));
+        return;
+      }
+      if (args[0] === "bankruptbank") {
+        this.OnDebugBankruptBank(args.slice(1));
+        return;
+      }
+      if (args[0] === "bankruptplayer") {
+        this.OnDebugBankruptPlayer(args.slice(1));
+        return;
+      }
+      if (args[0] === "forfeit") {
+        this.OnDebugForfeit(args.slice(1));
+        return;
+      }
+      if (args[0] === "owe") {
+        this.OnDebugOwe(args.slice(1));
+        return;
+      }
+      if (args[0] === "queue") {
+        this.OnDebugQueue(player, args.slice(1));
         return;
       }
     }
@@ -311,21 +342,61 @@ export class GameMode {
     public RosterEntryFor(key: string): RosterEntry | undefined {
         return this.roster.find(entry => entry.key === key);
     }
-    /** True when `player` may act for `turnPlayer` (the player whose turn it is), or the tools flag is on. Not for auction bidders or trade participants. */
-    private CanActFor(player: Player, turnPlayer: { connection: { player: Player } }): boolean {
+    /** Head of `misc.task_queue`, or undefined when the official turn is in control. */
+    private GetQueueHead(): QueueTask | undefined {
+        return getTaskQueue(this.net).tasks[0];
+    }
+    /** Player who must act now: auction bidder, task actor, or the official turn player. */
+    private GetActorId(turnPID: PlayerID): PlayerID {
+        const head = this.GetQueueHead();
+        if (!head) {
+            return turnPID;
+        }
+        if (head.type === "auction") {
+            const auction = this.net.GetTableValue("misc", "auction");
+            if (auction && auction.current_bidder !== undefined) {
+                return auction.current_bidder;
+            }
+            return head.firstBidder;
+        }
+        return head.actor;
+    }
+    private GetActorPlayerState(current: ServerPlayerState & { turnState: TurnState }): ServerPlayerState & { turnState: TurnState } {
+        const actorId = this.GetActorId(current.pID);
+        if (actorId === current.pID) {
+            return current;
+        }
+        const playerState = this.playerState.GetValue(tostring(actorId));
+        if (!playerState) {
+            return current;
+        }
+        return { ...playerState, turnState: current.turnState };
+    }
+    /** True when `player` may act for the current actor (task actor / bidder, or the turn player if the queue is empty), or the tools flag is on. Not for auction bidders or trade participants, which have their own checks. */
+    private CanActFor(player: Player, turnPlayer: { connection: { player: Player }, pID: PlayerID }): boolean {
+        const actorId = this.GetActorId(turnPlayer.pID);
+        if (actorId !== turnPlayer.pID) {
+            const actor = this.playerState.GetValue(tostring(actorId));
+            if (actor) {
+                return flag("tools") || player.slot === actor.connection.player.slot;
+            }
+        }
         return flag("tools") || player.slot === turnPlayer.connection.player.slot;
     }
     private GetActionContext(current: ServerPlayerState & { turnState: TurnState }, uiOverride?: UIState) {
         const ui = uiOverride ?? this.net.GetTableValue("misc", "ui_state") ?? { type: "n/a" };
         const players = Object.values(this.playerState.GetAllValues());
-        const debt = getDebt(current.turnState, players);
+        const task = this.GetQueueHead();
+        const actor = this.GetActorPlayerState(current);
+        const debt = getDebt(current.turnState, players, task);
         const caps = allowedActions({
             turn: current.turnState,
             ui,
-            player: current,
+            player: actor,
             players,
+            task,
         });
-        return { ui, players, debt, caps };
+        return { ui, players, debt, caps, actor, task };
     }
     TradeEvent(player: Player, args: string): void {
         const event = JSON.parse(args) as MonopolisTradeEvent;
@@ -490,6 +561,7 @@ export class GameMode {
                             this.SavePlayer(playerToState);
                         }
                     }
+                    this.EnqueueMortgageDecisionsFromTrade(tradeState);
                 });
             }
         } else {
@@ -506,13 +578,13 @@ export class GameMode {
         const { caps } = this.GetActionContext(current);
         if (!caps.trade) return;
 
+        const actor = this.GetActorPlayerState(current);
         this.net.SetTableValue("misc", "ui_state", {type: "trade"});
-        this.miscState.SetValue("trade", {initiator: current.pID, current: current.pID, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}, deltaMoney: {}});
+        this.miscState.SetValue("trade", {initiator: actor.pID, current: actor.pID, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}, deltaMoney: {}});
     }
 
     AdvanceAuctionTurn(auctionState: AuctionState) {
-        let current = this.GetCurrentPlayerState();
-        if (current.turnState.type !== "auction") return;
+        if (!this.IsHeadAuction()) return;
         let numRemaining = 0;
         for (let player of Object.values(auctionState.playerStates)) {
             if (player && !player.hasWithdrawn) {
@@ -525,16 +597,16 @@ export class GameMode {
                 for (let {connection} of this.roster) {
                     toast(connection.player, "#monopolis_auction_failed");
                 }
-                this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+                this.CompleteQueueTask();
                 return;
             } else if (auctionState.current_owner !== -1) {
                 let bidder = this.playerState.GetValue(tostring(auctionState.current_owner));
                 bidder.money -= auctionState.current_bid;
-                let property = this.propertyOwnership.GetValue(current.turnState.property);
+                let property = this.propertyOwnership.GetValue(auctionState.property);
                 property.owner = auctionState.current_owner;
-                this.propertyOwnership.SetValue(current.turnState.property, property);
+                this.propertyOwnership.SetValue(auctionState.property, property);
                 this.SavePlayer(bidder);
-                this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+                this.CompleteQueueTask();
                 return;
             } else {
                 // valid scenario, continue
@@ -549,7 +621,7 @@ export class GameMode {
     AuctionWithdraw(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
         DeepPrintTable(current);
-        if (current.turnState.type !== "auction") return;
+        if (!this.IsHeadAuction()) return;
         let auctionState = this.net.GetTableValue("misc", "auction");
         DeepPrintTable(auctionState);
         const currentBidder = this.net.GetTableValue("player_state", auctionState.current_bidder.toFixed(0));
@@ -565,13 +637,12 @@ export class GameMode {
         this.AdvanceAuctionTurn(auctionState);
     }
     AuctionBid(player: Player, args: string): void {
-        let current = this.GetCurrentPlayerState();
-        if (current.turnState.type !== "auction") return;
+        if (!this.IsHeadAuction()) return;
         let auctionState = this.net.GetTableValue("misc", "auction");
         let playerState = this.playerState.GetValue(tostring(auctionState.current_bidder));
         if (!flag("tools") && player.slot !== playerState.connection.player.slot) return;
         let amount = Number.parseInt(args, 10);
-        if (amount !== 10 && amount !== 50 && amount !== 100) return;
+        if (amount !== 1 && amount !== 10 && amount !== 50 && amount !== 100) return;
         if ((amount + auctionState.current_bid) > playerState.money) {
             toast(playerState.connection.player, "#monopolis_auction_broke");
             return;
@@ -617,19 +688,8 @@ export class GameMode {
                 this.SavePlayer(current);
                 break;
             case "money_gain_others":
-                let playerCountGain = 0;
-                for (let playerState of Object.values(this.playerState.GetAllValues())) {
-                    if (playerState.pID === current.pID) continue;
-                    if (!playerState.alive) { continue }
-                    // TODO: Handle bankrupt scenario
-                    playerState.money -= card.value;
-                    this.SavePlayer(playerState);
-                    playerCountGain++;
-                }
-
-                current.money += (card.value * playerCountGain);
-                this.SavePlayer(current);
-                break;
+                this.BeginBirthdayCollection(current, card.value);
+                return;
             case "money_lose":
                 current.money -= card.value;
                 this.SavePlayer(current);
@@ -724,11 +784,13 @@ export class GameMode {
         let current = this.GetCurrentPlayerState();
         
         if (!this.CanActFor(player, current)) {return;}
+        // Renovation is always on the actor's titles (they may be raising money off-turn).
+        current = this.GetActorPlayerState(current);
 
         let tile = TilesObj[event.property] as (RailroadDefinition | UtilityDefinition | PropertyDefinition);
         let propertyState = this.propertyOwnership.GetValue(tile.id);
 
-        // Asserts its ownable and if it is, its the current player
+        // Asserts its ownable and if it is, its the actor
         if (propertyState?.owner !== current.pID) { return; }
 
         const { debt, caps } = this.GetActionContext(current);
@@ -912,36 +974,53 @@ export class GameMode {
         this.SavePlayer(current);
         print("Saving the market, current property and player?");
     }
-    StartAuction(player: Player, args: string): void {
-        let current = this.GetCurrentPlayerState();
-        if (!this.CanActFor(player, current)) {return;}
-        if (current.turnState.type !== "unowned") {return;}
-
-        this.net.SetTableValue("misc", "current_turn", {type: "auction", pID: current.pID, rolls: current.turnState.rolls, property: current.turnState.property});
-        let playerStates: Partial<Record<PlayerID, AuctionPlayerState>> = {};
-        let playerInfo = this.playerState.GetAllValues();
-        for (let player of Object.values(playerInfo)) {
-            playerStates[player.pID] = {hasWithdrawn: !player.alive}
+    private IsHeadAuction(): boolean {
+        const head = this.GetQueueHead();
+        return !!head && head.type === "auction";
+    }
+    private OpenAuctionTable(property: PurchasableTiles, firstBidder: PlayerID): void {
+        const playerStates: Partial<Record<PlayerID, AuctionPlayerState>> = {};
+        for (const player of Object.values(this.playerState.GetAllValues())) {
+            playerStates[player.pID] = { hasWithdrawn: !player.alive };
         }
         this.net.SetTableValue("misc", "auction", {
-            current_bid: 0,
+            property,
+            current_bid: 10,
             current_owner: -1,
-            current_bidder: current.pID,
+            current_bidder: firstBidder,
             historical_bids: [],
             playerStates,
         });
+    }
+    /** Leave current_turn as-is (unowned), capture resume as endturn, enqueue the auction task, open the $10 bid table. */
+    private StartAuctionTask(property: PurchasableTiles, firstBidder: PlayerID, rolls: Array<{dice1: number, dice2: number}>): void {
+        this.OpenAuctionTable(property, firstBidder);
+        enqueueTask(this.net, {
+            id: newTaskId(),
+            type: "auction",
+            property,
+            firstBidder,
+        }, { mode: "restore", turn: { type: "endturn", pID: firstBidder, rolls } });
+    }
+    StartAuction(player: Player, args: string): void {
+        let current = this.GetCurrentPlayerState();
+        if (!this.CanActFor(player, current)) {return;}
+        if (this.IsQueueBusy()) { print("StartAuction rejected: task queue is not empty"); return; }
+        if (current.turnState.type !== "unowned") {return;}
+
+        this.StartAuctionTask(current.turnState.property, current.pID, current.turnState.rolls);
         return;
     }
     
     Bankrupt(player: Player, args: string): void {
-        let current = this.GetCurrentPlayerState();
+        const current = this.GetCurrentPlayerState();
         if (!this.CanActFor(player, current)) {return;}
         const uiState = this.net.GetTableValue("misc", "ui_state") ?? { type: "n/a" };
         if (uiState.type !== "n/a" && uiState.type !== "bankrupt_confirm") return;
 
         // Evaluate debt capability as if no modal were open so the confirm click still works while
         // ui_state === "bankrupt_confirm" (trade remains blocked above).
-        const { debt, caps } = this.GetActionContext(current, { type: "n/a" });
+        const { debt, caps, actor } = this.GetActionContext(current, { type: "n/a" });
         if (!caps.bankrupt || !debt) return;
         // if you made it this far, you are genuinely broke, good job
 
@@ -949,65 +1028,373 @@ export class GameMode {
             this.net.SetTableValue("misc", "ui_state", {type: "bankrupt_confirm"});
             return;
         }
-        const creditor = debt.creditor;
-        let propertyStates = this.propertyOwnership.GetAllValues();
-        let market = this.net.GetTableValue("misc", "housing_market");
 
-        let modifiedProperties: Array<[string, PropertyOwnership]> = [];
-        for (let [id, state] of Object.entries(propertyStates)) {
-            if (state.owner === current.pID) {
-                let propertyInfo = TilesObj[id as PurchasableTiles] as PropertyDefinition|RailroadDefinition|UtilityDefinition;
-                if (propertyInfo.type === "property" && state.houseCount > 0) {
-                    current.money += (propertyInfo.housePrice * state.houseCount)/2;
-                }
-                if (state.houseCount >= 0) {
-                    if (state.houseCount === 5) {
-                        market.hotels += 1;
-                    } else {
-                        market.houses += state.houseCount;
-                    }
-                    current.money += propertyInfo.purchasePrice / 2;
-                }
-                for (const [key, entity] of Object.entries(this.propMap[id as PurchasableTiles]) as [keyof PropMapEntry, PropMapEntry[keyof PropMapEntry]][]) {
-                    if (entity !== undefined) {
-                        entity.remove();
-                        this.propMap[id as PurchasableTiles][key] = undefined;
-                    }
-                }
-                modifiedProperties.push([id, {
-                    owner: creditor,
-                    // Mortgaged if going to other players but regular if its the bank
-                    houseCount: creditor === -1 ? 0 : -1,
-                }]);
+        const creditor = debt.creditor;
+        if (creditor !== -1) {
+            this.BankruptToPlayer(actor, creditor);
+            return;
+        }
+        this.BankruptToTheBank(actor);
+    }
+    /** Next alive seat after `pID` in turn order, wrapping. */
+    private NextAliveAfter(pID: PlayerID): PlayerID | undefined {
+        const all = this.playerState.GetAllValues();
+        const count = Object.keys(all).length;
+        if (count === 0) {
+            return undefined;
+        }
+        let index = pID as number;
+        for (let step = 0; step < count; step++) {
+            index = (index + 1) % count;
+            const candidate = this.playerState.GetValue(tostring(index));
+            if (candidate?.alive) {
+                return candidate.pID;
             }
         }
-        // when it isn't the bank
-        // TODO: free parking house rule
-        // TODO: Auction all the shit
-        if (creditor !== -1) {
-            let asshole = this.playerState.GetValue(tostring(creditor));
-            asshole.money += current.money;
-            this.SavePlayer(asshole);
-            killEntity({
-                attacker: asshole.connection.player.pawn()!.entity,
-                victim: current.connection.player.pawn()!.entity,
-            })
+        return undefined;
+    }
+    /** If the head task is an auction, open a fresh $10 table for it. */
+    private MaybeStartHeadAuction(): void {
+        const head = this.GetQueueHead();
+        if (!head || head.type !== "auction") {
+            return;
+        }
+        this.OpenAuctionTable(head.property, head.firstBidder);
+    }
+    private CancelOpenTradeIfParticipant(pID: PlayerID): void {
+        const ui = this.net.GetTableValue("misc", "ui_state");
+        if (ui?.type !== "trade") {
+            return;
+        }
+        const trade = this.miscState.GetValue("trade");
+        if (!trade) {
+            return;
+        }
+        const involved = trade.initiator === pID
+            || trade.current === pID
+            || (trade.participants ?? []).indexOf(pID) >= 0;
+        if (!involved) {
+            return;
+        }
+        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        print("Cancelled open trade involving", pID);
+    }
+    private ClearOwnedTileProps(id: PurchasableTiles): void {
+        const entry = this.propMap[id];
+        if (!entry) {
+            return;
+        }
+        for (const key of Object.keys(entry) as (keyof PropMapEntry)[]) {
+            entry[key]?.remove();
+            entry[key] = undefined;
+        }
+    }
+    /**
+     * Bank bankruptcy Buildings sell at half and go back to the market; cash is lost;
+     * jail cards return to their decks; mortgages are cancelled; 
+     * titles are auctioned clear in board-index order. NextTurn waits until the queue drains.
+     */
+    private BankruptToTheBank(debtor: ServerPlayerState & { turnState: TurnState }): void {
+        const market = this.net.GetTableValue("misc", "housing_market");
+        const titles: PurchasableTiles[] = [];
+        let buildingsReturned = 0;
+        for (const [id, state] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
+            if (state.owner !== debtor.pID) {
+                continue;
+            }
+            const tile = TilesObj[id];
+            if (tile && tile.type === "property" && state.houseCount > 0) {
+                debtor.money += (tile.housePrice * state.houseCount) / 2;
+                buildingsReturned += state.houseCount === 5 ? 1 : state.houseCount;
+            }
+            if (state.houseCount === 5) {
+                market.hotels += 1;
+            } else if (state.houseCount > 0) {
+                market.houses += state.houseCount;
+            }
+            this.ClearOwnedTileProps(id);
+            titles.push(id);
+            this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
+        }
+        this.net.SetTableValue("misc", "housing_market", market);
+        const jailCards = [...(debtor.jailCards ?? [])];
+        this.ReturnHeldJailCards(debtor);
+        debtor.money = 0;
+        debtor.alive = false;
+        this.SavePlayer(debtor);
+        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+
+        debtor.connection.player.kill();
+        after(3, () => {
+            const entry = this.RosterEntryFor(debtor.key);
+            if (entry && this.status === "live") this.hooks.onEliminated(this, entry);
+        });
+
+        const official = this.net.GetTableValue("misc", "current_turn");
+        const wasTurnPlayer = official?.pID === debtor.pID;
+        if (wasTurnPlayer) {
+            this.activePuppet?.pause();
+            this.activePuppet = undefined;
+        }
+
+        this.CancelOpenTradeIfParticipant(debtor.pID);
+
+        const liveAuction = this.net.GetTableValue("misc", "auction");
+        const wasCurrentBidder = this.IsHeadAuction() && liveAuction?.current_bidder === debtor.pID;
+        const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
+        if (liveAuction && auctionEntry) {
+            auctionEntry.hasWithdrawn = true;
+            this.net.SetTableValue("misc", "auction", liveAuction);
+        }
+
+        const cancelled = removeActorTasks(this.net, debtor.pID);
+        this.DropBirthdayCollectionIfCreditorDead(debtor.pID);
+        titles.sort((a, b) => this.BoardIndexOf(a) - this.BoardIndexOf(b));
+        print(
+            "BankruptToTheBank",
+            debtor.pID,
+            "titles", titles.join(","),
+            "buildingsReturned", buildingsReturned,
+            "jailCards", jailCards.join(",") || "(none)",
+            "cancelledTasks", cancelled.map((t) => t.id).join(",") || "(none)",
+            "wasTurnPlayer", wasTurnPlayer,
+        );
+
+        const alive = Object.values(this.playerState.GetAllValues()).filter((ps) => ps.alive);
+        if (alive.length <= 1) {
+            clearTaskQueue(this.net);
+            this.Finish(alive[0]);
+            return;
+        }
+
+        const firstBidder = this.NextAliveAfter(debtor.pID);
+        if (firstBidder === undefined) {
+            clearTaskQueue(this.net);
+            this.Finish(alive[0]);
+            return;
+        }
+
+        const nextTurnResume: QueueResume = { mode: "next_turn", after: debtor.pID };
+        const resumeIfEmpty = wasTurnPlayer ? nextTurnResume : this.DefaultQueueResume();
+
+        if (titles.length === 0) {
+            if (wasTurnPlayer) {
+                if (this.IsQueueBusy()) {
+                    setQueueResume(this.net, nextTurnResume);
+                } else {
+                    this.NextTurn();
+                }
+            } else if (!this.IsQueueBusy()) {
+                // Last queued birthday debt may have just drained via bankruptcy (no titles).
+                const leftover = getTaskQueue(this.net);
+                const resume = leftover.resume;
+                clearTaskQueue(this.net);
+                this.ApplyQueueResume(resume);
+            }
+            return;
+        }
+
+        const tasks: AuctionTask[] = titles.map((property) => ({
+            id: newTaskId(),
+            type: "auction",
+            property,
+            firstBidder,
+        }));
+        const head = this.GetQueueHead();
+        const afterLiveAuction = !!head && head.type === "auction";
+        if (afterLiveAuction) {
+            insertTasksAt(this.net, 1, tasks, resumeIfEmpty);
         } else {
-            current.connection.player.kill();
+            unshiftTasks(this.net, tasks, resumeIfEmpty);
+        }
+        if (wasTurnPlayer) {
+            setQueueResume(this.net, nextTurnResume);
+        }
+
+        if (wasCurrentBidder && liveAuction) {
+            this.AdvanceAuctionTurn(liveAuction);
+        } else if (!afterLiveAuction) {
+            this.MaybeStartHeadAuction();
+        }
+
+        const q = getTaskQueue(this.net);
+        print(
+            "BankruptToTheBank queued",
+            "firstBidder", firstBidder,
+            "afterLiveAuction", afterLiveAuction,
+            "resume", q.resume?.mode ?? "(none)",
+            "tasks", JSON.stringify(q.tasks),
+        );
+    }
+
+    private BankruptToPlayer(debtor: ServerPlayerState & { turnState: TurnState }, creditor: PlayerID): void {
+        const creditorState = this.playerState.GetValue(tostring(creditor));
+        if (!creditorState || !creditorState.alive || creditor === debtor.pID) {
+            print("BankruptToPlayer: invalid creditor", creditor);
+            return;
+        }
+
+        const market = this.net.GetTableValue("misc", "housing_market");
+        const transferred: Array<[PurchasableTiles, PropertyOwnership]> = [];
+        const mortgaged: PurchasableTiles[] = [];
+        let buildingsReturned = 0;
+        let buildingCash = 0;
+        for (const [id, state] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
+            if (state.owner !== debtor.pID) {
+                continue;
+            }
+            const tile = TilesObj[id];
+            let houseCount: PropertyOwnership["houseCount"] = state.houseCount;
+            if (tile && tile.type === "property" && state.houseCount > 0) {
+                const sale = (tile.housePrice * state.houseCount) / 2;
+                debtor.money += sale;
+                buildingCash += sale;
+                buildingsReturned += state.houseCount === 5 ? 1 : state.houseCount;
+                houseCount = 0;
+            }
+            if (state.houseCount === 5) {
+                market.hotels += 1;
+            } else if (state.houseCount > 0) {
+                market.houses += state.houseCount;
+            }
+            this.ClearOwnedTileProps(id);
+            transferred.push([id, { owner: creditor, houseCount }]);
+            if (houseCount === -1) {
+                mortgaged.push(id);
+            }
+        }
+        this.net.SetTableValue("misc", "housing_market", market);
+        for (const [id, state] of transferred) {
+            this.propertyOwnership.SetValue(id, state);
+        }
+
+        const cashToCreditor = debtor.money;
+        creditorState.money += debtor.money;
+        debtor.money = 0;
+
+        const movedCards: Deck[] = [];
+        const returnedCards: Deck[] = [];
+        const held = [...(debtor.jailCards ?? [])];
+        const credHeld = [...(creditorState.jailCards ?? [])];
+        for (const deck of held) {
+            if (credHeld.indexOf(deck) >= 0) {
+                this.currentDecks[deck].push({ type: "fuckjail", text: "card_fuckjail_text" });
+                returnedCards.push(deck);
+            } else {
+                credHeld.push(deck);
+                movedCards.push(deck);
+            }
+        }
+        creditorState.jailCards = credHeld;
+        debtor.jailCards = [];
+
+        this.SavePlayer(creditorState);
+        debtor.alive = false;
+        this.SavePlayer(debtor);
+        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+
+        const attacker = creditorState.connection.player.pawn()?.entity;
+        const victim = debtor.connection.player.pawn()?.entity;
+        if (attacker && victim) {
+            killEntity({ attacker, victim });
+        } else {
+            debtor.connection.player.kill();
         }
         after(3, () => {
-            const entry = this.RosterEntryFor(current.key);
+            const entry = this.RosterEntryFor(debtor.key);
             if (entry && this.status === "live") this.hooks.onEliminated(this, entry);
-        })
-        for (let [id, state] of modifiedProperties) {
-            this.propertyOwnership.SetValue(id as PurchasableTiles, state);
+        });
+
+        const official = this.net.GetTableValue("misc", "current_turn");
+        const wasTurnPlayer = official?.pID === debtor.pID;
+        if (wasTurnPlayer) {
+            this.activePuppet?.pause();
+            this.activePuppet = undefined;
         }
-        this.ReturnHeldJailCards(current);
-        current.money = 0;
-        current.alive = false;
-        this.SavePlayer(current);
-        this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
-        this.NextTurn();
+
+        this.CancelOpenTradeIfParticipant(debtor.pID);
+
+        const liveAuction = this.net.GetTableValue("misc", "auction");
+        const wasCurrentBidder = this.IsHeadAuction() && liveAuction?.current_bidder === debtor.pID;
+        const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
+        if (liveAuction && auctionEntry) {
+            auctionEntry.hasWithdrawn = true;
+            this.net.SetTableValue("misc", "auction", liveAuction);
+        }
+
+        const cancelled = removeActorTasks(this.net, debtor.pID);
+        this.DropBirthdayCollectionIfCreditorDead(debtor.pID);
+        mortgaged.sort((a, b) => this.BoardIndexOf(a) - this.BoardIndexOf(b));
+        print(
+            "BankruptToPlayer",
+            debtor.pID,
+            "creditor", creditor,
+            "cash", cashToCreditor,
+            "buildingCash", buildingCash,
+            "titles", transferred.map(([id, st]) => `${id}:${st.houseCount}`).join(",") || "(none)",
+            "mortgaged", mortgaged.join(",") || "(none)",
+            "jailMoved", movedCards.join(",") || "(none)",
+            "jailReturned", returnedCards.join(",") || "(none)",
+            "buildingsReturned", buildingsReturned,
+            "cancelledTasks", cancelled.map((t) => t.id).join(",") || "(none)",
+            "wasTurnPlayer", wasTurnPlayer,
+        );
+
+        const alive = Object.values(this.playerState.GetAllValues()).filter((ps) => ps.alive);
+        if (alive.length <= 1) {
+            clearTaskQueue(this.net);
+            this.Finish(alive[0]);
+            return;
+        }
+
+        const nextTurnResume: QueueResume = { mode: "next_turn", after: debtor.pID };
+        const resumeIfEmpty = wasTurnPlayer ? nextTurnResume : this.DefaultQueueResume();
+        const head = this.GetQueueHead();
+        const afterLiveAuction = !!head && head.type === "auction";
+
+        if (mortgaged.length === 0) {
+            if (wasTurnPlayer) {
+                if (this.IsQueueBusy()) {
+                    setQueueResume(this.net, nextTurnResume);
+                } else {
+                    this.NextTurn();
+                }
+            } else if (!this.IsQueueBusy()) {
+                // Last queued birthday debt may have just drained via bankruptcy (no mortgaged titles).
+                const leftover = getTaskQueue(this.net);
+                const resume = leftover.resume;
+                clearTaskQueue(this.net);
+                this.ApplyQueueResume(resume);
+            }
+        } else {
+            const tasks: MortgageDecisionTask[] = mortgaged.map((property) => ({
+                id: newTaskId(),
+                type: "mortgage_decision",
+                actor: creditor,
+                property,
+                source: "bankruptcy",
+            }));
+            if (afterLiveAuction) {
+                insertTasksAt(this.net, 1, tasks, resumeIfEmpty);
+            } else {
+                unshiftTasks(this.net, tasks, resumeIfEmpty);
+            }
+            if (wasTurnPlayer) {
+                setQueueResume(this.net, nextTurnResume);
+            }
+        }
+
+        if (wasCurrentBidder && liveAuction) {
+            this.AdvanceAuctionTurn(liveAuction);
+        }
+
+        const q = getTaskQueue(this.net);
+        print(
+            "BankruptToPlayer queued",
+            "afterLiveAuction", afterLiveAuction,
+            "resume", q.resume?.mode ?? "(none)",
+            "tasks", JSON.stringify(q.tasks),
+        );
     }
     CancelBankrupt(player: Player, args: string): void {
         const current = this.GetCurrentPlayerState();
@@ -1093,6 +1480,7 @@ export class GameMode {
         print("Purchase Property", current.pID);
 
         if (!this.CanActFor(player, current)) {return;}
+        if (this.IsQueueBusy()) { print("PurchaseProperty rejected: task queue is not empty"); return; }
 
         let turnState = this.net.GetTableValue("misc", "current_turn");
         if (turnState.type !== "unowned") return;
@@ -1127,6 +1515,7 @@ export class GameMode {
         this.net.SetTableValue("misc", "price_definition", TilesObj);
         this.net.SetTableValue("misc", "housing_market", {houses: 32, hotels: 12});
         this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
+        this.net.SetTableValue("misc", "task_queue", {tasks: []});
         this.currentDecks = {
             chance: ShuffleArray([...CardDeck.chance]),
             communitychest: ShuffleArray([...CardDeck.communitychest]),
@@ -1226,18 +1615,8 @@ export class GameMode {
         const starter = 0;
         print("TEST auction: auctioning", tile.id, "starting with player", starter);
 
-        this.net.SetTableValue("misc", "current_turn", {type: "auction", pID: starter, rolls: [], property: tile.id});
-        let playerStates: Partial<Record<PlayerID, AuctionPlayerState>> = {};
-        for (let player of Object.values(this.playerState.GetAllValues())) {
-            playerStates[player.pID] = {hasWithdrawn: !player.alive};
-        }
-        this.net.SetTableValue("misc", "auction", {
-            current_bid: 0,
-            current_owner: -1,
-            current_bidder: starter,
-            historical_bids: [],
-            playerStates,
-        });
+        this.net.SetTableValue("misc", "current_turn", {type: "unowned", pID: starter, rolls: [], property: tile.id});
+        this.StartAuctionTask(tile.id, starter, []);
     }
     private RandomiseOwnershipForTesting(): void {
         const playerCount = this.roster.length;
@@ -1690,42 +2069,772 @@ export class GameMode {
         if (this.status !== "live") return;
         const state = Object.values(this.playerState.GetAllValues()).find(ps => ps.key === key);
         if (!state || !state.alive) return;
-        print("Forfeit", state.pID, key);
-        const market = this.net.GetTableValue("misc", "housing_market");
-        for (const [id, prop] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
-            if (prop.owner !== state.pID) continue;
-            if (prop.houseCount === 5) market.hotels += 1;
-            else if (prop.houseCount > 0) market.houses += prop.houseCount;
-            const entry = this.propMap[id];
-            for (const k of Object.keys(entry) as (keyof PropMapEntry)[]) {
-                entry[k]?.remove();
-                entry[k] = undefined;
+        const official = this.net.GetTableValue("misc", "current_turn");
+        const debtor = { ...state, turnState: official };
+        const creditor = this.ForfeitCreditorOf(debtor.pID);
+        print("Forfeit", debtor.pID, key, "creditor", creditor);
+        if (creditor !== -1) {
+            this.BankruptToPlayer(debtor, creditor);
+            return;
+        }
+        this.BankruptToTheBank(debtor);
+    }
+
+    /**
+     * Outstanding debt for a mid-match leave. A player creditor wins over a bank 10%; 
+     * no debt, or a debt only to the bank, goes to the bank.
+     */
+    private ForfeitCreditorOf(leaver: PlayerID): PlayerID {
+        const official = this.net.GetTableValue("misc", "current_turn");
+        const players = Object.values(this.playerState.GetAllValues());
+        const q = getTaskQueue(this.net);
+
+        for (const task of q.tasks) {
+            if (task.type === "pay_debt" && task.actor === leaver && task.creditor >= 0) {
+                const creditorState = this.playerState.GetValue(tostring(task.creditor));
+                if (creditorState?.alive) {
+                    return task.creditor;
+                }
             }
-            this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
+        }
+
+        const isTurnPayer = official?.pID === leaver;
+        if (isTurnPayer && official) {
+            const turnDebt = getDebt(official, players);
+            if (turnDebt && turnDebt.creditor >= 0) {
+                const creditorState = this.playerState.GetValue(tostring(turnDebt.creditor));
+                if (creditorState?.alive) {
+                    return turnDebt.creditor;
+                }
+            }
+            if (turnDebt) {
+                return -1;
+            }
+        }
+
+        for (const task of q.tasks) {
+            if (task.type === "mortgage_decision" && task.actor === leaver) {
+                return -1;
+            }
+        }
+        return -1;
+    }
+
+    /** Tools: forfeit a player with no confirm modal. Usage: monopolis_debug forfeit [pID] */
+    private OnDebugForfeit(args: string[]): void {
+        const current = this.GetCurrentPlayerState();
+        const raw = args[0];
+        const pID = raw !== undefined && raw !== "" ? Number(raw) : current.pID;
+        if (!Number.isFinite(pID)) {
+            print("Usage: monopolis_debug forfeit [pID]");
+            return;
+        }
+        const target = this.playerState.GetValue(tostring(pID));
+        if (!target || !target.alive) {
+            print("forfeit: no alive player", pID);
+            return;
+        }
+        this.ForfeitPlayer(target.key);
+    }
+
+    /**
+     * Tools: put a player on a payrent turn so forfeit / bankrupt can be tested
+     * against a player or bank debt. Usage: monopolis_debug owe <debtor> <creditor|-1|bank> [price] [property]
+     */
+    private OnDebugOwe(args: string[]): void {
+        const debtorID = Number(args[0]);
+        const creditorToken = args[1];
+        if (!Number.isFinite(debtorID) || creditorToken === undefined) {
+            print("Usage: monopolis_debug owe <debtor> <creditor|-1|bank> [price] [property]");
+            return;
+        }
+        const creditor = (creditorToken === "bank" || creditorToken === "-1") ? -1 : Number(creditorToken);
+        if (creditor !== -1 && !Number.isFinite(creditor)) {
+            print("Usage: monopolis_debug owe <debtor> <creditor|-1|bank> [price] [property]");
+            return;
+        }
+        const price = args[2] !== undefined && args[2] !== "" ? Number(args[2]) : 50;
+        const property = (args[3] && args[3] !== "" ? args[3] : (creditor === -1 ? "tax1" : "brown1")) as PurchasableTiles;
+        const debtor = this.playerState.GetValue(tostring(debtorID));
+        if (!debtor || !debtor.alive) {
+            print("owe: no alive debtor", debtorID);
+            return;
+        }
+        if (creditor !== -1) {
+            const creditorState = this.playerState.GetValue(tostring(creditor));
+            if (!creditorState?.alive) {
+                print("owe: no alive creditor", creditor);
+                return;
+            }
+        }
+        const official = this.net.GetTableValue("misc", "current_turn");
+        this.net.SetTableValue("misc", "current_turn", {
+            type: "payrent",
+            pID: debtor.pID,
+            rolls: official?.rolls ?? [],
+            property,
+            price,
+            potentialBankrupt: creditor,
+        });
+        print("owe", "debtor", debtor.pID, "creditor", creditor, "price", price, "property", property);
+    }
+
+
+    private IsQueueBusy(): boolean {
+        return !isQueueEmpty(getTaskQueue(this.net));
+    }
+
+    private DefaultQueueResume(): QueueResume {
+        const turn = this.net.GetTableValue("misc", "current_turn");
+        return { mode: "restore", turn };
+    }
+
+    private ApplyQueueResume(resume: QueueResume | undefined): void {
+        if (!resume) {
+            return;
+        }
+        const alive = Object.values(this.playerState.GetAllValues()).filter(ps => ps.alive);
+        if (alive.length <= 1) {
+            this.NextTurn();
+            return;
+        }
+        if (resume.mode === "restore") {
+            const player = this.playerState.GetValue(tostring(resume.turn.pID));
+            if (player?.alive) {
+                this.net.SetTableValue("misc", "current_turn", resume.turn);
+                return;
+            }
+            this.NextTurn();
+            return;
+        }
+        if (resume.mode === "finish_birthday") {
+            this.FinishBirthdayCollection(resume.birthdayPlayer, resume.rolls);
+            return;
+        }
+        this.NextTurn();
+    }
+
+    /** After Acknowledge of Birthday: enqueue pay_debt only for others who cannot yet afford the gift. */
+    private BeginBirthdayCollection(current: ServerPlayerState & { turnState: TurnState }, amount: number): void {
+        const tasks: PayDebtTask[] = [];
+        let pID = this.NextAliveAfter(current.pID);
+        const first = pID;
+        while (pID !== undefined && pID !== current.pID) {
+            const other = this.playerState.GetValue(tostring(pID));
+            if (other && other.alive && other.money < amount) {
+                tasks.push({
+                    id: newTaskId(),
+                    type: "pay_debt",
+                    actor: other.pID,
+                    amount,
+                    creditor: current.pID,
+                    reason: "birthday",
+                });
+            }
+            pID = this.NextAliveAfter(pID);
+            if (pID === first) {
+                break;
+            }
+        }
+        if (tasks.length === 0) {
+            print("BeginBirthdayCollection: everyone can already pay, collecting now");
+            this.FinishBirthdayCollection(current.pID, current.turnState.rolls);
+            return;
+        }
+        const resume: QueueResume = {
+            mode: "finish_birthday",
+            birthdayPlayer: current.pID,
+            rolls: current.turnState.rolls,
+        };
+        for (const task of tasks) {
+            enqueueTask(this.net, task, resume);
+        }
+        const q = getTaskQueue(this.net);
+        print(
+            "BeginBirthdayCollection",
+            "birthday", current.pID,
+            "amount", amount,
+            "tasks", tasks.map((t) => t.actor).join(","),
+            "resume", q.resume?.mode ?? "(none)",
+        );
+    }
+
+    /** Take $10 from every other player still alive and credit the birthday player, then write endturn. */
+    private FinishBirthdayCollection(birthdayPlayer: PlayerID, rolls: Array<{dice1: number, dice2: number}>): void {
+        const player = this.playerState.GetValue(tostring(birthdayPlayer));
+        if (!player || !player.alive) {
+            print("FinishBirthdayCollection: birthday player is out, skip collection");
+            this.NextTurn();
+            return;
+        }
+        const amount = 10;
+        let paid = 0;
+        for (const other of Object.values(this.playerState.GetAllValues())) {
+            if (other.pID === birthdayPlayer || !other.alive) {
+                continue;
+            }
+            other.money -= amount;
+            this.SavePlayer(other);
+            paid++;
+        }
+        player.money += amount * paid;
+        this.SavePlayer(player);
+        this.net.SetTableValue("misc", "current_turn", {
+            type: "endturn",
+            pID: birthdayPlayer,
+            rolls,
+        });
+        print("FinishBirthdayCollection", "birthday", birthdayPlayer, "paidBy", paid, "gained", amount * paid, "cash", player.money);
+    }
+
+    /** If the birthday player is out before collection, drop leftover birthday debts and skip the gift. */
+    private DropBirthdayCollectionIfCreditorDead(pID: PlayerID): void {
+        const q = getTaskQueue(this.net);
+        if (!q.resume || q.resume.mode !== "finish_birthday" || q.resume.birthdayPlayer !== pID) {
+            return;
+        }
+        const removed = removeBirthdayPayDebts(this.net);
+        const next = getTaskQueue(this.net);
+        if (next.tasks.length === 0) {
+            clearTaskQueue(this.net);
+        }
+        print(
+            "DropBirthdayCollectionIfCreditorDead",
+            pID,
+            "dropped", removed.map((t) => t.id).join(",") || "(none)",
+            "remaining", getTaskQueue(this.net).tasks.length,
+        );
+    }
+
+    private BoardIndexOf(property: PurchasableTiles): number {
+        const tile = TilesObj[property];
+        return tile && "index" in tile ? tile.index : 0;
+    }
+    private EnqueueMortgageDecisions(actor: PlayerID, properties: PurchasableTiles[], source: "trade" | "bankruptcy", resume: QueueResume): void {
+        const unique: PurchasableTiles[] = [];
+        for (const property of properties) {
+            if (unique.indexOf(property) < 0) {
+                unique.push(property);
+            }
+        }
+        unique.sort((a, b) => this.BoardIndexOf(a) - this.BoardIndexOf(b));
+        for (const property of unique) {
+            enqueueTask(this.net, {
+                id: newTaskId(),
+                type: "mortgage_decision",
+                actor,
+                property,
+                source,
+            }, resume);
+        }
+        print("EnqueueMortgageDecisions", actor, source, unique.join(","), "count", unique.length);
+    }
+
+    /** After a finalized trade, enqueue Keep/Unmortgage decisions for mortgaged titles that changed hands, in board-index order. */
+    private EnqueueMortgageDecisionsFromTrade(tradeState: TradeState): void {
+        const received: Array<{ actor: PlayerID; property: PurchasableTiles }> = [];
+        const seen: PurchasableTiles[] = [];
+        for (const offer of tradeState.offers) {
+            if (offer.type !== "property") {
+                continue;
+            }
+            const state = this.propertyOwnership.GetValue(offer.property);
+            if (!state || state.owner !== offer.to || state.houseCount !== -1) {
+                continue;
+            }
+            if (seen.indexOf(offer.property) >= 0) {
+                continue;
+            }
+            seen.push(offer.property);
+            received.push({ actor: offer.to, property: offer.property });
+        }
+        if (received.length === 0) {
+            print("EnqueueMortgageDecisionsFromTrade: no mortgaged titles changed hands");
+            return;
+        }
+        received.sort((a, b) => this.BoardIndexOf(a.property) - this.BoardIndexOf(b.property));
+        const tasks: MortgageDecisionTask[] = received.map((entry) => ({
+            id: newTaskId(),
+            type: "mortgage_decision",
+            actor: entry.actor,
+            property: entry.property,
+            source: "trade",
+        }));
+        unshiftTasks(this.net, tasks, this.DefaultQueueResume());
+        const q = getTaskQueue(this.net);
+        print(
+            "EnqueueMortgageDecisionsFromTrade",
+            received.map((e) => `${e.property}->${e.actor}`).join(","),
+            "count", tasks.length,
+            "resume", q.resume?.mode ?? "(none)",
+            "tasks", JSON.stringify(q.tasks),
+        );
+    }
+    /** Keep (10%) or Unmortgage (110%) the head mortgage_decision. Keep leaves the title mortgaged. */
+    public MortgageChoice(player: Player, args: string): void {
+        const current = this.GetCurrentPlayerState();
+        if (!this.CanActFor(player, current)) return;
+
+        const { task, actor } = this.GetActionContext(current);
+        if (!task || task.type !== "mortgage_decision") return;
+
+        const parts = (args ?? "").trim().split(" ").filter(part => part !== "");
+        const property = parts[0] as PurchasableTiles;
+        const choice = parts[1];
+
+        if (property !== task.property) return;
+        if (choice !== "keep" && choice !== "unmortgage") return;
+
+        const tile = TilesObj[property];
+        if (!this.IsPurchasableTile(tile)) return;
+
+        const propertyState = this.propertyOwnership.GetValue(property);
+        if (!propertyState || propertyState.owner !== actor.pID) return;
+        if (propertyState.houseCount !== -1) return;
+
+        const mortgage = tile.purchasePrice / 2;
+        const cost = choice === "keep"
+            ? Math.round(mortgage * 0.10)
+            : Math.round(mortgage * 1.10);
+        
+        if (actor.money < cost) {
+            toast(actor.connection.player, "#monopolis_broke");
+            return;
+        }
+        actor.money -= cost;
+        if (choice === "unmortgage") {
+            propertyState.houseCount = 0;
+            this.propertyOwnership.SetValue(property, propertyState);
+        }
+        this.SavePlayer(actor);
+        print("MortgageChoice", choice, property, "cost", cost, "cash", actor.money, "houseCount", propertyState.houseCount);
+        this.CompleteQueueTask();
+    }
+    private OnDebugOwn(args: string[]): void {
+        const pID = Number(args[0]);
+        const tileId = args[1] as PurchasableTiles;
+        if (!Number.isFinite(pID) || !this.IsPurchasableTile(TilesObj[tileId])) {
+            print("Usage: monopolis_debug own <pID> <tile> [mortgaged|houses <n>]");
+            return;
+        }
+        let houseCount: -1 | 0 | 1 | 2 | 3 | 4 | 5 = 0;
+        if (args[2] === "mortgaged") {
+            houseCount = -1;
+        } else if (args[2] === "houses") {
+            const n = Number(args[3]);
+            if (n === -1 || n === 0 || n === 1 || n === 2 || n === 3 || n === 4 || n === 5) {
+                houseCount = n;
+            } else {
+                print("Usage: monopolis_debug own <pID> <tile> [mortgaged|houses <n>]");
+                return;
+            }
+        }
+        this.propertyOwnership.SetValue(tileId, { owner: pID as PlayerID, houseCount });
+        print("own", pID, tileId, houseCount);
+    }
+    private OnDebugTradedMortgage(args: string[]): void {
+        const from = Number(args[0]);
+        const to = Number(args[1]);
+        const tiles = args.slice(2).filter((id): id is PurchasableTiles => this.IsPurchasableTile(TilesObj[id as PurchasableTiles]));
+        if (!Number.isFinite(from) || !Number.isFinite(to) || tiles.length === 0) {
+            print("Usage: monopolis_debug tradedmortgage <from> <to> <tile> [tile...]");
+            return;
+        }
+        const dest = this.playerState.GetValue(tostring(to));
+        if (!dest || !dest.alive) {
+            print("No alive player", to);
+            return;
+        }
+        for (const id of tiles) {
+            this.propertyOwnership.SetValue(id, { owner: to as PlayerID, houseCount: -1 });
+        }
+        this.EnqueueMortgageDecisions(to as PlayerID, tiles, "trade", this.DefaultQueueResume());
+        const q = getTaskQueue(this.net);
+        print("tradedmortgage", from, to, tiles.join(","), "tasks", JSON.stringify(q.tasks), "resume", q.resume?.mode ?? "(none)");
+    }
+    /**
+     * Put `pID` (default: official turn player) in an unaffordable bank tax debt,
+     * with a known mix of mortgaged, vacant, and built titles plus a jail card,
+     * ready for the confirm-bankrupt click.
+     */
+    private OnDebugBankruptBank(args: string[]): void {
+        const current = this.GetCurrentPlayerState();
+        const pID = args[0] !== undefined && args[0] !== "" ? Number(args[0]) : current.pID;
+        if (!Number.isFinite(pID)) {
+            print("Usage: monopolis_debug bankruptbank [pID]");
+            return;
+        }
+        const target = this.playerState.GetValue(tostring(pID));
+        if (!target || !target.alive) {
+            print("No alive player", pID);
+            return;
+        }
+        const grants: Array<[PurchasableTiles, -1 | 0 | 2]> = [
+            ["magenta1", 2],
+            ["brown1", -1],
+            ["railroad1", 0],
+        ];
+        for (const [id] of grants) {
+            if (!this.IsPurchasableTile(TilesObj[id])) {
+                print("bankruptbank: missing tile", id);
+                return;
+            }
+        }
+        const desired = new Set(grants.map(([id]) => id));
+        const market = this.net.GetTableValue("misc", "housing_market");
+        const returnBuildings = (id: PurchasableTiles, state: PropertyOwnership) => {
+            if (state.houseCount === 5) {
+                market.hotels += 1;
+            } else if (state.houseCount > 0) {
+                market.houses += state.houseCount;
+            }
+            this.ClearOwnedTileProps(id);
+        };
+        for (const [id, state] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
+            if (state.owner === target.pID || desired.has(id)) {
+                returnBuildings(id, state);
+                if (!desired.has(id)) {
+                    this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
+                }
+            }
+        }
+        for (const [id, houseCount] of grants) {
+            if (houseCount > 0) {
+                market.houses = Math.max(0, market.houses - houseCount);
+            }
+            this.propertyOwnership.SetValue(id, { owner: target.pID, houseCount });
         }
         this.net.SetTableValue("misc", "housing_market", market);
-        this.ReturnHeldJailCards(state);
-        state.money = 0;
-        state.alive = false;
-        this.SavePlayer(state);
 
-        // TODO: an open auction or trade that involves them is not unwound yet.
-        const auction = this.net.GetTableValue("misc", "auction");
-        const auctionEntry = auction?.playerStates?.[state.pID];
-        if (auctionEntry) auctionEntry.hasWithdrawn = true;
+        const held = [...(target.jailCards ?? [])];
+        let grantedDeck: Deck | undefined;
+        if (held.indexOf("chance") >= 0) {
+            grantedDeck = "chance";
+        } else if (held.indexOf("communitychest") >= 0) {
+            grantedDeck = "communitychest";
+        } else {
+            for (const deck of ["chance", "communitychest"] as Deck[]) {
+                const index = this.currentDecks[deck].findIndex((card) => card.type === "fuckjail");
+                if (index >= 0) {
+                    this.currentDecks[deck].splice(index, 1);
+                    grantedDeck = deck;
+                    break;
+                }
+            }
+            if (!grantedDeck) {
+                grantedDeck = "chance";
+            }
+            target.jailCards = [...held, grantedDeck];
+        }
 
-        const turn = this.net.GetTableValue("misc", "current_turn");
-        if (turn?.pID === state.pID) {
-            this.activePuppet?.pause();
-            this.activePuppet = undefined;
-            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
-            this.NextTurn();
-        } else if (Object.values(this.playerState.GetAllValues()).filter(ps => ps.alive).length <= 1) {
-            this.NextTurn();
+        target.money = 0;
+        this.SavePlayer(target);
+
+        const tax = TilesObj["tax1"];
+        const taxCost = tax && tax.type === "tax" ? tax.cost : 200;
+        this.net.SetTableValue("misc", "current_turn", {
+            pID: target.pID,
+            type: "payrent",
+            rolls: current.turnState.rolls,
+            property: "tax1",
+            price: 9999,
+            potentialBankrupt: -1,
+        });
+        print(
+            "bankruptbank",
+            target.pID,
+            "taxCost", taxCost,
+            "price", 9999,
+            "titles magenta1 houses 2, brown1 mortgaged, railroad1 vacant",
+            "jailCard", grantedDeck,
+            "market", JSON.stringify(market),
+        );
+    }
+
+    /**
+     * Put `debtor` in an unaffordable debt to `creditor`, with a known mix of
+     * mortgaged, vacant, and built titles plus a jail card, ready for the
+     * confirm-bankrupt click.
+     */
+    private OnDebugBankruptPlayer(args: string[]): void {
+        const current = this.GetCurrentPlayerState();
+        const debtorId = Number(args[0]);
+        const creditorId = Number(args[1]);
+        if (!Number.isFinite(debtorId) || !Number.isFinite(creditorId)) {
+            print("Usage: monopolis_debug bankruptplayer <debtor> <creditor>");
+            return;
+        }
+        if (debtorId === creditorId) {
+            print("bankruptplayer: debtor and creditor must differ");
+            return;
+        }
+        const target = this.playerState.GetValue(tostring(debtorId));
+        const creditorState = this.playerState.GetValue(tostring(creditorId));
+        if (!target || !target.alive) {
+            print("No alive debtor", debtorId);
+            return;
+        }
+        if (!creditorState || !creditorState.alive) {
+            print("No alive creditor", creditorId);
+            return;
+        }
+        const grants: Array<[PurchasableTiles, -1 | 0 | 2]> = [
+            ["brown1", -1],
+            ["brown2", -1],
+            ["railroad1", 0],
+            ["magenta1", 2],
+        ];
+        const creditorGrant: PurchasableTiles = "teal1";
+        for (const [id] of grants) {
+            if (!this.IsPurchasableTile(TilesObj[id])) {
+                print("bankruptplayer: missing tile", id);
+                return;
+            }
+        }
+        if (!this.IsPurchasableTile(TilesObj[creditorGrant])) {
+            print("bankruptplayer: missing tile", creditorGrant);
+            return;
+        }
+        const desired = new Set(grants.map(([id]) => id));
+        desired.add(creditorGrant);
+        const market = this.net.GetTableValue("misc", "housing_market");
+        const returnBuildings = (_id: PurchasableTiles, state: PropertyOwnership) => {
+            if (state.houseCount === 5) {
+                market.hotels += 1;
+            } else if (state.houseCount > 0) {
+                market.houses += state.houseCount;
+            }
+            this.ClearOwnedTileProps(_id);
+        };
+        for (const [id, state] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
+            if (state.owner === target.pID || state.owner === creditorState.pID || desired.has(id)) {
+                returnBuildings(id, state);
+                if (!desired.has(id)) {
+                    this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
+                }
+            }
+        }
+        for (const [id, houseCount] of grants) {
+            if (houseCount > 0) {
+                market.houses = Math.max(0, market.houses - houseCount);
+            }
+            this.propertyOwnership.SetValue(id, { owner: target.pID, houseCount });
+        }
+        this.propertyOwnership.SetValue(creditorGrant, { owner: creditorState.pID, houseCount: 0 });
+        this.net.SetTableValue("misc", "housing_market", market);
+
+        const held = [...(target.jailCards ?? [])];
+        let grantedDeck: Deck | undefined;
+        if (held.indexOf("chance") >= 0) {
+            grantedDeck = "chance";
+        } else if (held.indexOf("communitychest") >= 0) {
+            grantedDeck = "communitychest";
+        } else {
+            for (const deck of ["chance", "communitychest"] as Deck[]) {
+                const index = this.currentDecks[deck].findIndex((card) => card.type === "fuckjail");
+                if (index >= 0) {
+                    this.currentDecks[deck].splice(index, 1);
+                    grantedDeck = deck;
+                    break;
+                }
+            }
+            if (!grantedDeck) {
+                grantedDeck = "chance";
+            }
+            target.jailCards = [...held, grantedDeck];
+        }
+
+        target.money = 20;
+        this.SavePlayer(target);
+
+        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        this.net.SetTableValue("misc", "current_turn", {
+            pID: target.pID,
+            type: "payrent",
+            rolls: current.turnState.rolls,
+            property: creditorGrant,
+            price: 9999,
+            potentialBankrupt: creditorState.pID,
+        });
+        print(
+            "bankruptplayer",
+            "debtor", target.pID,
+            "creditor", creditorState.pID,
+            "money", 20,
+            "titles brown1 mortgaged, brown2 mortgaged, railroad1 vacant, magenta1 houses 2",
+            "creditorTitle", creditorGrant,
+            "jailCard", grantedDeck,
+            "expectedBuildingCash", 100,
+            "expectedCashToCreditor", 120,
+            "market", JSON.stringify(market),
+        );
+    }
+    /** Pay (complete) the head pay_debt task when the actor can afford it. Birthday does not deduct. */
+    public PayQueueTask(player: Player, _args: string): void {
+        const current = this.GetCurrentPlayerState();
+        if (!this.CanActFor(player, current)) { return; }
+        const { caps, debt, task, actor } = this.GetActionContext(current);
+        if (!task || task.type !== "pay_debt") { return; }
+        if (!caps.pay || !debt) {
+            if (debt) {
+                toast(actor.connection.player, "#monopolis_broke");
+            }
+            return;
+        }
+        this.CompleteQueueTask();
+    }
+    private CompleteQueueTask(): void {
+        const { completed, queue, drained, resume } = completeHeadTask(this.net);
+        if (!completed) {
+            print("task queue is already empty");
+            return;
+        }
+        print("Completed task", completed.id, completed.type, "remaining", queue.tasks.length);
+        if (drained) {
+            this.ApplyQueueResume(resume);
+            print("Queue drained, resume applied", resume?.mode ?? "none");
+        } else {
+            this.MaybeStartHeadAuction();
         }
     }
 
+    private ParseResumeArg(token: string | undefined, fallback: QueueResume, currentPID: PlayerID, rolls: Array<{dice1: number, dice2: number}>): QueueResume {
+        if (!token) {
+            return fallback;
+        }
+        if (token === "restore") {
+            return fallback;
+        }
+        if (token === "endturn") {
+            return { mode: "restore", turn: { type: "endturn", pID: currentPID, rolls } };
+        }
+        if (token === "next_turn") {
+            return { mode: "next_turn", after: currentPID };
+        }
+        if (token === "finish_birthday") {
+            return { mode: "finish_birthday", birthdayPlayer: currentPID, rolls };
+        }
+        return fallback;
+    }
+
+    private ParseDebugQueueTask(args: string[], currentPID: PlayerID): { task: QueueTask; rest: string[] } | undefined {
+        const kind = args[0];
+        if (kind === "auction") {
+            const property = (args[1] ?? "brown1") as PurchasableTiles;
+            if (!this.IsPurchasableTile(TilesObj[property])) {
+                print("Usage: monopolis_debug queue enqueue auction [property] [firstBidder] [restore|endturn|next_turn|finish_birthday]");
+                print("Unknown or non-purchasable property", property);
+                return undefined;
+            }
+            let i = 2;
+            let firstBidder = currentPID;
+            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
+                firstBidder = Number(args[i]);
+                i += 1;
+            }
+            return {
+                task: { id: newTaskId(), type: "auction", property, firstBidder },
+                rest: args.slice(i),
+            };
+        }
+        if (kind === "mortgage") {
+            const property = (args[1] ?? "brown1") as PurchasableTiles;
+            if (!this.IsPurchasableTile(TilesObj[property])) {
+                print("Usage: monopolis_debug queue enqueue mortgage [property] [actor] [trade|bankruptcy] [restore|endturn|next_turn|finish_birthday]");
+                print("Unknown or non-purchasable property", property);
+                return undefined;
+            }
+            let i = 2;
+            let actor = currentPID;
+            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
+                actor = Number(args[i]);
+                i += 1;
+            }
+            let source: "trade" | "bankruptcy" = "trade";
+            if (args[i] === "trade") {
+                source = "trade";
+                i += 1;
+            } else if (args[i] === "bankruptcy") {
+                source = "bankruptcy";
+                i += 1;
+            }
+            return {
+                task: { id: newTaskId(), type: "mortgage_decision", actor, property, source },
+                rest: args.slice(i),
+            };
+        }
+        if (kind === "pay_debt") {
+            let i = 1;
+            let actor = currentPID;
+            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
+                actor = Number(args[i]);
+                i += 1;
+            }
+            let amount = 10;
+            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
+                amount = Number(args[i]);
+                i += 1;
+            }
+            let creditor: PlayerID = -1;
+            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
+                creditor = Number(args[i]);
+                i += 1;
+            }
+            return {
+                task: { id: newTaskId(), type: "pay_debt", actor, amount, creditor, reason: "birthday" },
+                rest: args.slice(i),
+            };
+        }
+        print("Usage: monopolis_debug queue");
+        print("       monopolis_debug queue enqueue <auction|mortgage|pay_debt> [args] [restore|endturn|next_turn|finish_birthday]");
+        print("       monopolis_debug queue unshift <auction|mortgage|pay_debt> [args]");
+        print("       monopolis_debug queue complete");
+        return undefined;
+    }
+
+    private OnDebugQueue(_player: Player, args: string[]): void {
+        const current = this.GetCurrentPlayerState();
+        const sub = args[0];
+        if (sub === undefined || sub === "" || sub === "print" || sub === "status") {
+            const q = getTaskQueue(this.net);
+            print("current_turn", JSON.stringify(current.turnState));
+            print("resume", q.resume ? JSON.stringify(q.resume) : "(none)");
+            print("tasks", JSON.stringify(q.tasks));
+            return;
+        }
+        if (sub === "complete") {
+            this.CompleteQueueTask();
+            const q = getTaskQueue(this.net);
+            print("current_turn", JSON.stringify(this.net.GetTableValue("misc", "current_turn")));
+            print("resume", q.resume ? JSON.stringify(q.resume) : "(none)");
+            print("tasks", JSON.stringify(q.tasks));
+            return;
+        }
+        if (sub === "enqueue" || sub === "unshift") {
+            const parsed = this.ParseDebugQueueTask(args.slice(1), current.pID);
+            if (!parsed) {
+                return;
+            }
+            const fallback = this.DefaultQueueResume();
+            const resume = this.ParseResumeArg(parsed.rest[0], fallback, current.pID, current.turnState.rolls);
+            const q = sub === "unshift"
+                ? unshiftTasks(this.net, [parsed.task], resume)
+                : enqueueTask(this.net, parsed.task, resume);
+            print(sub, parsed.task.type, parsed.task.id, "count", q.tasks.length, "resume", q.resume?.mode ?? "(none)");
+            if (q.tasks[0] && q.tasks[0].id === parsed.task.id && parsed.task.type === "auction") {
+                this.OpenAuctionTable(parsed.task.property, parsed.task.firstBidder);
+            }
+            return;
+        }
+        print("Unknown queue subcommand", sub);
+        print("Usage: monopolis_debug queue | enqueue | unshift | complete");
+    }
+
     public NextTurn() {
+        if (this.IsQueueBusy()) {
+            print("NextTurn skipped: task queue is not empty");
+            return;
+        }
         const uiState = this.net.GetTableValue("misc", "ui_state");
         if (uiState?.type === "bankrupt_confirm") {
             this.net.SetTableValue("misc", "ui_state", { type: "n/a" });

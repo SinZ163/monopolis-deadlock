@@ -183,17 +183,28 @@ Modlock.route("property_ownership", (ownership: Record<PurchasableTiles, Propert
     }
 });
 
+let latestAuction: AuctionState | undefined = undefined;
+
+function ensureAuctionProperty(property: PurchasableTiles) {
+    const showcaseContainer = $("#AuctionPropertyShowcase");
+    if (!showcaseContainer) return;
+    const existing = showcaseContainer.FindChild("AuctionProperty");
+    if (existing && existing.GetAttributeString("property", "") === property) {
+        return;
+    }
+    showcaseContainer.RemoveAndDeleteChildren();
+    const auctionProperty = $.CreatePanel("Panel", showcaseContainer, "AuctionProperty");
+    auctionProperty.SetAttributeString("property", property);
+    auctionProperty.BLoadLayout("file://{resources}/layout/{addon}/property.xml", false, false);
+}
+
 Modlock.route("auction", (auction: AuctionState) => {
     $.Msg("Auction| ", auction);
     if (!auction) return;
+    latestAuction = auction;
 
-    const turnState = ReadRoute("current_turn") as TurnState;
-    if (turnState.type === "auction") {
-        const showcaseContainer = $("#AuctionPropertyShowcase");
-        showcaseContainer.RemoveAndDeleteChildren();
-        const auctionProperty = $.CreatePanel("Panel", showcaseContainer, "AuctionProperty");        auctionProperty.SetAttributeString("property", turnState.property);
-        auctionProperty.SetAttributeString("property", turnState.property);
-        auctionProperty.BLoadLayout("file://{resources}/layout/{addon}/property.xml", false, false);
+    if (auction.property) {
+        ensureAuctionProperty(auction.property);
     }
     
     //let currentPlayerColor = ColorToHexCode2(Players.GetPlayerColor(value.current_bidder));
@@ -225,6 +236,7 @@ Modlock.route("auction", (auction: AuctionState) => {
         (bidPanel.FindChildTraverse("AuctionBidLabel") as LabelPanel).text = locale["monopolis_auction_bid" + bid.amount];
     }
     $("#AuctionScreen").SetAttributeInt("historicalBids", bids.length);
+    refreshCaps();
 });
 
 function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, ownership: Record<PurchasableTiles, PropertyOwnership>) {
@@ -292,6 +304,7 @@ function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, own
 let latestTurnState: TurnState | undefined;
 let latestPlayerStates: PanoramaPlayerState = {};
 let latestUiState: UIState = { type: "n/a" };
+let latestTaskQueue: TaskQueueState = { tasks: [] };
 
 const CAP_CLASSES = [
     "CanTrade",
@@ -304,9 +317,7 @@ const CAP_CLASSES = [
     "CanUseJailCard",
 ] as const;
 
-function setPayControlState(containerId: string, canActivate: boolean, poor: boolean) {
-    const container = $(`#${containerId}`);
-    if (!container) return;
+function setPayControlPanelState(container: Panel, canActivate: boolean, poor: boolean) {
     container.SetHasClass("poor", poor);
     container.enabled = canActivate;
     for (const child of container.Children()) {
@@ -314,29 +325,285 @@ function setPayControlState(containerId: string, canActivate: boolean, poor: boo
     }
 }
 
+function setPayControlState(containerId: string, canActivate: boolean, poor: boolean) {
+    const container = $(`#${containerId}`);
+    if (!container) return;
+    setPayControlPanelState(container, canActivate, poor);
+}
+
+const AUCTION_BID_INCREMENTS = [1, 10, 50, 100] as const;
+
+/** Resulting bid for increment N: with no bids the floor is $10, so Bid N costs 10+N; later bids are high bid + N. */
+function auctionBidResult(currentBid: number, increment: number): number {
+    return currentBid + increment;
+}
+
+function refreshAuctionBidButtons() {
+    const row = $("#AuctionButtons");
+    if (!row) return;
+    const children = row.Children();
+    const task = headTask();
+    const auction = latestAuction;
+    const live = !!task && task.type === "auction" && !!auction;
+    const actorPID = queueActorId(task, auction);
+    const localPID = localPlayerId();
+    const tools = !!(latestSession && latestSession.tools);
+    const isNamedActor = live && localPID !== undefined && actorPID !== undefined && localPID === actorPID;
+    const toolsActing = live && tools && !isNamedActor && actorPID !== undefined;
+    const isActor = !!(isNamedActor || toolsActing);
+    const actor = actorPID !== undefined ? latestPlayerStates[actorPID] : undefined;
+    const cash = actor ? actor.money : 0;
+
+    for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        const increment = AUCTION_BID_INCREMENTS[i];
+        if (increment === undefined) {
+            // Withdraw (and any trailing controls) is never poor.
+            setPayControlPanelState(child, isActor, false);
+            continue;
+        }
+        if (!live || !auction || !actor) {
+            setPayControlPanelState(child, false, false);
+            continue;
+        }
+        const poor = auctionBidResult(auction.current_bid, increment) > cash;
+        setPayControlPanelState(child, isActor && !poor, poor);
+    }
+}
+
+function headTask(): QueueTask | undefined {
+    const tasks = latestTaskQueue && latestTaskQueue.tasks;
+    if (!tasks || tasks.length === 0) return undefined;
+    return tasks[0];
+}
+
+function localPlayerId(): number | undefined {
+    const key = latestSession?.you.key;
+    if (!key) return undefined;
+    for (const player of Object.values(latestPlayerStates)) {
+        if (player.key === key) return player.pID;
+    }
+    return undefined;
+}
+
+function playerName(pID: number): string {
+    const player = latestPlayerStates[pID];
+    return (player && player.connection && player.connection.name) || "Player";
+}
+
+function fillName(template: string, name: string): string {
+    return template.replaceAll("{s:name}", name);
+}
+
+const TASK_CHROME_IDS = [
+    "PayRentButton",
+    "UseJailCardButton",
+    "EndturnButton",
+    "StartTradeButton",
+    "BankruptButton",
+    "CardResultButton",
+    "CardPromptButton",
+    "AuxRollDiceButton",
+    "RollDiceButton",
+    "BuyPropertyButton",
+    "AuctionButton",
+    "PropertyManagement",
+    "MortgageKeepButton",
+    "MortgageUnmortgageButton",
+];
+/** Enabled state for these is owned by setPayControlState, not the watching pass. */
+const CAPS_MANAGED_CHROME = new Set(["PayRentButton", "CardResultButton", "UseJailCardButton", "MortgageKeepButton", "MortgageUnmortgageButton"]);
+
+function setPanelTreeEnabled(panel: Panel | null, enabled: boolean) {
+    if (!panel) return;
+    panel.enabled = enabled;
+    for (const child of panel.Children()) {
+        setPanelTreeEnabled(child, enabled);
+    }
+}
+
+function applyWatchingToPanel(panel: Panel, watching: boolean, message: string, manageEnabled: boolean) {
+    if (watching) {
+        panel.SetPanelEvent("onmouseover", () => {
+            $.DispatchEvent("UIShowTextTooltip", panel, message);
+        });
+        panel.SetPanelEvent("onmouseout", () => {
+            $.DispatchEvent("UIHideTextTooltip");
+        });
+        setPanelTreeEnabled(panel, false);
+    } else {
+        panel.SetPanelEvent("onmouseover", () => {});
+        panel.SetPanelEvent("onmouseout", () => {
+            $.DispatchEvent("UIHideTextTooltip");
+        });
+        if (manageEnabled) {
+            setPanelTreeEnabled(panel, true);
+        }
+    }
+}
+
+function applyWatchingChrome(watching: boolean, message: string) {
+    for (const id of TASK_CHROME_IDS) {
+        applyWatchingToPanel($(`#${id}`), watching, message, !CAPS_MANAGED_CHROME.has(id));
+    }
+    const auctionButtons = $("#AuctionButtons");
+    if (auctionButtons) {
+        for (const child of auctionButtons.Children()) {
+            applyWatchingToPanel(child, watching, message, true);
+        }
+    }
+}
+
+function syncActingRow(actorPID: number | undefined) {
+    const root = $.GetContextPanel();
+    const previous = root.GetAttributeInt("actingpid", -1);
+    if (previous === (actorPID ?? -1)) {
+        if (actorPID !== undefined) {
+            $(`#MoneyTable_${actorPID}`)?.AddClass("Acting");
+        }
+        return;
+    }
+    if (previous !== -1) {
+        $(`#MoneyTable_${previous}`)?.RemoveClass("Acting");
+    }
+    if (actorPID !== undefined) {
+        $(`#MoneyTable_${actorPID}`)?.AddClass("Acting");
+        root.SetAttributeInt("actingpid", actorPID);
+    } else {
+        root.SetAttributeInt("actingpid", -1);
+    }
+}
+
+function refreshTaskChrome() {
+    const root = $.GetContextPanel();
+    const task = headTask();
+    const hasTask = !!task;
+    const actorPID = queueActorId(task, latestAuction);
+    const localPID = localPlayerId();
+    const tools = !!(latestSession && latestSession.tools);
+    const isNamedActor = hasTask && localPID !== undefined && actorPID !== undefined && localPID === actorPID;
+    const toolsActing = hasTask && tools && !isNamedActor && actorPID !== undefined;
+    const isActor = isNamedActor || toolsActing;
+    const watching = hasTask && !isActor;
+    const actorName = actorPID !== undefined ? playerName(actorPID) : "Player";
+
+    root.SetHasClass("HasTask", hasTask);
+    root.SetHasClass("IsActor", isActor);
+    root.SetHasClass("Watching", watching);
+    root.SetHasClass("ToolsActing", toolsActing);
+    root.SwitchClass("taskType", task ? `Task_${task.type}` : "Task_none");
+    syncActingRow(hasTask ? actorPID : undefined);
+
+    const ribbon = $("#TaskRibbon") as LabelPanel;
+    const subtitle = $("#TaskSubtitle") as LabelPanel;
+    const remaining = $("#TaskRemaining") as LabelPanel;
+    const paused = $("#TaskPausedNote") as LabelPanel;
+    const debtLine = $("#TaskDebtLine") as LabelPanel;
+    const debtRaise = $("#TaskDebtRaise") as LabelPanel;
+    const players = Object.values(latestPlayerStates);
+    const debt = (hasTask && task && latestTurnState) ? getDebt(latestTurnState, players, task) : undefined;
+    const actor = actorPID !== undefined ? latestPlayerStates[actorPID] : undefined;
+    if (debtLine && debtRaise) {
+        if (debt && actor) {
+            let creditor = locale["task_debt_bank"];
+            if (debt.reason === "birthday") {
+                creditor = debt.creditor >= 0 ? playerName(debt.creditor) : locale["task_debt_birthday"];
+            } else if (debt.creditor >= 0) {
+                creditor = playerName(debt.creditor);
+            }
+            const debtLineKey = isNamedActor ? "task_debt_line_you" : "task_debt_line";
+            debtLine.text = locale[debtLineKey]
+                .replaceAll("{d:amount}", debt.amount.toFixed(0))
+                .replaceAll("{s:creditor}", creditor)
+                .replaceAll("{d:cash}", actor.money.toFixed(0));
+            debtLine.RemoveClass("Hidden");
+            if (actor.money < debt.amount) {
+                debtRaise.text = locale[isNamedActor ? "task_debt_raise_you" : "task_debt_raise"];
+                debtRaise.RemoveClass("Hidden");
+            } else {
+                debtRaise.text = "";
+                debtRaise.AddClass("Hidden");
+            }
+        } else {
+            debtLine.text = "";
+            debtLine.AddClass("Hidden");
+            debtRaise.text = "";
+            debtRaise.AddClass("Hidden");
+        }
+    }
+    if (ribbon) {
+        if (!hasTask) {
+            ribbon.text = "";
+        } else if (toolsActing) {
+            ribbon.text = fillName(locale["task_ribbon_tools"], actorName);
+        } else if (isNamedActor) {
+            ribbon.text = locale["task_ribbon_yours"];
+        } else {
+            ribbon.text = fillName(locale["task_ribbon_waiting"], actorName);
+        }
+    }
+    if (subtitle) {
+        subtitle.text = (hasTask && task) ? (locale[`task_type_${task.type}`] ?? task.type) : "";
+    }
+    if (remaining) {
+        const waitingCount = hasTask ? latestTaskQueue.tasks.length - 1 : 0;
+        if (waitingCount > 0) {
+            remaining.text = locale["task_remaining"].replaceAll("{d:count}", waitingCount.toFixed(0));
+            remaining.RemoveClass("Hidden");
+        } else {
+            remaining.text = "";
+            remaining.AddClass("Hidden");
+        }
+    }
+    if (paused) {
+        const officialPID = latestTurnState ? latestTurnState.pID : undefined;
+        const showPaused = hasTask && localPID !== undefined && officialPID !== undefined && localPID === officialPID && localPID !== actorPID;
+        if (showPaused) {
+            paused.text = fillName(locale["task_paused"], actorName);
+            paused.RemoveClass("Hidden");
+        } else {
+            paused.text = "";
+            paused.AddClass("Hidden");
+        }
+    }
+
+    applyWatchingChrome(watching, fillName(locale["task_ribbon_waiting"], actorName));
+    if (task && task.type === "auction") {
+        const property = (latestAuction && latestAuction.property) ? latestAuction.property : task.property;
+        ensureAuctionProperty(property);
+    }
+    refreshMortgageDecisionPanel(task, actor);
+    refreshAuctionBidButtons();
+}
+
 function refreshCaps() {
     const root = $.GetContextPanel();
     if (!latestTurnState || !latestTurnState.type) return;
-    const turnPlayer = latestPlayerStates[latestTurnState.pID];
-    if (!turnPlayer) {
+    const task = headTask();
+    const actorPID = queueActorId(task, latestAuction);
+    const capPlayerId = (task && actorPID !== undefined) ? actorPID : latestTurnState.pID;
+    const capPlayer = latestPlayerStates[capPlayerId];
+    if (!capPlayer) {
         for (const cls of CAP_CLASSES) {
             root.RemoveClass(cls);
         }
         setPayControlState("PayRentButton", false, false);
         setPayControlState("CardResultButton", false, false);
         setPayControlState("UseJailCardButton", false, false);
+        refreshTaskChrome();
         return;
     }
     const players = Object.values(latestPlayerStates);
     const caps = allowedActions({
         turn: latestTurnState,
         ui: latestUiState,
-        player: turnPlayer,
+        player: capPlayer,
         players,
+        task,
     });
-    const debt = getDebt(latestTurnState, players);
-    const cantAfford = (!!debt && turnPlayer.money < debt.amount) ||
-        (latestTurnState.type === "jailed" && !latestTurnState.preRolled && turnPlayer.money < 50);
+    const debt = getDebt(latestTurnState, players, task);
+    const cantAfford = (!!debt && capPlayer.money < debt.amount) ||
+        (!task && latestTurnState.type === "jailed" && !latestTurnState.preRolled && capPlayer.money < 50);
     root.SetHasClass("CanTrade", caps.trade);
     root.SetHasClass("CanRenovateSell", caps.renovateSell);
     root.SetHasClass("CanRenovateBuy", caps.renovateBuy);
@@ -355,8 +622,48 @@ function refreshCaps() {
         cancelLabel.text = locale["monopolis_cancel"];
     }
 
-    const isRentOrJail = latestTurnState.type === "payrent" || latestTurnState.type === "jailed";
-    setPayControlState("PayRentButton", caps.pay, cantAfford && isRentOrJail);
+    const isRentOrJail = !task && (latestTurnState.type === "payrent" || latestTurnState.type === "jailed");
+    const isPayDebtTask = !!task && task.type === "pay_debt";
+    const payLabel = $("#payrentLabel") as LabelPanel;
+    if (payLabel) {
+        // Assigning locale["payrent"] (which contains {d:price}) via .text
+        // does not bind Panorama dialog variables; the token shows as {d:PRICE}.
+        // Substitute the amount, then set the dialog var as a backup.
+        if (isPayDebtTask) {
+            payLabel.text = locale["task_debt_ready"];
+        } else {
+            let price: number | undefined;
+            if (isRentOrJail && debt) {
+                price = debt.amount;
+            } else if (!task && latestTurnState.type === "jailed") {
+                price = 50;
+            } else if (!task && latestTurnState.type === "payrent") {
+                price = latestTurnState.price;
+            }
+            if (price !== undefined) {
+                const amount = price.toFixed(0);
+                payLabel.text = locale["payrent"]
+                    .replaceAll("{d:price}", amount)
+                    .replaceAll("{d:PRICE}", amount);
+                payLabel.SetDialogVariableInt("price", price);
+            }
+        }
+    }
+    setPayControlState("PayRentButton", caps.pay, cantAfford && (isRentOrJail || isPayDebtTask));
+    const isMortgageTask = !!task && task.type === "mortgage_decision";
+    if (isMortgageTask) {
+        const costs = mortgageCostsOf(task.property);
+        const keepCost = costs.keep;
+        const liftCost = costs.lift;
+        const cash = capPlayer.money;
+        $("#mortgageKeepLabel")?.SetDialogVariableInt("price", keepCost);
+        $("#mortgageUnmortgageLabel")?.SetDialogVariableInt("price", liftCost);
+        setPayControlState("MortgageKeepButton", cash >= keepCost, cash < keepCost);
+        setPayControlState("MortgageUnmortgageButton", cash >= liftCost, cash < liftCost);
+    } else {
+        setPayControlState("MortgageKeepButton", false, false);
+        setPayControlState("MortgageUnmortgageButton", false, false);
+    }
     setPayControlState("UseJailCardButton", caps.useJailCard, false);
     const useJailCardLabel = $("#useJailCardLabel") as LabelPanel;
     if (useJailCardLabel) {
@@ -365,7 +672,14 @@ function refreshCaps() {
 
     const isCardPay = latestTurnState.type === "card_result" || latestTurnState.type === "auxroll_result";
     setPayControlState("CardResultButton", caps.pay || caps.acknowledge, cantAfford && isCardPay);
+    refreshTaskChrome();
 }
+
+Modlock.route("task_queue", (queue: TaskQueueState | undefined) => {
+    latestTaskQueue = (queue && Array.isArray(queue.tasks)) ? queue : { tasks: [] };
+    $.Msg("TaskQueue", latestTaskQueue);
+    refreshCaps();
+});
 
 Modlock.route("ui_state", (state: UIState) => {
     if (!state) return;
@@ -563,7 +877,7 @@ Modlock.route("current_turn", (turnState: TurnState) => {
                 case "money_lose_others":
                     resultText = resultText.replaceAll("{d:value}", turnState.card.value.toFixed(0));
                     text = text.replaceAll("{d:value}", turnState.card.value.toFixed(0));
-                    if (turnState.card.type === "money_lose_others") {
+                    if (turnState.card.type === "money_lose_others" || turnState.card.type === "money_gain_others") {
                         let aliveOthers = Object.values(playerStates).filter(player => player.pID !== turnState.pID && player.alive);
                         const value = turnState.card.value * aliveOthers.length;
                         resultText = resultText.replaceAll("{d:total}", value.toFixed(0));
@@ -630,6 +944,11 @@ function Auction() {
 
 function PayRent() {
     if (!$("#PayRentButton")?.enabled) return;
+    const task = headTask();
+    if (task && task.type === "pay_debt") {
+        $.DispatchEvent('CitadelConCommand', `monopolis_taskpay`);
+        return;
+    }
     $.DispatchEvent('CitadelConCommand', `monopolis_requestpayrent`);
 }
 function UseJailCard() {
@@ -662,10 +981,76 @@ function AcknowledgeCard() {
     $.DispatchEvent('CitadelConCommand', `monopolis_acknowledgecard`);
 }
 
+function mortgageCostsOf(property: PurchasableTiles): { keep: number, lift: number } {
+    const tile = TilesObj[property];
+    if (!tile || !("purchasePrice" in tile)) return { keep: 0, lift: 0 };
+    const mortgage = tile.purchasePrice / 2;
+    return { keep: Math.round(mortgage * 0.10), lift: Math.round(mortgage * 1.10) };
+}
+
+function ensureMortgageProperty(property: PurchasableTiles) {
+    const showcaseContainer = $("#MortgagePropertyShowcase");
+    if (!showcaseContainer) return;
+    const existing = showcaseContainer.FindChild("MortgageProperty");
+    if (existing && existing.GetAttributeString("property", "") === property) {
+        return;
+    }
+    showcaseContainer.RemoveAndDeleteChildren();
+    const panel = $.CreatePanel("Panel", showcaseContainer, "MortgageProperty");
+    panel.SetAttributeString("property", property);
+    panel.BLoadLayout("file://{resources}/layout/{addon}/property.xml", false, false);
+}
+
+function refreshMortgageDecisionPanel(task: QueueTask | undefined, actor: PanoramaPlayerState[number] | undefined) {
+    const title = $("#MortgageDecisionTitle") as LabelPanel;
+    if (!title) return;
+    if (!task || task.type !== "mortgage_decision") {
+        title.text = "";
+        return;
+    }
+    ensureMortgageProperty(task.property);
+    const costs = mortgageCostsOf(task.property);
+    const keepCost = costs.keep;
+    const liftCost = costs.lift;
+    const localPID = localPlayerId();
+    const isNamedActor = actor !== undefined && localPID !== undefined && localPID === actor.pID;
+    title.text = locale["task_mortgage_title"];
+
+    const keepLabel = $("#mortgageKeepLabel") as LabelPanel;
+    if (keepLabel) {
+        keepLabel.text = locale[isNamedActor ? "task_mortgage_keep_you" : "task_mortgage_keep"]
+            .replaceAll("{d:price}", keepCost.toFixed(0));
+        keepLabel.SetDialogVariableInt("price", keepCost);
+    }
+    const liftLabel = $("#mortgageUnmortgageLabel") as LabelPanel;
+    if (liftLabel) {
+        liftLabel.text = locale["task_mortgage_unmortgage"]
+            .replaceAll("{d:price}", liftCost.toFixed(0));
+        liftLabel.SetDialogVariableInt("price", liftCost);
+    }
+}
+
+function MortgageChoice(choice: "keep"|"unmortgage") {
+    const task = headTask();
+    if (!task || task.type !== "mortgage_decision") return;
+    if (choice !== "keep" && choice !== "unmortgage") return;
+    const buttonId = choice === "keep" ? "MortgageKeepButton" : "MortgageUnmortgageButton";
+    if (!$(`#${buttonId}`)?.enabled) return;
+    $.DispatchEvent("CitadelConCommand", `monopolis_mortgagechoice ${task.property} ${choice}`);
+}
+
 function AuctionBid(bidAmount: number) {
     $.Msg(bidAmount, typeof bidAmount);
-    if (bidAmount !== 10 && bidAmount !== 50 && bidAmount !== 100) {
+    if (bidAmount !== 1 && bidAmount !== 10 && bidAmount !== 50 && bidAmount !== 100) {
         return;
+    }
+    // Server still rejects unaffordable bids; skip the command when the button is already poor.
+    if (latestAuction) {
+        const actorPID = queueActorId(headTask(), latestAuction);
+        const actor = actorPID !== undefined ? latestPlayerStates[actorPID] : undefined;
+        if (!actor || auctionBidResult(latestAuction.current_bid, bidAmount) > actor.money) {
+            return;
+        }
     }
     $.DispatchEvent('CitadelConCommand', `monopolis_auctionbid ${bidAmount}`);
 }
@@ -709,7 +1094,7 @@ function syncJailKeycards(container: Panel | null, cards: readonly Deck[], opts:
     }
 }
 
-type PanoramaPlayerState = Record<string, PlayerState & { steamId: string, connection: {name: string, bot: boolean}} >;
+type PanoramaPlayerState = Record<string, PlayerState & { steamId: string, key: string, connection: {name: string, bot: boolean}} >;
 
 Modlock.route("player_state", (state: PanoramaPlayerState) => {
     $.Msg("Player state!", state);
@@ -789,7 +1174,7 @@ function RemoveHouse(tile: PurchasableTiles) {
 // this player finished, Phase_ingame / Phase_spectating -> the board HUD (spectators get no buttons).
 // ---------------------------------------------------------------------------------------------
 
-let latestSession: SessionView | undefined;
+let latestSession: SessionView | undefined = undefined;
 
 const PHASE_LABEL: Record<SessionPhase, string> = {
     pregame: "In lobby",
@@ -813,7 +1198,16 @@ function ResetMatchHud() {
     for (const row of $("#MoneyTable").Children()) {
         row.AddClass("Hidden");
         row.RemoveClass("CurrentTurn");
+        row.RemoveClass("Acting");
     }
+    root.RemoveClass("HasTask");
+    root.RemoveClass("IsActor");
+    root.RemoveClass("Watching");
+    root.RemoveClass("ToolsActing");
+    root.SwitchClass("taskType", "Task_none");
+    root.SetAttributeInt("actingpid", -1);
+    latestTaskQueue = { tasks: [] };
+    latestAuction = undefined;
     for (const slot of $("#TradePlayerSlots").Children()) slot.AddClass("Hidden");
     $("#MVPHeroSpotlight").RemoveClass("ShowingHero");
     latestTurnState = undefined;
@@ -841,6 +1235,7 @@ Modlock.route("session", (view: SessionView | undefined) => {
 
     DrawLobby(view);
     $.Msg("Session: lobby drawn");
+    refreshCaps();
 });
 
 /**

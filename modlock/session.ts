@@ -64,7 +64,11 @@ export class Session {
         const status = rec.game?.status;
         if (status === "postgame") return "postgame";
         if (status !== "live") return "pregame";
-        return rec.game!.HasPlayer(rec.connection.player) ? "ingame" : "spectating";
+        if (!rec.game!.HasPlayer(rec.connection.player)) return "spectating";
+        // Eliminated (bankrupt or forfeited) humans stay on the roster, but should
+        // see the spectator HUD rather than keep a seated action bar.
+        if (rec.game!.IsAlive(rec.key) === false) return "spectating";
+        return "ingame";
     }
 
     /** The live match this player has a seat in, for game commands. */
@@ -336,6 +340,7 @@ export class Session {
         const last = this.lastResult;
         return {
             you: { key: rec.key, phase: this.phaseOf(rec), ready: rec.ready, matchId: rec.game?.matchId ?? -1 },
+            tools: flag("tools"),
             liveMatchId: this.live?.matchId ?? -1,
             countdown: this.countdownEndsAt === undefined ? -1 : Math.max(0, Math.ceil(this.countdownEndsAt - this.now)),
             players: roster,
