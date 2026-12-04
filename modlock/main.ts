@@ -4,7 +4,7 @@ import { heroes } from 'modlock';
 import { drawHud } from "./hud";
 import { GameMode } from './GameMode';
 import { session } from './session';
-import { applyArgs, describeFlags, flag, FROM_COMMAND, setFlag } from './flags';
+import { applyArgs, describeFlags, flag, FROM_COMMAND, setFlag, toolsEverEnabled } from './flags';
 
 import "../src/common/common";
 const { TilesObj } = globalThis.MonopolisCommon;
@@ -22,7 +22,7 @@ onStart((args) => {
   if (handed) {
     const parsed = JSON.parse(handed) as { flags: string[], session?: string };
     flagOverrides = parsed.flags;
-    for (const a of flagOverrides) setFlag(a, FROM_COMMAND); // same protection as /flag: never turns tools off
+    for (const a of flagOverrides) setFlag(a, FROM_COMMAND); // same rules as /flag
     console.log(`flags after reload overrides: ${describeFlags()}`);
   }
 });
@@ -91,10 +91,17 @@ onFrame(frame => {
     drawHud();
 });
 
-/** Game commands only reach the live match the sender has a seat in; spectators and podium players are ignored. */
+/**
+ * Game commands only reach the live match the sender has a seat in; spectators and podium players are ignored.
+ * With the tools flag on, a spectator (or eliminated player) may still drive the live match they are watching.
+ */
 function inMatch(handler: (game: GameMode, player: Player, args: string) => void) {
   return (player: Player, args: string) => {
-    const game = session.matchOf(player);
+    let game = session.matchOf(player);
+    if (!game && flag("tools")) {
+      const watched = session.viewedGame(player);
+      if (watched?.status === "live") game = watched;
+    }
     if (game) handler(game, player, args);
   };
 }
@@ -137,11 +144,12 @@ function start(player?: Player) {
 }
 
 // /flag              -> list flags that differ from defaults
-// /flag name[=value] -> set one (or a preset); only works while the tools flag is on
+// /flag name[=value] -> set one (or a preset); works once tools has been on at some point this launch
 // /flag no-<name>    -> turn a flag off, or the flags a preset sets itself (no-auction)
-// /flag can never turn tools off; relaunch without it after -- for that.
+// /flag no-tools     -> temporarily turns tools off; /flag tools turns it back on. A launch without tools
+//                       never gets /flag at all.
 command("flag", (player, args) => {
-  if (!flag("tools")) return;
+  if (!toolsEverEnabled()) return;
   if (args === "") { player.chat(`flags: ${describeFlags()}`); return; }
   const { error, notes } = setFlag(args, FROM_COMMAND);
   if (error) { player.chat(error); return; }

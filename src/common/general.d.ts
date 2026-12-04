@@ -391,6 +391,8 @@ interface SessionViewPlayer {
     bot: boolean;
     away: boolean;
     ready: boolean;
+    /** On the spectator team on purpose: shown as "Spectating", never seated, never waited for. */
+    spectating: boolean;
     phase: SessionPhase;
     heroId: number;
     /** The match they are attached to, -1 in pregame. */
@@ -399,7 +401,8 @@ interface SessionViewPlayer {
 
 /** The per-player "session" route: the lobby as this player sees it. */
 interface SessionView {
-    you: { key: string; phase: SessionPhase; ready: boolean; matchId: number };
+    /** hasHero is false until a hero is picked; the server refuses "ready" until then. */
+    you: { key: string; phase: SessionPhase; ready: boolean; hasHero: boolean; spectating: boolean; matchId: number };
     /** True when the tools flag is on; display-only, the server is still authoritative. */
     tools: boolean;
     /** The match being played right now, -1 when the board is free. */

@@ -19,11 +19,20 @@
     visibility: collapse;
 }
 
-#DiceRoll {
+/* Task panel and dice share one top stack so they never overlap: the dice
+   drop below the panel, or sit at the top when the panel is collapsed. */
+#TopStack {
     vertical-align: top;
     horizontal-align: center;
+    margin-top: 6%;
+    width: 520px;
+    flow-children: down;
+}
 
-    margin-top: 5%;
+#DiceRoll {
+    horizontal-align: center;
+
+    margin-top: 8px;
 
     width: 300px;
     height: 100px;
@@ -34,12 +43,12 @@
 
 #dice1 {
     margin-right: 50%;
-    font-size: 100;
+    font-size: 100px;
     text-align: left;
 }
 #dice2 {
     margin-left: 50%;
-    font-size: 100;
+    font-size: 100px;
     text-align: right;
 }
 .JailDice #DiceRoll {
@@ -320,6 +329,18 @@
     border-color: black;
     border-width: 10px;
     border-style: solid;
+}
+/* The dice stay up beside a utility rent card. Keep the card's bottom edge
+   where it is and shorten it so its top clears the dice. */
+.auxroll_result #CardScreen {
+    height: 400px;
+}
+.auxroll_result #CardResultBody {
+    margin-top: 14%;
+}
+.auxroll_result #CardResultText {
+    font-size: 26px;
+    line-height: 34px;
 }
 #CardDeckType {
     vertical-align: top;
@@ -677,8 +698,6 @@
 #TaskPanel {
     visibility: collapse;
     horizontal-align: center;
-    vertical-align: top;
-    margin-top: 6%;
     margin-bottom: 0;
     width: 520px;
     padding: 8px 16px;
@@ -687,11 +706,13 @@
     border-radius: 6px;
     z-index: 5;
 }
-#BottomBar {
-    z-index: 10;
-}
-.HasTask #TaskPanel {
+.HasTask #TaskPanel,
+.HasTurn #TaskPanel {
     visibility: visible;
+}
+/* The trade screen fills the top of the view and the panel would sit on a player's name. */
+.UItrade #TaskPanel {
+    visibility: collapse;
 }
 #TaskRibbon {
     font-size: 32px;
@@ -736,10 +757,6 @@
     brightness: 0.45;
     saturation: 0.35;
 }
-/* Spectators still see the task popup and (greyed) action buttons when a task is up. */
-.Phase_spectating.HasTask #BottomBar {
-    visibility: visible;
-}
 
 .OnUITrade {
     visibility: collapse;
@@ -783,17 +800,7 @@
 .Phase_pregame #MonopolisHud {
     visibility: collapse;
 }
-/* Spectators see the board, money table and podium, but never get action buttons. */
-.Phase_spectating #BottomBar,
-.Phase_spectating #PropertyManagement,
-.Phase_spectating #CardPromptButton,
-.Phase_spectating #AuxRollDiceButton,
-.Phase_spectating #CardResultButton,
-.Phase_spectating #AuctionButtons,
-.Phase_spectating #TradeConfirm,
-.Phase_spectating #TradeAcceptButtons {
-    visibility: collapse;
-}
+
 /* Back to lobby only makes sense on your own podium. */
 #LeavePostgameButton {
     visibility: collapse;
@@ -875,4 +882,8 @@
 }
 #ReadyButton.IsReady {
     wash-color: #c0c0c0;
+}
+/* No hero picked yet: same red as the other .poor labels. */
+#ReadyButton.poor Label {
+    color: #ffa1a1;
 }

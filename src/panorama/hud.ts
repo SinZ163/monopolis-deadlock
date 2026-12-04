@@ -484,10 +484,18 @@ function refreshTaskChrome() {
     const isNamedActor = hasTask && localPID !== undefined && actorPID !== undefined && localPID === actorPID;
     const toolsActing = hasTask && tools && !isNamedActor && actorPID !== undefined;
     const isActor = isNamedActor || toolsActing;
-    const watching = hasTask && !isActor;
+    // A spectator (no tools) is watching all the time, not only while a task is up, so the bottom bar
+    // dims and disables the same way the auction buttons do. With tools on they can act for the turn player.
+    const spectatorWatching = !hasTask && !tools && latestSession?.you.phase === "spectating";
+    const watching = (hasTask && !isActor) || spectatorWatching;
     const actorName = actorPID !== undefined ? playerName(actorPID) : "Player";
 
+    // Between tasks the regular turn still governs the current player; keep the top panel up to say whose turn it is.
+    const phase = latestSession?.you.phase;
+    const turnPID = latestTurnState ? latestTurnState.pID : undefined;
+    const hasTurn = !hasTask && turnPID !== undefined && (phase === "ingame" || phase === "spectating");
     root.SetHasClass("HasTask", hasTask);
+    root.SetHasClass("HasTurn", hasTurn);
     root.SetHasClass("IsActor", isActor);
     root.SetHasClass("Watching", watching);
     root.SetHasClass("ToolsActing", toolsActing);
@@ -533,7 +541,15 @@ function refreshTaskChrome() {
     }
     if (ribbon) {
         if (!hasTask) {
-            ribbon.text = "";
+            if (!hasTurn || turnPID === undefined) {
+                ribbon.text = "";
+            } else if (localPID !== undefined && localPID === turnPID) {
+                ribbon.text = locale["turn_ribbon_yours"];
+            } else if (tools) {
+                ribbon.text = fillName(locale["task_ribbon_tools"], playerName(turnPID));
+            } else {
+                ribbon.text = fillName(locale["turn_ribbon_waiting"], playerName(turnPID));
+            }
         } else if (toolsActing) {
             ribbon.text = fillName(locale["task_ribbon_tools"], actorName);
         } else if (isNamedActor) {
@@ -567,7 +583,7 @@ function refreshTaskChrome() {
         }
     }
 
-    applyWatchingChrome(watching, fillName(locale["task_ribbon_waiting"], actorName));
+    applyWatchingChrome(watching, spectatorWatching ? locale["spectator_watching"] : fillName(locale["task_ribbon_waiting"], actorName));
     if (task && task.type === "auction") {
         const property = (latestAuction && latestAuction.property) ? latestAuction.property : task.property;
         ensureAuctionProperty(property);
@@ -1201,6 +1217,7 @@ function ResetMatchHud() {
         row.RemoveClass("Acting");
     }
     root.RemoveClass("HasTask");
+    root.RemoveClass("HasTurn");
     root.RemoveClass("IsActor");
     root.RemoveClass("Watching");
     root.RemoveClass("ToolsActing");
@@ -1265,6 +1282,10 @@ function DrawLobby(view: SessionView) {
         (row.FindChild("LobbyPlayerName") as LabelPanel).text = p.bot ? `${p.name} (bot)` : p.name;
         let text = PHASE_LABEL[p.phase];
         if (p.phase === "pregame" && p.ready) text = "Ready";
+        // Humans only: bots get their hero assigned for them.
+        if (p.phase === "pregame" && !p.bot && p.heroId === 0) text = locale["lobby_picking_hero"];
+        // Joined the spectator team on purpose: not picking a hero, not waited for.
+        if (p.phase === "pregame" && p.spectating) text = locale["lobby_spectating"];
         if (p.away) text += " (away)";
         (row.FindChild("LobbyPlayerStatus") as LabelPanel).text = text;
     }
@@ -1286,7 +1307,15 @@ function DrawLobby(view: SessionView) {
     if (view.lastResult) last.text = `Last match won by ${view.lastResult.winnerName}`;
 
     ($("#ReadyLabel") as LabelPanel).text = view.you.ready ? "Not ready" : "Ready";
-    $("#ReadyButton").SetHasClass("IsReady", view.you.ready);
+    const readyButton = $("#ReadyButton");
+    readyButton.SetHasClass("IsReady", view.you.ready);
+    // Readying up needs a hero (the server refuses it too); un-readying is always allowed.
+    const canReady = view.you.ready || (view.you.hasHero && !view.you.spectating);
+    readyButton.SetHasClass("poor", !canReady);
+    readyButton.enabled = canReady;
+    // Spectators have nothing to ready up for, so the button isn't shown at all.
+    readyButton.SetHasClass("Hidden", view.you.spectating);
+    for (const child of readyButton.Children()) child.enabled = canReady;
 }
 
 /** Lobby actions go through Modlock.press (authenticated, only while this HUD is shown); the console command is the fallback. */
@@ -1302,5 +1331,6 @@ function LeavePostgame() {
 
 function ToggleReady() {
     const ready = latestSession?.you.ready ?? false;
+    if (!ready && (!latestSession?.you.hasHero || latestSession.you.spectating)) return;
     SendLobbyAction(ready ? "unready" : "ready", ready ? "monopolis_unready" : "monopolis_ready");
 }

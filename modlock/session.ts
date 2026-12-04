@@ -1,6 +1,6 @@
 import {
-    type Angles, type Connection, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
-    onPlayerReturn, onSpawn, type Player, players, type Vector, vector,
+    type Angles, type Connection, findEntities, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
+    onPlayerReturn, onSpawn, type Player, players, preferredHero, readField, type Vector, vector,
 } from "modlock";
 import { flag } from "./flags";
 import { GameMode, GetBoardTileLocation, type MatchResult } from "./GameMode";
@@ -9,6 +9,8 @@ import { GameMode, GetBoardTileLocation, type MatchResult } from "./GameMode";
 export const READY_COUNTDOWN_SECONDS = 5;
 /** Fewest seats (humans + bots) a match needs; /start with the tools flag ignores it. */
 export const MIN_PLAYERS = 2;
+/** Team number of the spectators (0 is unassigned, 2 and 3 are the playing teams). */
+const SPECTATOR_TEAM = 1;
 /** Stand: distance out from the green/blue side of the board, slot spacing, slot count. */
 const STAND = { offset: 400, spacing: 75, slots: 12 };
 /** A hero is left alone this long after it spawns (or the mod reloads): mid-spawn the game owns the camera. */
@@ -54,6 +56,12 @@ export class Session {
     private spawns = new Map<number, { entity?: number; at?: number }>();
     /** Stand slots handed to bots by botSpawn, by player slot, until they join. */
     private reserved = new Map<number, number>();
+    /** Team of each human's player controller by Steam ID, read once per frame. */
+    private controllerTeams: { at: number; teams: Map<bigint, number> } | undefined;
+    /** Last spectating state logged per player key, so only changes are logged. */
+    private loggedSpectating = new Map<string, boolean>();
+    /** Spectators whose stock HUD is already hidden. They have no hero, so trySetup never reaches them. */
+    private spectatorHudHidden = new Set<string>();
     private rosterCache: { at: number; list: SessionViewPlayer[] } | undefined;
 
     get(player: Player): SessionPlayer | undefined {
@@ -69,6 +77,31 @@ export class Session {
         // see the spectator HUD rather than keep a seated action bar.
         if (rec.game!.IsAlive(rec.key) === false) return "spectating";
         return "ingame";
+    }
+
+    /** Picked a hero: a placeholder pawn (hero 0) and no pawn at all (a spectator) both mean not yet. */
+    hasHero(rec: SessionPlayer): boolean {
+        return flag("heroNotRequired") || (rec.connection.player.pawn()?.hero ?? 0) !== 0;
+    }
+
+    /**
+     * Joined the spectator team on purpose (the Choose Hero screen's Spectate button, or Player.spectate):
+     * their controller's team is the spectator team. A pawn can't tell this apart from a player still
+     * choosing a hero, because both have none. Bots never spectate, and an unreadable controller counts
+     * as not spectating, so such a player is simply still picking.
+     */
+    isSpectating(rec: SessionPlayer): boolean {
+        if (rec.bot) return false;
+        if (this.controllerTeams?.at !== this.now) {
+            const teams = new Map<bigint, number>();
+            for (const controller of findEntities("citadel_player_controller")) {
+                const steamId = readField(controller, "CCitadelPlayerController", "m_steamID", "uint64");
+                const team = readField(controller, "CBaseEntity", "m_iTeamNum", "uint8");
+                if (typeof steamId === "bigint" && typeof team === "number") teams.set(steamId, team);
+            }
+            this.controllerTeams = { at: this.now, teams };
+        }
+        return this.controllerTeams.teams.get(rec.connection.steamId) === SPECTATOR_TEAM;
     }
 
     /** The live match this player has a seat in, for game commands. */
@@ -98,7 +131,20 @@ export class Session {
         });
     }
 
+    async setHero(player: Player) {
+        const hero = await preferredHero(player);
+        // Re-check after the wait: they may have left, gone away, or pressed Spectate (no pawn either) meanwhile.
+        const rec = this.get(player);
+        if (hero === undefined || !rec || rec.away || this.isSpectating(rec)) return;
+        if (player.pawn() === undefined) {
+            player.selectHero(hero, 2);
+        }
+    }
+
     join(connection: Connection) {
+        if (!connection.bot) {
+            this.setHero(connection.player);
+        }
         const key = playerKey(connection);
         let rec = this.players.get(key);
         if (rec) {
@@ -123,6 +169,7 @@ export class Session {
         const game = this.players.get(key)?.game;
         if (!this.players.delete(key)) return;
         this.spawns.delete(connection.player.slot);
+        this.spectatorHudHidden.delete(key); // modlock gives the HUD back on leave
         if (game?.status === "live" && game.RosterEntryFor(key)) game.ForfeitPlayer(key);
         this.collect();
     }
@@ -233,6 +280,7 @@ export class Session {
     setReady(player: Player, ready: boolean) {
         const rec = this.get(player);
         if (!rec || this.phaseOf(rec) !== "pregame") return;
+        if (ready && (this.isSpectating(rec) || !this.hasHero(rec))) return; // spectators don't ready; no readying up before a hero is picked
         rec.ready = ready;
         if (!ready) this.countdownEndsAt = undefined;
     }
@@ -243,7 +291,8 @@ export class Session {
     startMatch(force: boolean): string | undefined {
         if (this.live) return "a match is already running";
         const pregame = this.pregame();
-        const seated = pregame.filter(rec => !rec.away).sort((a, b) => a.connection.player.slot - b.connection.player.slot);
+        // Spectators are never seated; the "away humans watch" line below makes them watchers.
+        const seated = pregame.filter(rec => !rec.away && !this.isSpectating(rec)).sort((a, b) => a.connection.player.slot - b.connection.player.slot);
         if (!force && !seated.some(rec => !rec.bot)) return "nobody is in the lobby";
         if (seated.length < MIN_PLAYERS && !(force && flag("tools"))) return `need ${MIN_PLAYERS} players, have ${seated.length}`;
         this.countdownEndsAt = undefined;
@@ -313,14 +362,48 @@ export class Session {
         const sweep = timeSeconds - this.lastSweep >= 0.25; // revive dead heroes at most every 0.25s
         if (sweep) this.lastSweep = timeSeconds;
         for (const rec of this.players.values()) {
+            // A hero picked before onSpawn could report it (selectHero right at join) has no spawn record; adopt it
+            // so heroSettled can pass once the settle time is up, as adoptExisting does on a reload.
+            if (!rec.bot && !this.spawns.has(rec.connection.player.slot)) {
+                const pawn = rec.connection.player.pawn();
+                if (pawn && pawn.hero !== 0 && pawn.health > 0) this.spawns.set(rec.connection.player.slot, { entity: pawn.entity, at: timeSeconds });
+            }
             this.tryPark(rec, sweep);
             this.trySetup(rec);
+            this.syncSpectatorHud(rec);
+            // A hero swap or spectate drops the hero: they are picking again (or spectating), so no longer ready.
+            if (rec.ready && (!this.hasHero(rec) || this.isSpectating(rec))) rec.ready = false;
+            if (!rec.bot && this.phaseOf(rec) === "pregame") this.logSpectating(rec);
         }
         this.tickReady();
     }
 
+    /**
+     * A spectator has no hero, so trySetup never hides their stock HUD (top bar, souls and so on). Hide it
+     * while they spectate; if they leave before a hero was ever set up, give the HUD back.
+     */
+    private syncSpectatorHud(rec: SessionPlayer) {
+        if (rec.bot || rec.away) return;
+        const hidden = this.spectatorHudHidden.has(rec.key);
+        if (this.isSpectating(rec)) {
+            if (!hidden && hideHud(rec.connection.player, HIDDEN_HUD)) this.spectatorHudHidden.add(rec.key);
+        } else if (hidden) {
+            this.spectatorHudHidden.delete(rec.key);
+            if (rec.setupPending) hideHud(rec.connection.player, []);
+        }
+    }
+
+    /** Logs a human joining or leaving the spectator team, with the controller team as evidence. */
+    private logSpectating(rec: SessionPlayer) {
+        const spectating = this.isSpectating(rec);
+        if ((this.loggedSpectating.get(rec.key) ?? false) === spectating) return;
+        this.loggedSpectating.set(rec.key, spectating);
+        console.log(`lobby: ${rec.connection.name} ${spectating ? "is now spectating" : "left the spectators"}`);
+    }
+
     private tickReady() {
-        const present = this.pregame().filter(rec => !rec.away);
+        // Spectators are neither players nor ready-up blockers: the countdown only looks at the others.
+        const present = this.pregame().filter(rec => !rec.away && !this.isSpectating(rec));
         const humans = present.filter(rec => !rec.bot);
         if (this.live || READY_COUNTDOWN_SECONDS <= 0 || present.length < MIN_PLAYERS
             || humans.length === 0 || !humans.every(rec => rec.ready)) {
@@ -339,7 +422,7 @@ export class Session {
         const roster = this.roster();
         const last = this.lastResult;
         return {
-            you: { key: rec.key, phase: this.phaseOf(rec), ready: rec.ready, matchId: rec.game?.matchId ?? -1 },
+            you: { key: rec.key, phase: this.phaseOf(rec), ready: rec.ready, hasHero: this.hasHero(rec), spectating: this.isSpectating(rec), matchId: rec.game?.matchId ?? -1 },
             tools: flag("tools"),
             liveMatchId: this.live?.matchId ?? -1,
             countdown: this.countdownEndsAt === undefined ? -1 : Math.max(0, Math.ceil(this.countdownEndsAt - this.now)),
@@ -360,7 +443,7 @@ export class Session {
             .sort((a, b) => a.connection.player.slot - b.connection.player.slot)
             .map(rec => ({
                 key: rec.key, name: rec.connection.name, steamId: rec.bot ? "0" : rec.key, bot: rec.bot, away: rec.away,
-                ready: rec.ready, phase: this.phaseOf(rec), heroId: rec.connection.player.pawn()?.hero ?? 0,
+                ready: rec.ready, spectating: this.isSpectating(rec), phase: this.phaseOf(rec), heroId: rec.connection.player.pawn()?.hero ?? 0,
                 matchId: rec.game?.matchId ?? -1,
             }));
         this.rosterCache = { at: this.now, list };

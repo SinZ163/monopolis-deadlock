@@ -10,6 +10,8 @@ function OnTradePropertyDragStart(panel: Panel, callback: any) {
         (displayPanel.Data() as any).category = (panel.Data() as any).category;
         (displayPanel.Data() as any).pID = (panel.Data() as any).pID;
         displayPanel.AddClass((panel.Data() as any).category);
+        $.CreatePanel("Panel", displayPanel, "Body");
+        $.CreatePanel("Panel", displayPanel, "MortgageSlash");
         displayPanel.SetHasClass("Owner", panel.BHasClass("Owner"));
         displayPanel.SetHasClass("Mortgaged", panel.BHasClass("Mortgaged"));
         displayPanel.AddClass("TradePropertyCategoryCell");

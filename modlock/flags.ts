@@ -19,6 +19,7 @@ const SPEC = {
     bots:               { kind: "int",  default: 0,     help: "Bots to spawn when the world loads" },
     autoStart:          { kind: "bool", default: false, help: "Whether to auto start the game on load" },
     autoGameEnd:        { kind: "bool", default: false, help: "Whether to auto end the game after it starts to force the winner screen"},
+    heroNotRequired:    { kind: "bool", default: false, help: "Whether to skip the hero checks for a session (Useful for sandbox)"},
 } as const satisfies Record<string, BoolSpec | IntSpec>;
 
 // A preset expands to more args. `test` matches `modlock dev --watch modlock -- test`.
@@ -42,8 +43,12 @@ export interface SetFlagResult {
     readonly notes: readonly string[];
 }
 
-/** Options for /flag and its saved overrides: they can never switch tools (and so /flag itself) off. */
-export const FROM_COMMAND: SetFlagOptions = { protect: ["tools"] };
+/**
+ * Options for /flag and its saved overrides. Nothing is protected: tools can be switched off for a while
+ * (/flag no-tools), and /flag keeps working because it only needs tools to have been on at some point
+ * (toolsEverEnabled). A session launched without tools can never turn it on this way.
+ */
+export const FROM_COMMAND: SetFlagOptions = { protect: [] };
 
 const NAMES = Object.keys(SPEC) as FlagName[];
 const byLower: Record<string, FlagName> = {};
@@ -57,6 +62,12 @@ function defaults(): FlagValues {
 
 let values = defaults();
 let started = false;
+/** Latches once tools has been on (from the launch args or /flag); gates /flag so it survives tools being turned off. */
+let toolsEnabledOnce = false;
+
+export function toolsEverEnabled(): boolean {
+    return toolsEnabledOnce;
+}
 
 /** Current value of a flag. Read it at call time, not in a module-level const (that runs before onStart). */
 export function flag<K extends FlagName>(name: K): FlagValue<K> {
@@ -86,6 +97,7 @@ function assign(name: FlagName, value: number | boolean, protect: readonly FlagN
         return;
     }
     v[name] = value;
+    if (name === "tools" && value === true) toolsEnabledOnce = true;
 }
 
 function apply(arg: string, protect: readonly FlagName[], notes: string[], depth: number): string | undefined {
@@ -144,6 +156,7 @@ export function setFlag(arg: string, options: SetFlagOptions = {}): SetFlagResul
 /** Resets to defaults, then applies each command-line arg in order (nothing protected). Call from onStart. */
 export function applyArgs(args: readonly string[]): void {
     values = defaults();
+    toolsEnabledOnce = false;
     for (const a of args) {
         const { error, notes } = setFlag(a);
         if (error) console.log(`flags: ${error}`);

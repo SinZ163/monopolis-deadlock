@@ -527,6 +527,8 @@ const locale: Record<string,string> = {
     "monopolis_cancel": "Cancel",
     "task_ribbon_yours": "Your decision",
     "task_ribbon_waiting": "Waiting for {s:name}",
+    "turn_ribbon_yours": "Your turn",
+    "turn_ribbon_waiting": "{s:name}'s turn",
     "task_ribbon_tools": "Acting for {s:name} (tools)",
     "task_remaining": "{d:count} remaining",
     "task_paused": "Your turn is paused — waiting for {s:name}",
@@ -626,6 +628,10 @@ const locale: Record<string,string> = {
     "monopolis_auction_bid100": "<img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />100",
 
     "monopolis_auction_failed": "Auction failed due to no bids, property remained unowned.",
+
+    "lobby_picking_hero": "Picking hero",
+    "lobby_spectating": "Spectating",
+    "spectator_watching": "Spectators can't take actions",
 
     "monopolis_money": "<img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:money}",
 
