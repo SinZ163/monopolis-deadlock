@@ -398,63 +398,552 @@
 #AuctionScreen {
     horizontal-align: center;
     vertical-align: top;
-    width: 920px;
-    height: 600px;
-    /* 240px sits the panel just under a full actor ribbon (tools
-       title, type, remaining, paused) without changing the 1200x600
-       size. Bid row and deed stay inside the panel. */
-    margin-top: 240px;
-    border: 10px solid black;
-    background-color: rgba(255,255,255, 0.3);
-}
-#AuctionPropertyShowcase {
-    vertical-align: top;
-    horizontal-align: right;
-    margin-top: 38px;
-    margin-right: 24px;
-}
-#AuctionValue {
-    vertical-align: top;
-    horizontal-align: center;
+    width: 1240px;
+    height: 540px;
 
+    margin-top: 210px;
+    flow-children: right;
+    overflow: noclip;
+}
+#AuctionLot {
+    width: 310px;
+    height: 100%;
+    flow-children: down;
+    overflow: noclip;
+    margin-right: -14px;
+    z-index: 2;
+    pre-transform-rotate2d: -2deg;
+}
+#AuctionLotBadge {
+    horizontal-align: right;
+    margin-right: 22px;
+    margin-bottom: -12px;
+    z-index: 3;
+    padding: 2px 10px;
+    border-radius: 3px;
+    background-color: #0b0d10;
+    border: 1px solid #FFED79;
+}
+#AuctionLotBadgeLabel {
+    font-family: block;
+    font-size: 13px;
+    text-transform: uppercase;
+    color: #FFED79;
+}
+.Finalized.Sold #AuctionLotBadge { border-color: #69E799; }
+.Finalized.Sold #AuctionLotBadgeLabel { color: #69E799; }
+.Finalized.NoSale #AuctionLotBadge { border-color: #EE5945; }
+.Finalized.NoSale #AuctionLotBadgeLabel { color: #EE5945; }
+
+#AuctionPropertyShowcase {
+    width: 100%;
+    height: fit-children;
+}
+#AuctionPropertyShowcase #AuctionProperty {
+    width: 100%;
+    height: fit-children;
+}
+#AuctionSetBlock {
+    width: 100%;
+    height: fit-children;
+    flow-children: down;
+    padding: 6px 10px 6px 12px;
+    background-color: rgba(11, 13, 16, 0.96);
+    border-radius: 0px 0px 4px 4px;
+}
+#AuctionSetTitle {
+    margin: 0px 0px 4px 2px;
+}
+#AuctionSetRows {
+    width: 100%;
+    height: fit-children;
+    flow-children: down;
+}
+.AuctionSetRow {
+    width: 100%;
+    height: 24px;
+    min-height: 24px;
+    flow-children: right;
+    margin-bottom: 2px;
+    padding: 0px 6px;
+    border-radius: 3px;
+    background-color: #0b0d10c0;
+}
+.AuctionSetRow.Lot {
+    border: 1px solid #FFED79a0;
+}
+.AuctionSwatch {
+    width: 5px;
+    height: 16px;
+    vertical-align: center;
+    margin-right: 6px;
+    border-radius: 1px;
+    background-color: #8A8F94;
+}
+.AuctionSwatch.brown { background-color: #8B5A2B; }
+.AuctionSwatch.teal { background-color: #8FD3F4; }
+.AuctionSwatch.magenta { background-color: #D13C8E; }
+.AuctionSwatch.orange { background-color: #E8872E; }
+.AuctionSwatch.red { background-color: #D8342B; }
+.AuctionSwatch.yellow { background-color: #F2D43A; }
+.AuctionSwatch.green { background-color: #2E9E4E; }
+.AuctionSwatch.blue { background-color: #2B52B8; }
+.AuctionSwatch.railroad { background-color: #3A3A3A; }
+.AuctionSwatch.utility { background-color: #BFC4C9; }
+.AuctionSetName {
+    width: fill-parent-flow(1.0);
+    vertical-align: center;
+    font-size: 15px;
+    color: #e6e1d6;
+}
+#AuctionScreen .AuctionSetOwner {
+    vertical-align: center;
+    font-family: oracle;
+    font-size: 15px;
+    margin-right: 6px;
+    text-shadow: none;
+}
+.AuctionSetStatus {
+    vertical-align: center;
+    font-size: 14px;
+    color: #9aa0a6;
+}
+.AuctionSetRow.Lot .AuctionSetStatus {
+    color: #FFED79;
+}
+
+#AuctionMain {
+    width: fill-parent-flow(1.0);
+    height: 100%;
+    flow-children: down;
+    padding: 14px 18px 12px 34px;
+    border-radius: 6px;
+    background-color: rgba(11, 13, 16, 0.98);
+    border: 1px solid #ffffff14;
+}
+.Finalized.Sold #AuctionMain { border: 2px solid #69E799; }
+.Finalized.NoSale #AuctionMain { border: 2px solid #EE5945; }
+.AuctionSectionTitle {
+    font-family: block;
+    text-transform: uppercase;
+    font-size: 12px;
+    letter-spacing: 1px;
+    color: #8f949a;
+    margin-bottom: 4px;
+}
+
+#AuctionHead {
+    width: 100%;
     flow-children: right;
 }
-#AuctionValue Label {
-    color: black;
-    font-size: 30px;
+#AuctionHeadText {
+    width: fill-parent-flow(1.0);
+    flow-children: down;
 }
-#AuctionValue .GoldIcon {
-    width: 40px;
-    height: 40px;
+#AuctionAskRow {
+    flow-children: right;
 }
-#AuctionButtons {
+#AuctionAskLabel {
+    font-family: oracle;
+    font-weight: bold;
+    font-size: 34px;
+    color: #FFEFD7;
+    margin-right: 10px;
+}
+#AuctionValueText {
+    font-family: numericOracle;
+    font-weight: bold;
+    font-size: 34px;
+    color: shardColor;
+}
+#AuctionValueText .inlinegold {
+    height: 34px;
     vertical-align: bottom;
-    horizontal-align: left;
-    flow-children: right;
-    margin-left: 16px;
     margin-bottom: 10px;
 }
-#BidHistory {
+#AuctionLeadText {
     vertical-align: center;
+    margin-left: 14px;
+    font-size: 18px;
+    color: #c8c8c8;
+}
+#AuctionStatusPill {
+    vertical-align: center;
+    margin-left: 14px;
+    padding: 3px 14px;
+    border-radius: 12px;
+}
+.Sold #AuctionStatusPill { background-color: #69E799; }
+.NoSale #AuctionStatusPill { background-color: #EE5945; }
+#AuctionStatusLabel {
+    font-family: block;
+    font-weight: bold;
+    text-transform: uppercase;
+    font-size: 16px;
+}
+.Sold #AuctionStatusLabel { color: #0d1f14; }
+.NoSale #AuctionStatusLabel { color: #1d0a07; }
+#AuctionHint {
+    font-size: 14px;
+    color: #8f949a;
+}
+.Finalized #AuctionHint {
+    visibility: collapse;
+}
+#AuctionQueue {
+    flow-children: down;
+    horizontal-align: right;
+    max-width: 380px;
+}
+#AuctionQueueChips {
+    flow-children: right-wrap;
+    horizontal-align: right;
+}
+.AuctionQueueChip {
+    flow-children: right;
+    height: 24px;
+    padding: 0px 8px 0px 4px;
+    margin-left: 4px;
+    margin-bottom: 4px;
+    border-radius: 3px;
+    background-color: #1a1e22;
+    border: 1px solid #ffffff20;
+}
+.AuctionChipName {
+    vertical-align: center;
+    font-size: 14px;
+    color: #e6e1d6;
+}
+
+#AuctionPodium {
+    width: 100%;
+    height: fill-parent-flow(1.0);
+    margin-top: 8px;
+    overflow: noclip;
+}
+#AuctionLines {
+    width: 100%;
+    height: 352px;
+    overflow: noclip;
+    z-index: 5;
+}
+#AuctionListLine {
+    width: 100%;
+    height: 1px;
+    vertical-align: bottom;
+    background-color: #ffffff22;
+    overflow: noclip;
+}
+
+#AuctionListLabel,
+#AuctionScaleNote {
     horizontal-align: left;
-    flow-children: up;
-
+    vertical-align: bottom;
+    flow-children: down;
+    width: 84px;
+    height: 42px;
+    padding-right: 4px;
+    overflow: noclip;
+    z-index: 6;
+}
+.AuctionAxisWord {
+    horizontal-align: right;
+    font-size: 13px;
+    color: #a4a9af;
+    text-shadow: 0px 1px 2px 2px #000000c0;
+}
+.AuctionAxisValue {
+    horizontal-align: right;
+    font-size: 16px;
+    color: #a4a9af;
+    text-shadow: 0px 1px 2px 2px #000000c0;
+}
+.AuctionAxisValue .inlinegold {
+    height: 16px;
+    vertical-align: bottom;
+    margin-bottom: 3px;
+}
+#AuctionListLine.OffScale {
+    background-color: #00000000;
+}
+#AuctionAskLine {
+    width: 100%;
+    height: 1px;
+    vertical-align: bottom;
+    background-color: #FFED7966;
+    overflow: noclip;
+}
+#AuctionSeats {
+    width: 100%;
     height: 100%;
-    margin-left: 10px;
-    margin-top: 50px;
-    margin-bottom: 100px;
-    width: 600px;
+    padding-left: 84px;
+    padding-right: 8px;
+    flow-children: right;
+    overflow: noclip;
+}
+.AuctionSeat {
+    width: fill-parent-flow(1.0);
+    height: 100%;
+    margin: 0px 4px;
+    flow-children: down;
+    border-radius: 4px;
+    border: 1px solid #00000000;
+}
+.AuctionSeat.Acting {
+    border: 1px solid #FFED79;
+    background-color: #FFED7910;
+}
+.AuctionSeat.Won {
+    border: 2px solid #69E799;
+    background-color: #69E79914;
+}
+.AuctionBarArea {
+    width: 100%;
+    height: fill-parent-flow(1.0);
+}
+.AuctionNoBid {
+    vertical-align: bottom;
+    horizontal-align: center;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: #8f949a;
+}
 
-    overflow: clip clip;
+.AuctionBar {
+    width: 74%;
+    height: 0px;
+    horizontal-align: center;
+    vertical-align: bottom;
+    overflow: clip;
+    border-radius: 4px 4px 0px 0px;
+    opacity: 1;
+    transition-property: height, opacity;
+    transition-duration: 1.0s;
+    transition-timing-function: ease-in-out;
 }
-#AuctionButtons .ButtonBackground {
-    width: 150px;
+.NoBar .AuctionBar {
+    visibility: collapse;
 }
-#AuctionButtons .Choice Label {
-    font-size: 23px;
+#AuctionScreen .AuctionBar .HeroImageContainer {
+    width: 100%;
+    height: 100%;
+    ignore-parent-flow: true;
+    border-radius: 4px 4px 0px 0px;
+    transition-duration: 0s;
 }
-#AuctionButtons .Choice .inlinegold {
+.Leading .AuctionBar {
+    border: 2px solid #FFEFD7;
+}
+.Withdrawn .AuctionBar {
+    opacity: 0.35;
+}
+.Withdrawn.Standing .AuctionBar {
+    opacity: 0.8;
+}
+.AuctionSeat.Withdrawn #PlayerName {
+    opacity: 0.55;
+}
+.Won .AuctionBar {
+    border: 2px solid #69E799;
+}
+.AuctionSeat.Voiding .AuctionBar {
+    opacity: 0;
+    border: 2px solid #EE5945;
+}
+.Voiding .AuctionBar .HeroImageContainer {
+    saturation: 0.2;
+    wash-color: #EE594560;
+}
+.AuctionSeat #SeatBarText {
+    width: 100%;
+    flow-children: down;
+    padding-top: 4px;
+}
+.AuctionBarFlag {
+    horizontal-align: center;
+    padding: 1px 6px;
+    border-radius: 2px;
+    background-color: #0b0d10;
+    font-family: block;
+    text-transform: uppercase;
+    font-size: 10px;
+    color: #FFEFD7;
+}
+.Won .AuctionBarFlag {
+    background-color: #69E799;
+    color: #0d1f14;
+}
+.Voiding .AuctionBarFlag {
+    background-color: #EE5945;
+    color: #1d0a07;
+}
+.AuctionBarValue {
+    horizontal-align: center;
+    font-family: numericOracle;
+    font-weight: bold;
+    font-size: 24px;
+    color: #FFEFD7;
+    text-shadow: 0px 1px 2px 2px #000000c0;
+}
+.AuctionBarValue .inlinegold {
+    height: 24px;
+    vertical-align: bottom;
+    margin-bottom: 7px;
+}
+.AuctionBarSub {
+    horizontal-align: center;
+    font-size: 11px;
+    color: #FFEFD7;
+}
+.AuctionPlate {
+    width: 100%;
+    height: 104px;
+    flow-children: down;
+    padding-top: 6px;
+    border-top: 2px solid #ffffff20;
+    overflow: noclip;
+}
+
+#AuctionScreen .AuctionCoin {
+    width: 42px;
+    height: 42px;
+    padding: 3px;
+    border-radius: 50%;
+    border-bottom: 0px solid #00000000;
+    horizontal-align: center;
+    transition-duration: 0s;
+}
+.AuctionCoin CitadelHeroImage {
+    width: 100%;
+    height: 100%;
+}
+.Broke .AuctionCoin,
+.Broke .AuctionSeatName {
+    saturation: 0;
+    brightness: 0.5;
+}
+.Withdrawn .AuctionCoin {
+    opacity: 0.55;
+}
+#AuctionScreen .AuctionSeatName {
+    horizontal-align: center;
+    font-size: 17px;
+    margin-top: 2px;
+}
+.AuctionTag {
+    horizontal-align: center;
+    margin-top: 3px;
+    padding: 2px 8px;
+    min-height: 20px;
+    border-radius: 3px;
+    font-family: block;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: noclip;
+    font-size: 12px;
+    letter-spacing: 1px;
+    color: #c8c8c8;
+    background-color: #ffffff14;
+}
+.AuctionTag.Tag_bidding { background-color: #FFED79; color: #1a1606; }
+.AuctionTag.Tag_leading { background-color: #FFEFD7; color: #10130D; }
+.AuctionTag.Tag_sold { background-color: #69E799; color: #0d1f14; }
+.AuctionTag.Tag_bankrupt { background-color: #C8321E; color: offWhite; }
+.AuctionTag.Tag_withdrew { color: #8f949a; }
+
+#AuctionBanner {
+    visibility: collapse;
+    width: 100%;
+    height: 44px;
+    margin-top: 6px;
+    flow-children: right;
+    padding: 0px 14px;
+    border-radius: 4px;
+}
+.Finalized #AuctionBanner {
+    visibility: visible;
+}
+.Sold #AuctionBanner { background-color: #69E79926; border: 1px solid #69E799; }
+.NoSale #AuctionBanner { background-color: #EE594526; border: 1px solid #EE5945; }
+#AuctionBannerMark {
+    width: 18px;
+    height: 18px;
+    vertical-align: center;
+    margin-right: 10px;
+    border-radius: 50%;
+}
+.Sold #AuctionBannerMark { background-color: #69E799; }
+.NoSale #AuctionBannerMark { background-color: #EE5945; }
+#AuctionBannerText {
+    vertical-align: center;
+    font-size: 18px;
+    color: #FFEFD7;
+}
+#AuctionBannerText .inlinegold {
+    height: 18px;
+    vertical-align: bottom;
+    margin-bottom: 5px;
+}
+
+#AuctionButtons {
+    flow-children: right;
+    vertical-align: center;
+}
+.AuctionFinalized #AuctionButtons {
+    visibility: collapse;
+}
+.AuctionBtnWrap {
+    width: fit-children;
+    height: 72px;
+    vertical-align: center;
+    margin: 0px 6px;
+}
+#AuctionButtons .AuctionBtn {
+    height: 68px;
+    min-width: 180px;
+    margin-right: 0px;
+}
+#AuctionButtons .AuctionBtn .Content {
+    padding: 4px 28px;
+}
+#AuctionButtons .AuctionBtnText {
+    flow-children: down;
+    width: fit-children;
+    height: fit-children;
+    horizontal-align: center;
+}
+#AuctionButtons .AuctionBtn .AuctionBidMain {
+    font-size: 28px;
+    font-family: block;
+    color: #FFEFD7;
+}
+#AuctionButtons .AuctionBtn .AuctionBidMain .inlinegold {
     height: 30px;
+    vertical-align: bottom;
+    margin-bottom: 6px;
+}
+#AuctionButtons .AuctionBtn .AuctionBidSub {
+    font-family: numericBlock;
+    font-size: 15px;
+    font-weight: normal;
+    color: #FFEFD7b0;
+    margin-top: 1px;
+}
+#AuctionButtons .AuctionBtn .AuctionBidSub .inlinegold {
+    height: 16px;
+}
+#AuctionButtons .AuctionBtn:hover .AuctionBidMain {
+    color: white;
+}
+
+#BottomBar .InputButton .Bottom,
+#BottomBar .InputButton:disabled .Bottom,
+#BottomBar .InputButton.Disabled .Bottom {
+    opacity: 1;
+}
+#AuctionButtons .poor .AuctionBtn .AuctionBidMain,
+#AuctionButtons .poor .AuctionBtn .AuctionBidSub {
+    color: #ffa1a1;
 }
 
 #MortgageDecisionScreen {
@@ -478,38 +967,6 @@
     font-weight: bold;
     color: black;
     horizontal-align: center;
-}
-
-.Bid {
-    width: 400px;
-    flow-children: right;
-    transition: height 1.0s ease-in-out 0.0s;
-    background-color: gray;
-}
-.Bid Label {
-    color: black;
-}
-.Bid100 {
-    height: 200px;
-}
-.Bid50 {
-    height: 100px;
-}
-.Bid10 {
-    height: 20px;
-}
-.Bid1 {
-    height: 16px;
-}
-.Bid50 Label {
-    font-size: 20px;
-}
-.Bid100 Label {
-    font-size: 30px;
-}
-.Bid10 CitadelAvatarImage,
-.Bid1 CitadelAvatarImage {
-    opacity: 0;
 }
 
 #PostGameScreen {

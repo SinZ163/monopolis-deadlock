@@ -280,6 +280,20 @@ type CardAction = TeleportCardAction | TeleportCategoryCardAction | TeleportRela
 interface AuctionPlayerState {
     hasWithdrawn: boolean
 }
+/** Set once the auction is decided; the panel shows it for ~3s (like a finalized trade) before the task closes. */
+type AuctionResult =
+    | { type: "sold"; pID: PlayerID; amount: number }
+    | { type: "no_sale" };
+
+/** Withdrawals and bankruptcy rollbacks, oldest first (server keeps the last few). */
+type AuctionLogEntry =
+    /** `bidStands`: they held the high bid when they withdrew (it stands until someone outbids it). */
+    | { type: "withdraw"; pID: PlayerID; bidStands: boolean }
+    /** A dead player's top bid was voided: the ask went from `from` back to `to`, now held by `owner` (-1 = nobody). */
+    | { type: "rollback"; pID: PlayerID; from: number; to: number; owner: PlayerID }
+    /** Went bankrupt mid-auction without holding the high bid. */
+    | { type: "bankrupt"; pID: PlayerID };
+
 interface AuctionState {
     property: PurchasableTiles,
     current_bid: number,
@@ -291,6 +305,13 @@ interface AuctionState {
         pID: PlayerID,
         amount: number
     }>
+    /** Seat that opened the bidding (turn-order chain starts here). */
+    first_bidder?: PlayerID,
+    /** Bumps every time a fresh table opens, so the client can tell a new auction from a rollback. */
+    serial?: number,
+    log?: AuctionLogEntry[],
+    /** Present = finalized; bids and withdrawals are ignored until the task closes. */
+    result?: AuctionResult,
 }
 
 /** Snapshot of how to continue once the queue drains. Captured once, when the queue first becomes non-empty. */

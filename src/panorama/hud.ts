@@ -196,6 +196,10 @@ function ensureAuctionProperty(property: PurchasableTiles) {
     const auctionProperty = $.CreatePanel("Panel", showcaseContainer, "AuctionProperty");
     auctionProperty.SetAttributeString("property", property);
     auctionProperty.BLoadLayout("file://{resources}/layout/{addon}/property.xml", false, false);
+    auctionProperty.AddClass("AuctionShowcase");
+    for (const child of auctionProperty.Children()) {
+        child.AddClass("AuctionShowcase");
+    }
 }
 
 Modlock.route("auction", (auction: AuctionState) => {
@@ -206,38 +210,453 @@ Modlock.route("auction", (auction: AuctionState) => {
     if (auction.property) {
         ensureAuctionProperty(auction.property);
     }
-    
-    //let currentPlayerColor = ColorToHexCode2(Players.GetPlayerColor(value.current_bidder));
-    //$("#AuctionButtons").style.backgroundColor = `gradient ( linear, 0% 100%, 100% 0%, from( #00000000 ), to( ${currentPlayerColor} ) );`;
-    ($("#AuctionButtons").style as any).backgroundColorOpacity = 1.0;
-    //$("#AuctionButtons").style.backgroundColor = `gradient( radial, 50% 50%, 0% 0%, 20% 20%, from( #000000ff ), to( ${currentPlayerColor}ff ) );`;
-    let historicalBidCount = $("#AuctionScreen").GetAttributeInt("historicalBids", 0);
-    ($("#AuctionValueText") as LabelPanel).text = auction.current_bid.toFixed(0);
-    let bids = auction.historical_bids;
-    if (historicalBidCount > bids.length) {
-        $("#BidHistory").RemoveAndDeleteChildren();
-        historicalBidCount = 0;
-    }
-
-    // TODO: Show who is in vs withdrawn
-
-    const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
-    for (let bidId = historicalBidCount; bidId < bids.length; bidId++) {
-        let bid = bids[bidId];
-
-        let bidPanel = $.CreatePanel("Panel", $("#BidHistory"), `Bid_${bidId}`);
-        bidPanel.BLoadLayoutSnippet("AuctionBidHistoryRow");
-        bidPanel.AddClass("Bid");
-        //bidPanel.style.backgroundColor = ColorToHexCode2(Players.GetPlayerColor(bid.pID));
-        $.Schedule(0, () => bidPanel.AddClass("Bid" + bid.amount));
-
-        (bidPanel.FindChildTraverse("AuctionBidAvatar") as CitadelAvatarImagePanel).steamid = playerStates[bid.pID].steamId;
-        (bidPanel.FindChildTraverse("AuctionBidName") as CitadelUserNamePanel).steamid = playerStates[bid.pID].steamId;
-        (bidPanel.FindChildTraverse("AuctionBidLabel") as LabelPanel).text = locale["monopolis_auction_bid" + bid.amount];
-    }
-    $("#AuctionScreen").SetAttributeInt("historicalBids", bids.length);
-    refreshCaps();
+    $.Schedule(0, refreshCaps);
 });
+
+const AUCTION_FLOOR = 10;
+/** Seat plate height (keep in sync with .AuctionPlate in hud.css). */
+const AUCTION_PLATE = 104;
+/** Left gutter for axis labels is 84px (keep in sync with #AuctionSeats padding-left and #AuctionListLabel width). */
+/** Two-line axis label height (keep in sync with #AuctionListLabel / #AuctionScaleNote). */
+const AUCTION_AXIS_LABEL = 42;
+/** Fallback bar-area height if the podium has not laid out yet (keep in sync with #AuctionLines). */
+const AUCTION_BAR_AREA = 352;
+const AUCTION_BAR_MIN = 64;
+/** Gap between the high-bid bar and the top of the bar area (ask / list labels). */
+const AUCTION_BAR_HEADROOM = 12;
+/** Matches the .AuctionBar height/opacity transition (1.0s) plus a frame. */
+const AUCTION_VOID_MS = 1.1;
+
+const AUCTION_GROUP_NAMES: Record<string, string> = {
+    brown: "Brown", teal: "Light blue", magenta: "Pink", orange: "Orange",
+    red: "Red", yellow: "Yellow", green: "Green", blue: "Dark blue",
+    railroad: "Railroad", utility: "Utility",
+};
+
+function auctionAmount(amount: number): string {
+    return locale["auction_amount"].replaceAll("{d:amount}", amount.toFixed(0));
+}
+
+function tileGroupClass(tile: PurchasableTiles): string {
+    const def = TilesObj[tile];
+    if (!def) return "";
+    return def.type === "property" ? def.category : def.type;
+}
+
+function tileListPrice(tile: PurchasableTiles): number {
+    const def = TilesObj[tile] as PropertyDefinition | RailroadDefinition | UtilityDefinition | undefined;
+    return def && "purchasePrice" in def ? def.purchasePrice : 0;
+}
+
+/** Each bid adds its increment to the running ask, so a seat's standing bid is the running total after its latest entry. */
+function auctionSeatTops(auction: AuctionState): Record<number, number> {
+    const tops: Record<number, number> = {};
+    let running = AUCTION_FLOOR;
+    for (const bid of auction.historical_bids ?? []) {
+        running += bid.amount;
+        tops[bid.pID] = running;
+    }
+    // A bankrupt bidder's bid is void as soon as the auction says so (rollback/bankrupt log entry),
+    // even if their player_state (alive=false) has not arrived yet.
+    for (const entry of auction.log ?? []) {
+        if (entry.type === "rollback" || entry.type === "bankrupt") delete tops[entry.pID];
+    }
+    return tops;
+}
+
+/** Axis-broken scale (from the v3 mockup): once the ask passes ~2x the floor the axis starts at ~55% of it. */
+function auctionScale(ask: number, listPrice: number, lowestBid?: number): { base: number, top: number } {
+    // Axis-broken scale from the v3 mockup, but the floor must sit clearly below the lowest
+    // standing bid. A base equal to the lowest bid (e.g. ask 110 -> base 60, bid 60) left
+    // that bar at 0px of the scale and clipped its value label.
+    let base = ask <= AUCTION_FLOOR ? 0 : Math.floor(ask * 0.55 / 10) * 10;
+    if (lowestBid !== undefined && lowestBid > 0) {
+        const below = Math.max(0, Math.floor((lowestBid - AUCTION_FLOOR) / 10) * 10);
+        base = Math.min(base, below);
+        if (lowestBid <= AUCTION_FLOOR * 2) base = 0;
+    }
+    const top = Math.max(ask * 1.08, listPrice * 1.04, AUCTION_FLOOR * 2, base + 20);
+    return { base, top };
+}
+
+function auctionBarAreaPx(): number {
+    const podium = $("#AuctionPodium");
+    if (!podium) return AUCTION_BAR_AREA;
+    // actuallayoutheight is in screen pixels. CSS/layout units are that divided by actualuiscale_y
+    // (a 1440p or 4K HUD is typically a scaled 1080p layout). Subtract the plate only after the conversion.
+    const scaleY = podium.actualuiscale_y || 1;
+    const h = podium.actuallayoutheight / scaleY;
+    if (h > AUCTION_PLATE + AUCTION_BAR_MIN) {
+        // Never larger than the panel itself; a pre-layout or stale measure must not overflow the bar area.
+        return Math.round(Math.min(h - AUCTION_PLATE, 540 - AUCTION_PLATE));
+    }
+    return AUCTION_BAR_AREA;
+}
+
+function auctionBarHeight(value: number, scale: { base: number, top: number }, area: number): number {
+    const span = Math.max(1, scale.top - scale.base);
+    const usable = Math.max(0, area - AUCTION_BAR_MIN - AUCTION_BAR_HEADROOM);
+    const h = AUCTION_BAR_MIN + (value - scale.base) / span * usable;
+    return Math.round(Math.max(AUCTION_BAR_MIN, Math.min(area, h)));
+}
+
+function setHeroOn(panel: Panel, heroId: number) {
+    panel.SwitchClass("hero", `hero_${heroId}`);
+    const image = panel.FindChildTraverse("HeroImage") as unknown as any;
+    if (image && image.SetHeroID) image.SetHeroID(heroId);
+}
+
+function auctionSeatIds(auction: AuctionState): number[] {
+    return Object.keys(auction.playerStates ?? {}).map((k) => Number.parseInt(k, 10)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+}
+
+/** The auction table matching the head task, or undefined while the next table has not arrived yet. */
+function currentAuctionFor(task: QueueTask | undefined): AuctionState | undefined {
+    if (!task || task.type !== "auction" || !latestAuction) return undefined;
+    if (latestAuction.property !== task.property) return undefined;
+    return latestAuction;
+}
+
+/** An exception in one auction section must not stop the rest of the panel or refreshTaskChrome. */
+function guarded(name: string, fn: () => void) {
+    try {
+        fn();
+    } catch (e) {
+        $.Msg("Auction| ", name, " failed: ", String(e));
+    }
+}
+
+function renderAuction() {
+    const screen = $("#AuctionScreen");
+    if (!screen) return;
+    const root = $.GetContextPanel();
+    const task = headTask();
+    const auction = currentAuctionFor(task);
+    const result = auction ? auction.result : undefined;
+    root.SetHasClass("AuctionFinalized", !!result);
+    screen.SetHasClass("Finalized", !!result);
+    screen.SetHasClass("Sold", !!result && result.type === "sold");
+    screen.SetHasClass("NoSale", !!result && result.type === "no_sale");
+    if (!task || task.type !== "auction" || !auction) return;
+
+    // A new table (next queued title, or the same title re-opened) rebuilds the seats so bars grow from 0px again.
+    const serial = auction.serial ?? 0;
+    const tableKey = `${serial}:${auction.property}`;
+    if (screen.GetAttributeString("auctiontable", "") !== tableKey) {
+        screen.SetAttributeString("auctiontable", tableKey);
+        $("#AuctionSeats").RemoveAndDeleteChildren();
+    }
+
+    const property = auction.property;
+    const propertyName = locale[`tile_${property}`] ?? property;
+    const listPrice = tileListPrice(property);
+    const ask = auction.current_bid;
+    const owner = auction.current_owner;
+    const tops = auctionSeatTops(auction);
+    const standing = Object.values(tops).filter((v) => v > 0);
+    const lowestBid = standing.length > 0 ? Math.min(...standing) : undefined;
+    const scale = auctionScale(ask, listPrice, lowestBid);
+    const seats = auctionSeatIds(auction);
+
+    guarded("property", () => ensureAuctionProperty(property));
+    guarded("head", () => renderAuctionHead(auction, propertyName));
+    guarded("lot", () => renderAuctionLot(auction));
+    guarded("queue", () => renderAuctionQueue());
+
+    // Axis: list price line, ask line, broken-axis note. Measure the live podium so the
+    // high bid uses the height freed below the header (the chain/log row is gone).
+    const area = auctionBarAreaPx();
+    const lines = $("#AuctionLines");
+    if (lines) lines.style.height = `${area}px`;
+    // The podium resizes a frame after classes/children change (Finalized banner, wrapping Up next chips).
+    // Re-measure then and redraw if the bar area moved, so bars and axis lines share one scale.
+    $.Schedule(0.05, () => { if (auctionBarAreaPx() !== area) guarded("render", renderAuction); });
+    const listLine = $("#AuctionListLine");
+    const listY = auctionBarHeight(listPrice, scale, area);
+    const askY = auctionBarHeight(ask, scale, area);
+    const listLabel = $("#AuctionListLabel");
+    // On-scale: line across the bars, annotation in the gutter at that height. Off-scale
+    // (list below the broken axis): no stroke, label just above the scale note. At or above
+    // the scale top (or a list that would sit past the top of the bar area): pin the line
+    // and label to the top of the gutter, never above the bar area.
+    const listOnScale = listPrice > scale.base && listPrice < scale.top;
+    const listOffScale = listPrice > 0 && listPrice <= scale.base;
+    const listAbove = listPrice > 0 && listPrice >= scale.top;
+    const showList = listOnScale || listOffScale || listAbove;
+    listLine.SetHasClass("Hidden", !showList);
+    listLine.SetHasClass("OffScale", listOffScale);
+    const lineY = listAbove ? area : (listOnScale ? Math.max(0, Math.min(area, listY)) : 0);
+    listLine.style.marginBottom = `${lineY}px`;
+    listLabel.SetHasClass("Hidden", !showList);
+    ($("#AuctionListWord") as LabelPanel).text = locale["auction_list_price"];
+    ($("#AuctionListValue") as LabelPanel).text = auctionAmount(listPrice);
+    const askLine = $("#AuctionAskLine");
+    askLine.SetHasClass("Hidden", owner === -1 || !!result);
+    askLine.style.marginBottom = `${Math.max(0, Math.min(area, askY))}px`;
+    const scaleNote = $("#AuctionScaleNote");
+    const showScale = scale.base > 0;
+    scaleNote.SetHasClass("Hidden", !showScale);
+    ($("#AuctionScaleWord") as LabelPanel).text = locale["auction_scale_note"];
+    ($("#AuctionScaleValue") as LabelPanel).text = auctionAmount(scale.base);
+    // Labels are bottom-aligned and AUCTION_AXIS_LABEL tall; keep them fully inside [0, area].
+    const maxLabelY = Math.max(0, area - AUCTION_AXIS_LABEL);
+    let scaleY = 0;
+    let labelY = 0;
+    if (listAbove) {
+        labelY = maxLabelY;
+    } else if (listOnScale) {
+        labelY = listY + 2;
+        if (labelY > maxLabelY) {
+            labelY = Math.max(0, listY - AUCTION_AXIS_LABEL);
+        }
+    } else if (listOffScale) {
+        labelY = AUCTION_AXIS_LABEL + 2;
+    }
+    if (showScale && showList && labelY < scaleY + AUCTION_AXIS_LABEL + 18) {
+        scaleY = 0;
+        labelY = AUCTION_AXIS_LABEL + 2;
+    }
+    listLabel.style.marginBottom = `${Math.max(0, Math.min(maxLabelY, labelY))}px`;
+    scaleNote.style.marginBottom = `${Math.max(0, Math.min(maxLabelY, scaleY))}px`;
+
+    const seatsPanel = $("#AuctionSeats");
+    for (const pID of seats) {
+        renderAuctionSeat(seatsPanel, auction, pID, tops[pID], scale, area);
+    }
+    guarded("banner", () => renderAuctionBanner(auction, propertyName));
+}
+
+function renderAuctionHead(auction: AuctionState, propertyName: string) {
+    const result = auction.result;
+    ($("#AuctionAskLabel") as LabelPanel).text = locale["auction_ask"];
+    ($("#AuctionValueText") as LabelPanel).text = auctionAmount(auction.current_bid);
+    const lead = $("#AuctionLeadText") as LabelPanel;
+    if (auction.current_owner !== -1) {
+        lead.text = fillName(locale["auction_leads"], playerName(auction.current_owner));
+    } else {
+        lead.text = locale["auction_no_bids"];
+    }
+    lead.SetHasClass("Hidden", !!result);
+    const pill = $("#AuctionStatusPill");
+    pill.SetHasClass("Hidden", !result);
+    ($("#AuctionStatusLabel") as LabelPanel).text = result ? locale[result.type === "sold" ? "auction_status_sold" : "auction_status_no_sale"] : "";
+    // The hint only matters in the rare rollback case: a withdrawn player still holds the high bid.
+    const ownerEntry = auction.current_owner !== -1 ? auction.playerStates[auction.current_owner as PlayerID] : undefined;
+    const ownerPlayer = auction.current_owner !== -1 ? latestPlayerStates[auction.current_owner] : undefined;
+    const standing = !!ownerEntry && ownerEntry.hasWithdrawn && !!ownerPlayer && ownerPlayer.alive;
+    const hint = $("#AuctionHint") as LabelPanel;
+    hint.text = locale["auction_hint"];
+    hint.SetHasClass("Hidden", !standing || !!result);
+}
+
+function renderAuctionLot(auction: AuctionState) {
+    const result = auction.result;
+    ($("#AuctionLotBadgeLabel") as LabelPanel).text = locale[
+        !result ? "auction_lot_badge_open" : (result.type === "sold" ? "auction_lot_badge_sold" : "auction_lot_badge_unsold")
+    ];
+    const def = TilesObj[auction.property] as PropertyDefinition | RailroadDefinition | UtilityDefinition | undefined;
+    const rows = $("#AuctionSetRows");
+    const title = $("#AuctionSetTitle") as LabelPanel;
+    if (!def || (def.type !== "property" && def.type !== "railroad" && def.type !== "utility")) {
+        rows.RemoveAndDeleteChildren();
+        title.text = "";
+        return;
+    }
+    const group = tileGroupClass(auction.property);
+    title.text = locale["auction_set_title"].replaceAll("{s:group}", AUCTION_GROUP_NAMES[group] ?? group);
+    const ownership = ReadRoute("property_ownership") as Record<PurchasableTiles, PropertyOwnership>;
+    const info = getColourGroupInfo(def, -1, (id) => ownership[id] ?? { owner: -1, houseCount: 0 });
+    const queued = new Set<string>();
+    for (const t of (latestTaskQueue.tasks ?? []).slice(1)) {
+        if (t.type === "auction") queued.add(t.property);
+    }
+    const wanted = info.titles.map((t) => t.id as string);
+    if (rows.GetAttributeString("titles", "") !== wanted.join(",")) {
+        rows.RemoveAndDeleteChildren();
+        rows.SetAttributeString("titles", wanted.join(","));
+    }
+    for (const title of info.titles) {
+        const id = title.id as PurchasableTiles;
+        let row = rows.FindChild(`SetRow_${id}`);
+        if (!row) {
+            row = $.CreatePanel("Panel", rows, `SetRow_${id}`);
+            row.BLoadLayoutSnippet("AuctionSetRow");
+            for (const child of row.Children()) {
+                if (child.BHasClass("AuctionSwatch")) child.AddClass(group);
+            }
+        }
+        (row.FindChildTraverse("SetName") as LabelPanel).text = locale[`tile_${id}`] ?? id;
+        const ownerLabel = row.FindChildTraverse("PlayerName") as LabelPanel;
+        const status = row.FindChildTraverse("SetStatus") as LabelPanel;
+        const isLot = id === auction.property;
+        row.SetHasClass("Lot", isLot && !result);
+        let ownerPID = -1;
+        let statusText = "";
+        if (isLot) {
+            if (result && result.type === "sold") {
+                ownerPID = result.pID;
+            } else if (result) {
+                statusText = locale["auction_set_stays"];
+            } else {
+                statusText = locale["auction_set_on_auction"];
+            }
+        } else if (queued.has(id)) {
+            statusText = locale["auction_set_up_next"];
+        } else {
+            const o = ownership[id];
+            if (o && o.owner >= 0) {
+                ownerPID = o.owner;
+            } else {
+                statusText = locale["auction_set_unowned"];
+            }
+        }
+        if (ownerPID >= 0) {
+            const p = latestPlayerStates[ownerPID];
+            ownerLabel.text = playerName(ownerPID);
+            ownerLabel.RemoveClass("Hidden");
+            if (p) row.SwitchClass("hero", `hero_${p.heroId}`);
+        } else {
+            ownerLabel.text = "";
+            ownerLabel.AddClass("Hidden");
+            row.SwitchClass("hero", "hero_none");
+        }
+        status.text = statusText;
+        status.SetHasClass("Hidden", statusText === "");
+    }
+}
+
+/** Bankruptcy-to-bank auctions queue the debtor's other titles; show them as chips. */
+function renderAuctionQueue() {
+    const queue = $("#AuctionQueue");
+    const chips = $("#AuctionQueueChips");
+    const upcoming = (latestTaskQueue.tasks ?? []).slice(1).filter((t): t is AuctionTask => t.type === "auction");
+    queue.SetHasClass("Hidden", upcoming.length === 0);
+    ($("#AuctionQueueTitle") as LabelPanel).text = locale["auction_queue_title"];
+    const key = upcoming.map((t) => t.id).join(",");
+    if (chips.GetAttributeString("tasks", "") === key) return;
+    chips.SetAttributeString("tasks", key);
+    chips.RemoveAndDeleteChildren();
+    for (const t of upcoming) {
+        const chip = $.CreatePanel("Panel", chips, `QueueChip_${t.id}`);
+        chip.BLoadLayoutSnippet("AuctionQueueChip");
+        for (const child of chip.Children()) {
+            if (child.BHasClass("AuctionSwatch")) child.AddClass(tileGroupClass(t.property));
+        }
+        (chip.FindChildTraverse("ChipName") as LabelPanel).text = locale[`tile_${t.property}`] ?? t.property;
+    }
+}
+
+function renderAuctionSeat(seatsPanel: Panel, auction: AuctionState, pID: number, top: number | undefined, scale: { base: number, top: number }, area: number) {
+    const player = latestPlayerStates[pID];
+    const result = auction.result;
+    let seat = seatsPanel.FindChild(`AuctionSeat_${pID}`);
+    let created = false;
+    if (!seat) {
+        seat = $.CreatePanel("Panel", seatsPanel, `AuctionSeat_${pID}`);
+        seat.BLoadLayoutSnippet("AuctionSeat");
+        seat.SetAttributeInt("renderedtop", 0);
+        created = true;
+    }
+    if (player) setHeroOn(seat, player.heroId);
+    (seat.FindChildTraverse("PlayerName") as LabelPanel).text = playerName(pID);
+
+    const broke = (!!player && !player.alive)
+        || (auction.log ?? []).some((e) => (e.type === "rollback" || e.type === "bankrupt") && e.pID === pID);
+    const withdrawn = !broke && !!auction.playerStates[pID as PlayerID]?.hasWithdrawn;
+    const acting = !result && !broke && !withdrawn && auction.current_bidder === pID;
+    const leading = !broke && auction.current_owner === pID;
+    const won = !!result && result.type === "sold" && result.pID === pID;
+    seat.SetHasClass("Acting", acting);
+    // "Bid stands" is only for a withdrawn player whose bid is still the top bid (rollback edge case);
+    // an outbid withdrawn player just reads as out.
+    const standing = withdrawn && leading;
+    seat.SetHasClass("Withdrawn", withdrawn);
+    seat.SetHasClass("Standing", standing);
+    seat.SetHasClass("Broke", broke);
+    seat.SetHasClass("Leading", leading && !result);
+    seat.SetHasClass("Won", won);
+
+    const tag = seat.FindChildTraverse("SeatTag") as LabelPanel;
+    let tagKey = "auction_tag_in";
+    if (acting) tagKey = "auction_tag_bidding";
+    else if (won) tagKey = "auction_tag_sold";
+    else if (withdrawn) tagKey = "auction_tag_withdrew";
+    else if (broke) tagKey = "auction_tag_bankrupt";
+    else if (leading && !result) tagKey = "auction_tag_leading";
+    tag.text = locale[tagKey];
+    tag.SwitchClass("tag", tagKey.replace("auction_tag_", "Tag_"));
+
+    const bar = seat.FindChildTraverse("SeatBar")!;
+    const flag = seat.FindChildTraverse("SeatFlag") as LabelPanel;
+    const value = seat.FindChildTraverse("SeatValue") as LabelPanel;
+    const sub = seat.FindChildTraverse("SeatSub") as LabelPanel;
+    const noBid = seat.FindChildTraverse("SeatNoBid") as LabelPanel;
+    const rendered = seat.GetAttributeInt("renderedtop", 0);
+    // A bankrupt seat never holds a bid: whatever it showed is voided (shrinks to 0px and fades).
+    const target = broke ? 0 : (top ?? 0);
+
+    if (target > 0) {
+        seat.RemoveClass("Voiding");
+        seat.RemoveClass("NoBar");
+        flag.text = won ? locale["auction_flag_sold"] : ((leading && !result) ? locale["auction_flag_high"] : "");
+        flag.SetHasClass("Hidden", flag.text === "");
+        value.text = auctionAmount(target);
+        sub.text = standing ? locale["auction_bid_stands"] : "";
+        sub.SetHasClass("Hidden", sub.text === "");
+        noBid.AddClass("Hidden");
+        const height = `${auctionBarHeight(target, scale, area)}px`;
+        if (created || rendered === 0) {
+            // Same as the old bid rows: start at 0px, then let the height transition run.
+            bar.style.height = "0px";
+            $.Schedule(0, () => { if (bar.IsValid()) bar.style.height = height; });
+        } else {
+            bar.style.height = height;
+        }
+        seat.SetAttributeInt("renderedtop", target);
+        return;
+    }
+
+    if (rendered > 0 && !created) {
+        // Rollback: keep the old value on the bar while it shrinks and fades.
+        seat.AddClass("Voiding");
+        flag.text = locale["auction_flag_void"];
+        flag.RemoveClass("Hidden");
+        sub.text = "";
+        sub.AddClass("Hidden");
+        bar.style.height = "0px";
+        seat.SetAttributeInt("renderedtop", 0);
+        $.Schedule(AUCTION_VOID_MS, () => {
+            if (!seat || !seat.IsValid() || seat.GetAttributeInt("renderedtop", 0) !== 0) return;
+            seat.AddClass("NoBar");
+            seat.RemoveClass("Voiding");
+        });
+        noBid.AddClass("Hidden");
+        return;
+    }
+    if (seat.BHasClass("Voiding")) return;
+    seat.AddClass("NoBar");
+    bar.style.height = "0px";
+    seat.SetAttributeInt("renderedtop", 0);
+    noBid.text = broke ? "" : locale[withdrawn ? "auction_passed" : "auction_no_bid"];
+    noBid.SetHasClass("Hidden", noBid.text === "");
+}
+
+/** Seats in the order they are asked: from the opening bidder, round-robin. */
+function renderAuctionBanner(auction: AuctionState, propertyName: string) {
+    const text = $("#AuctionBannerText") as LabelPanel;
+    const result = auction.result;
+    if (!result) {
+        text.text = "";
+        return;
+    }
+    if (result.type === "sold") {
+        text.text = fillName(locale["auction_banner_sold"], playerName(result.pID))
+            .replaceAll("{s:property}", propertyName)
+            .replaceAll("{d:amount}", result.amount.toFixed(0));
+    } else {
+        text.text = locale["auction_banner_no_sale"].replaceAll("{s:property}", propertyName);
+    }
+}
 
 function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, ownership: Record<PurchasableTiles, PropertyOwnership>) {
     let existingPanel = $(`#PropertyManagement_${tile}`);
@@ -343,8 +762,9 @@ function refreshAuctionBidButtons() {
     if (!row) return;
     const children = row.Children();
     const task = headTask();
-    const auction = latestAuction;
-    const live = !!task && task.type === "auction" && !!auction;
+    const auction = currentAuctionFor(task);
+    // Finalized: the buttons are hidden (.AuctionFinalized) and stay disabled until the task closes.
+    const live = !!task && task.type === "auction" && !!auction && !auction.result;
     const actorPID = queueActorId(task, auction);
     const localPID = localPlayerId();
     const tools = !!(latestSession && latestSession.tools);
@@ -362,12 +782,18 @@ function refreshAuctionBidButtons() {
             setPayControlPanelState(child, isActor, false);
             continue;
         }
+        const sub = child.FindChildTraverse("AuctionBidSub") as LabelPanel | null;
         if (!live || !auction || !actor) {
             setPayControlPanelState(child, false, false);
+            if (sub) sub.text = "";
             continue;
         }
-        const poor = auctionBidResult(auction.current_bid, increment) > cash;
+        const resultBid = auctionBidResult(auction.current_bid, increment);
+        const poor = resultBid > cash;
         setPayControlPanelState(child, isActor && !poor, poor);
+        if (sub) {
+            sub.text = locale[poor ? "auction_bid_need" : "auction_bid_result"].replaceAll("{d:amount}", resultBid.toFixed(0));
+        }
     }
 }
 
@@ -586,10 +1012,11 @@ function refreshTaskChrome() {
     applyWatchingChrome(watching, spectatorWatching ? locale["spectator_watching"] : fillName(locale["task_ribbon_waiting"], actorName));
     if (task && task.type === "auction") {
         const property = (latestAuction && latestAuction.property) ? latestAuction.property : task.property;
-        ensureAuctionProperty(property);
+        guarded("property", () => ensureAuctionProperty(property));
     }
+    guarded("render", renderAuction);
     refreshMortgageDecisionPanel(task, actor);
-    refreshAuctionBidButtons();
+    guarded("buttons", refreshAuctionBidButtons);
 }
 
 function refreshCaps() {
@@ -1062,6 +1489,7 @@ function AuctionBid(bidAmount: number) {
     }
     // Server still rejects unaffordable bids; skip the command when the button is already poor.
     if (latestAuction) {
+        if (latestAuction.result) return;
         const actorPID = queueActorId(headTask(), latestAuction);
         const actor = actorPID !== undefined ? latestPlayerStates[actorPID] : undefined;
         if (!actor || auctionBidResult(latestAuction.current_bid, bidAmount) > actor.money) {
@@ -1072,6 +1500,7 @@ function AuctionBid(bidAmount: number) {
 }
 function AuctionWithdraw() {
     $.Msg("Withdraw");
+    if (latestAuction && latestAuction.result) return;
     $.DispatchEvent('CitadelConCommand', `monopolis_auctionwithdraw`);
 }
 
@@ -1225,6 +1654,7 @@ function ResetMatchHud() {
     root.SetAttributeInt("actingpid", -1);
     latestTaskQueue = { tasks: [] };
     latestAuction = undefined;
+    root.RemoveClass("AuctionFinalized");
     for (const slot of $("#TradePlayerSlots").Children()) slot.AddClass("Hidden");
     $("#MVPHeroSpotlight").RemoveClass("ShowingHero");
     latestTurnState = undefined;

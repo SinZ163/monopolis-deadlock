@@ -598,9 +598,12 @@ export class GameMode {
             const top = auctionState.historical_bids[auctionState.historical_bids.length - 1];
             const topState = this.playerState.GetValue(tostring(top.pID));
             if (topState && topState.alive) break;
+            const from = auctionState.current_bid;
             auctionState.historical_bids.pop();
             auctionState.current_bid -= top.amount;
             changed = true;
+            const below = auctionState.historical_bids[auctionState.historical_bids.length - 1];
+            this.PushAuctionLog(auctionState, { type: "rollback", pID: top.pID, from, to: auctionState.current_bid, owner: below ? below.pID : -1 });
             print("Auction: rolled back dead top bid", top.pID, top.amount, "current_bid", auctionState.current_bid);
         }
         if (changed) {
@@ -609,8 +612,46 @@ export class GameMode {
         }
         return changed;
     }
+    /** Withdrawal / rollback rows for the auction panel. The client shows the newest 3. */
+    private PushAuctionLog(auctionState: AuctionState, entry: AuctionLogEntry): void {
+        const log = [...(auctionState.log ?? []), entry];
+        auctionState.log = log.length > 6 ? log.slice(log.length - 6) : log;
+    }
+    /**
+     * Publish the outcome (the panel shows it like a finalized trade), then after 3s apply it and close the task.
+     * Bids, withdrawals and bankruptcy rollbacks are ignored while `result` is set.
+     */
+    private FinalizeAuction(auctionState: AuctionState, result: AuctionResult): void {
+        const head = this.GetQueueHead();
+        const taskId = head ? head.id : undefined;
+        const serial = auctionState.serial;
+        auctionState.result = result;
+        this.net.SetTableValue("misc", "auction", auctionState);
+        print("Auction finalized", auctionState.property, result.type, result.type === "sold" ? `${result.pID}:${result.amount}` : "");
+        after(3, () => {
+            if (this.status !== "live") return;
+            const liveHead = this.GetQueueHead();
+            const live = this.net.GetTableValue("misc", "auction");
+            // The match ended, the queue was rebuilt or another table opened in the meantime: nothing to apply.
+            if (!liveHead || liveHead.id !== taskId || liveHead.type !== "auction" || !live || !live.result || live.serial !== serial) return;
+            if (result.type === "sold") {
+                const bidder = this.playerState.GetValue(tostring(result.pID));
+                if (bidder && bidder.alive) {
+                    bidder.money -= result.amount;
+                    let property = this.propertyOwnership.GetValue(live.property);
+                    property.owner = result.pID;
+                    this.propertyOwnership.SetValue(live.property, property);
+                    this.SavePlayer(bidder);
+                } else {
+                    print("Auction: winner", result.pID, "is gone, property stays unowned");
+                }
+            }
+            this.CompleteQueueTask();
+        });
+    }
     AdvanceAuctionTurn(auctionState: AuctionState) {
         if (!this.IsHeadAuction()) return;
+        if (auctionState.result) return;
         // A dead player can never hold the high bid (never charged, never awarded the title).
         this.RollBackDeadTopBids(auctionState);
         let numRemaining = 0;
@@ -622,19 +663,10 @@ export class GameMode {
         if (numRemaining < 2) {
             print("All withdrawn");
             if (numRemaining === 0 && auctionState.current_owner === -1) {
-                for (let {connection} of this.roster) {
-                    toast(connection.player, "#monopolis_auction_failed");
-                }
-                this.CompleteQueueTask();
+                this.FinalizeAuction(auctionState, { type: "no_sale" });
                 return;
             } else if (auctionState.current_owner !== -1) {
-                let bidder = this.playerState.GetValue(tostring(auctionState.current_owner));
-                bidder.money -= auctionState.current_bid;
-                let property = this.propertyOwnership.GetValue(auctionState.property);
-                property.owner = auctionState.current_owner;
-                this.propertyOwnership.SetValue(auctionState.property, property);
-                this.SavePlayer(bidder);
-                this.CompleteQueueTask();
+                this.FinalizeAuction(auctionState, { type: "sold", pID: auctionState.current_owner, amount: auctionState.current_bid });
                 return;
             } else {
                 // valid scenario, continue
@@ -652,6 +684,7 @@ export class GameMode {
         if (!this.IsHeadAuction()) return;
         let auctionState = this.net.GetTableValue("misc", "auction");
         DeepPrintTable(auctionState);
+        if (auctionState.result) return;
         const currentBidder = this.net.GetTableValue("player_state", auctionState.current_bidder.toFixed(0));
         if (!flag("tools") && currentBidder.connection.player.slot !== player.slot) return;
         print("Lets play?");
@@ -661,12 +694,14 @@ export class GameMode {
             return;
         }
         playerState.hasWithdrawn = true;
+        this.PushAuctionLog(auctionState, { type: "withdraw", pID: auctionState.current_bidder, bidStands: auctionState.current_owner === auctionState.current_bidder });
 
         this.AdvanceAuctionTurn(auctionState);
     }
     AuctionBid(player: Player, args: string): void {
         if (!this.IsHeadAuction()) return;
         let auctionState = this.net.GetTableValue("misc", "auction");
+        if (auctionState.result) return;
         let playerState = this.playerState.GetValue(tostring(auctionState.current_bidder));
         if (!flag("tools") && player.slot !== playerState.connection.player.slot) return;
         let amount = Number.parseInt(args, 10);
@@ -1011,6 +1046,7 @@ export class GameMode {
         for (const player of Object.values(this.playerState.GetAllValues())) {
             playerStates[player.pID] = { hasWithdrawn: !player.alive };
         }
+        const previous = this.net.GetTableValue("misc", "auction");
         this.net.SetTableValue("misc", "auction", {
             property,
             current_bid: 10,
@@ -1018,6 +1054,9 @@ export class GameMode {
             current_bidder: firstBidder,
             historical_bids: [],
             playerStates,
+            first_bidder: firstBidder,
+            serial: ((previous && previous.serial) || 0) + 1,
+            log: [],
         });
     }
     /** Leave current_turn as-is (unowned), capture resume as endturn, enqueue the auction task, open the $10 bid table. */
@@ -1168,12 +1207,19 @@ export class GameMode {
         this.CancelOpenTradeIfParticipant(debtor.pID);
 
         const liveAuction = this.net.GetTableValue("misc", "auction");
-        const wasCurrentBidder = this.IsHeadAuction() && liveAuction?.current_bidder === debtor.pID;
+        // A finalized auction is already decided; FinalizeAuction's timer checks the winner is still alive.
+        const auctionFinalized = !!liveAuction?.result;
+        const wasCurrentBidder = this.IsHeadAuction() && !auctionFinalized && liveAuction?.current_bidder === debtor.pID;
         const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
-        if (liveAuction && auctionEntry) {
+        if (liveAuction && auctionEntry && !auctionFinalized) {
             auctionEntry.hasWithdrawn = true;
-            if (this.IsHeadAuction()) this.RollBackDeadTopBids(liveAuction);
-            this.net.SetTableValue("misc", "auction", liveAuction);
+            if (this.IsHeadAuction()) {
+                const rolledBack = this.RollBackDeadTopBids(liveAuction);
+                if (!rolledBack) this.PushAuctionLog(liveAuction, { type: "bankrupt", pID: debtor.pID });
+            }
+            // When they were the bidder, AdvanceAuctionTurn below publishes the rollback and the next
+            // bidder in one table update, so the client animates the void once.
+            if (!wasCurrentBidder) this.net.SetTableValue("misc", "auction", liveAuction);
         }
 
         const cancelled = removeActorTasks(this.net, debtor.pID);
@@ -1347,12 +1393,19 @@ export class GameMode {
         this.CancelOpenTradeIfParticipant(debtor.pID);
 
         const liveAuction = this.net.GetTableValue("misc", "auction");
-        const wasCurrentBidder = this.IsHeadAuction() && liveAuction?.current_bidder === debtor.pID;
+        // A finalized auction is already decided; FinalizeAuction's timer checks the winner is still alive.
+        const auctionFinalized = !!liveAuction?.result;
+        const wasCurrentBidder = this.IsHeadAuction() && !auctionFinalized && liveAuction?.current_bidder === debtor.pID;
         const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
-        if (liveAuction && auctionEntry) {
+        if (liveAuction && auctionEntry && !auctionFinalized) {
             auctionEntry.hasWithdrawn = true;
-            if (this.IsHeadAuction()) this.RollBackDeadTopBids(liveAuction);
-            this.net.SetTableValue("misc", "auction", liveAuction);
+            if (this.IsHeadAuction()) {
+                const rolledBack = this.RollBackDeadTopBids(liveAuction);
+                if (!rolledBack) this.PushAuctionLog(liveAuction, { type: "bankrupt", pID: debtor.pID });
+            }
+            // When they were the bidder, AdvanceAuctionTurn below publishes the rollback and the next
+            // bidder in one table update, so the client animates the void once.
+            if (!wasCurrentBidder) this.net.SetTableValue("misc", "auction", liveAuction);
         }
 
         const cancelled = removeActorTasks(this.net, debtor.pID);

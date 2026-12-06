@@ -95,11 +95,41 @@
                 </Button>
             </Panel>
         </snippet>
-        <snippet name="AuctionBidHistoryRow">
-            <Panel class="Bid">
-                <CitadelAvatarImage id="AuctionBidAvatar" />
-                <CitadelUserName  id="AuctionBidName"/>
-                <Label id="AuctionBidLabel" text="#monopolis_auction_bid100" html="true" />
+        <!-- Auction podium: one column per seat. hero_<id> on the seat colours the bar, coin and name. -->
+        <snippet name="AuctionSeat">
+            <Panel class="AuctionSeat">
+                <Panel class="AuctionBarArea">
+                    <Label id="SeatNoBid" class="AuctionNoBid" />
+                    <Panel id="SeatBar" class="AuctionBar">
+                        <Panel id="SeatBarFill" class="HeroImageContainer" />
+                        <Panel id="SeatBarText">
+                            <Label id="SeatFlag" class="AuctionBarFlag" />
+                            <Label id="SeatValue" class="AuctionBarValue" html="true" />
+                            <Label id="SeatSub" class="AuctionBarSub" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+                <Panel class="AuctionPlate">
+                    <Panel class="HeroImageContainer AuctionCoin">
+                        <CitadelHeroImage id="HeroImage" heroid="81" heroimagestyle="minimap_icon" />
+                    </Panel>
+                    <Label id="PlayerName" class="AuctionSeatName" />
+                    <Label id="SeatTag" class="AuctionTag" />
+                </Panel>
+            </Panel>
+        </snippet>
+        <snippet name="AuctionSetRow">
+            <Panel class="AuctionSetRow">
+                <Panel class="AuctionSwatch" />
+                <Label id="SetName" class="AuctionSetName" />
+                <Label id="PlayerName" class="AuctionSetOwner" />
+                <Label id="SetStatus" class="AuctionSetStatus" html="true" />
+            </Panel>
+        </snippet>
+        <snippet name="AuctionQueueChip">
+            <Panel class="AuctionQueueChip">
+                <Panel class="AuctionSwatch" />
+                <Label id="ChipName" class="AuctionChipName" />
             </Panel>
         </snippet>
         <snippet name="PostGameHeroSpotlight">
@@ -182,6 +212,68 @@
                         <Label id="cancelBankruptLabel" text="Cancel" />
                     </Button>
                 </Panel>
+                <!-- Auction controls (v3: moved out of #AuctionScreen). Order matters: the four bids, then Withdraw (refreshAuctionBidButtons). -->
+                <Panel id="AuctionButtons" class="OnAuction">
+                    <Panel class="AuctionBtnWrap AuctionBidButton">
+                        <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(1)">
+                            <Panel class="Bottom" />
+                            <Panel class="Top" />
+                            <Panel class="Content">
+                                <Panel class="AuctionBtnText">
+                                    <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;1" html="true" />
+                                    <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
+                                </Panel>
+                            </Panel>
+                        </Button>
+                    </Panel>
+                    <Panel class="AuctionBtnWrap AuctionBidButton">
+                        <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(10)">
+                            <Panel class="Bottom" />
+                            <Panel class="Top" />
+                            <Panel class="Content">
+                                <Panel class="AuctionBtnText">
+                                    <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;10" html="true" />
+                                    <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
+                                </Panel>
+                            </Panel>
+                        </Button>
+                    </Panel>
+                    <Panel class="AuctionBtnWrap AuctionBidButton">
+                        <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(50)">
+                            <Panel class="Bottom" />
+                            <Panel class="Top" />
+                            <Panel class="Content">
+                                <Panel class="AuctionBtnText">
+                                    <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;50" html="true" />
+                                    <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
+                                </Panel>
+                            </Panel>
+                        </Button>
+                    </Panel>
+                    <Panel class="AuctionBtnWrap AuctionBidButton">
+                        <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(100)">
+                            <Panel class="Bottom" />
+                            <Panel class="Top" />
+                            <Panel class="Content">
+                                <Panel class="AuctionBtnText">
+                                    <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;100" html="true" />
+                                    <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
+                                </Panel>
+                            </Panel>
+                        </Button>
+                    </Panel>
+                    <Panel class="AuctionBtnWrap AuctionWithdrawButton">
+                        <Button class="InputButton Fill Warning Large AuctionBtn" onactivate="AuctionWithdraw()">
+                            <Panel class="Bottom" />
+                            <Panel class="Top" />
+                            <Panel class="Content">
+                                <Panel class="AuctionBtnText">
+                                    <Label class="AuctionBidMain" text="Withdraw" html="true" />
+                                </Panel>
+                            </Panel>
+                        </Button>
+                    </Panel>
+                </Panel>
             </Panel>
             <Panel id="MoneyTable" />
             <Panel id="PropertyManagement" />
@@ -212,42 +304,55 @@
                     </Button>
                 </Panel>
             </Panel>
+            <!-- Auction v3: slanted lot card | podium (one column per seat).
+                 Finalized (AuctionState.result) shows a banner under the podium for ~3s, like the trade confirm screen. -->
             <Panel id="AuctionScreen" class="OnAuction">
-                <Panel id="AuctionPropertyShowcase">
-                    <Label text="TODO Do something here?!" />
-                </Panel>
-                <Panel id="AuctionValue">
-                    <Label text="Auction Value: " />
-                    <Panel class="GoldIcon" />
-                    <Label id="AuctionValueText" text="VALUE" />
-                </Panel>
-                <Panel id="BidHistory">
-                </Panel>
-                <Panel id="AuctionButtons">
-                    <Panel class="ButtonContainer green">
-                        <Button class="Choice" onactivate="AuctionBid(1)">
-                            <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;1" html="true" />
-                        </Button>
+                <Panel id="AuctionLot">
+                    <Panel id="AuctionLotBadge">
+                        <Label id="AuctionLotBadgeLabel" text="On auction" />
                     </Panel>
-                    <Panel class="ButtonContainer green">
-                        <Button class="Choice" onactivate="AuctionBid(10)">
-                            <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;10" html="true" />
-                        </Button>
+                    <Panel id="AuctionPropertyShowcase" />
+                    <Panel id="AuctionSetBlock">
+                        <Label id="AuctionSetTitle" class="AuctionSectionTitle" />
+                        <Panel id="AuctionSetRows" />
                     </Panel>
-                    <Panel class="ButtonContainer green">
-                        <Button class="Choice" onactivate="AuctionBid(50)">
-                            <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;50" html="true" />
-                        </Button>
-                    </Panel> 
-                    <Panel class="ButtonContainer green">
-                        <Button class="Choice" onactivate="AuctionBid(100)">
-                            <Label text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;100" html="true" />
-                        </Button>
+                </Panel>
+                <Panel id="AuctionMain">
+                    <Panel id="AuctionHead">
+                        <Panel id="AuctionHeadText">
+                            <Panel id="AuctionAskRow">
+                                <Label id="AuctionAskLabel" text="Ask" />
+                                <Label id="AuctionValueText" html="true" />
+                                <Label id="AuctionLeadText" html="true" />
+                                <Panel id="AuctionStatusPill">
+                                    <Label id="AuctionStatusLabel" />
+                                </Panel>
+                            </Panel>
+                            <Label id="AuctionHint" />
+                        </Panel>
+                        <Panel id="AuctionQueue">
+                            <Label id="AuctionQueueTitle" class="AuctionSectionTitle" />
+                            <Panel id="AuctionQueueChips" />
+                        </Panel>
                     </Panel>
-                    <Panel class="ButtonContainer red">
-                        <Button class="Choice" onactivate="AuctionWithdraw()">
-                            <Label text="Withdraw" />
-                        </Button>
+                    <Panel id="AuctionPodium">
+                        <Panel id="AuctionSeats" />
+                        <Panel id="AuctionLines" hittest="false">
+                            <Panel id="AuctionListLine" />
+                            <Panel id="AuctionAskLine" />
+                            <Panel id="AuctionListLabel" hittest="false">
+                                <Label id="AuctionListWord" class="AuctionAxisWord" />
+                                <Label id="AuctionListValue" class="AuctionAxisValue" html="true" />
+                            </Panel>
+                            <Panel id="AuctionScaleNote" hittest="false">
+                                <Label id="AuctionScaleWord" class="AuctionAxisWord" />
+                                <Label id="AuctionScaleValue" class="AuctionAxisValue" html="true" />
+                            </Panel>
+                        </Panel>
+                    </Panel>
+                    <Panel id="AuctionBanner">
+                        <Panel id="AuctionBannerMark" />
+                        <Label id="AuctionBannerText" html="true" />
                     </Panel>
                 </Panel>
             </Panel>
