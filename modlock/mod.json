@@ -1,11 +1,10 @@
 {
   "slug": "monopolis-deadlock",
   "name": "Monopolis",
-  "version": "0.2.1",
+  "version": "0.2.3",
   "language": "LANGUAGE_TYPESCRIPT",
   "entry": "src/server/main.ts",
   "map": "hl_monopolis",
-  "match": { "amberSize": 6, "sapphireSize": 0 },
   "seating": "GAME_SEATING_LOBBY",
   "heroes": "GAME_HEROES_PICKER"
 }

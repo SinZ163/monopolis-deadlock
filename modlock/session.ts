@@ -136,9 +136,11 @@ export class Session {
         // Re-check after the wait: they may have left, gone away, or pressed Spectate (no pawn either) meanwhile.
         const rec = this.get(player);
         if (hero === undefined || !rec || rec.away || this.isSpectating(rec)) return;
-        if (player.pawn() === undefined) {
-            player.selectHero(hero, 2);
-        }
+        const pawn = player.pawn();
+        // A hero 0 pawn is the placeholder a seated player holds. Hyperline seats before the client
+        // connects, so the picker never opens and this is the only place the hideout hero can land.
+        if (pawn !== undefined && pawn.hero !== 0) return;
+        player.selectHero(hero, 2);
     }
 
     join(connection: Connection) {
