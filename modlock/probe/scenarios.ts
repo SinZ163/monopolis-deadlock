@@ -25,7 +25,8 @@ export interface UiExpect {
 }
 
 export interface CheckStep {
-    expect: Record<string, unknown>;
+    /** Omitted for a HUD-only check: the probe skips the step, the HUD runner skips the snapshot (it needs tools). */
+    expect?: Record<string, unknown>;
     /** Seconds the expectation may take to come true. */
     within?: number;
     ui?: UiExpect;
@@ -35,6 +36,19 @@ export type Step = string | CheckStep;
 
 export interface Scenario {
     name: string;
+    /**
+     * End the current match for real (forfeit down to one player, so it goes through postgame), take everyone
+     * back to the lobby and let the ready countdown start a new GameMode before this scenario. The probe checks
+     * the new match is clean: new match id, everyone alive with 1500, no owned titles, no open trade.
+     */
+    freshMatch?: boolean;
+    /**
+     * Flags (`/flag` syntax, e.g. "startAuction") set before this scenario's fresh match starts, so the new match
+     * boots with them, and switched off again when the scenario ends. Only with `freshMatch`.
+     */
+    flags?: string[];
+    /** Skip the leading `reset` so the match-start state the flags produced is what the steps see. */
+    noReset?: boolean;
     steps: Step[];
 }
 
@@ -263,6 +277,136 @@ export const scenarios: Scenario[] = [
         ],
     },
     {
+        // Player 0 owes player 1 rent and receives mortgaged brown2 (a trade would do this): the mortgage_decision is
+        // the head task and the landed rent is the paused turn. Keep (10%) puts the rent back and it pays normally.
+        name: "mortgage-decision-keep-resumes-payrent",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug own 2 brown2 mortgaged",
+            "monopolis_debug tradedmortgage 2 0 brown2",
+            { expect: { task: "mortgage_decision", turn: "landed", pID: 0, queue: [{ type: "mortgage_decision", actor: 0, property: "brown2", source: "trade" }], debt: { amount: 3, creditor: -1, reason: "mortgage_interest" }, caps: { pay: false } },
+              ui: { classes: ["Task_mortgage_decision", "HasTask"] } },
+            "monopolis_mortgagechoice brown2 keep",
+            { expect: { task: null, queue: [], turn: "landed", pID: 0, money: { 0: 1497 }, houses: { brown2: -1 }, debt: { amount: 6, creditor: 1, reason: "payrent" }, caps: { pay: true, roll: false, endTurn: false } },
+              ui: { classes: ["landed", "landing_rent", "ShowPay", "CanPay"], buttons: ["PayRentButton"] } },
+            "monopolis_requestpayrent",
+            { expect: { turn: "endturn", pID: 0, queue: [], money: { 0: 1491, 1: 1506 }, houses: { brown2: -1 } } },
+        ],
+    },
+    {
+        // Same, but unmortgage (110%): the title comes back live, then the paused rent pays.
+        name: "mortgage-decision-unmortgage-resumes-payrent",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug own 2 brown2 mortgaged",
+            "monopolis_debug tradedmortgage 2 0 brown2",
+            { expect: { task: "mortgage_decision", turn: "landed", pID: 0 } },
+            "monopolis_mortgagechoice brown2 unmortgage",
+            { expect: { task: null, queue: [], turn: "landed", pID: 0, money: { 0: 1467 }, houses: { brown2: 0 }, debt: { amount: 6, creditor: 1, reason: "payrent" }, caps: { pay: true } } },
+            "monopolis_requestpayrent",
+            { expect: { turn: "endturn", pID: 0, queue: [], money: { 0: 1461, 1: 1506 }, houses: { brown2: 0 } } },
+        ],
+    },
+    {
+        // The watcher view with the tools flag off. Player 1 owes a mortgage_decision, player 0 is the local seat.
+        // The watcher still sees the Keep / Unmortgage buttons, but disabled.
+        // With tools on, player 0 acts for player 1 (ToolsActing); with tools off it only watches, and its press
+        // is refused. The HUD-only steps (no expect) read the HUD while tools is off, because monopolis_debug
+        // needs tools; the tools flag comes back on before the logic checks.
+        name: "watcher-tools-off-mortgage-decision",
+        steps: [
+            "monopolis_debug own 2 brown1 mortgaged",
+            "monopolis_debug tradedmortgage 2 1 brown1",
+            { expect: { task: "mortgage_decision", queue: [{ type: "mortgage_decision", actor: 1, property: "brown1", source: "trade" }] },
+              ui: { classes: ["HasTask", "Task_mortgage_decision", "IsActor", "ToolsActing"], notClasses: ["Watching"] } },
+            "flag no-tools",
+            { ui: { classes: ["HasTask", "Task_mortgage_decision", "Watching"], notClasses: ["IsActor", "ToolsActing"], buttons: ["MortgageKeepButton", "MortgageUnmortgageButton"], disabled: ["MortgageKeepButton", "MortgageUnmortgageButton"] } },
+            "monopolis_mortgagechoice brown1 keep",
+            { ui: { classes: ["HasTask", "Task_mortgage_decision", "Watching"], notClasses: ["IsActor", "ToolsActing"], buttons: ["MortgageKeepButton", "MortgageUnmortgageButton"], disabled: ["MortgageKeepButton", "MortgageUnmortgageButton"] } },
+            "flag tools",
+            { expect: { task: "mortgage_decision", queue: [{ type: "mortgage_decision", actor: 1, property: "brown1", source: "trade" }], money: { 1: 1500 } },
+              ui: { classes: ["HasTask", "IsActor", "ToolsActing"], notClasses: ["Watching"] } },
+            "monopolis_mortgagechoice brown1 keep",
+            { expect: { task: null, queue: [], money: { 1: 1497 }, houses: { brown1: -1 } } },
+        ],
+    },
+    {
+        // Player 0 owes player 1 rent and, mid-debt, receives mortgaged brown2, so a mortgage_decision for player 0 is
+        // the head task. Player 0 cannot pay and goes bankrupt from that task. The rent owed to player 1 is the real
+        // underlying debt, so player 0's mortgage_decision is voided, brown2 goes to player 1 still mortgaged, and
+        // player 1 gets a mortgage_decision of their own for it.
+        name: "mortgage-decision-bankrupt-to-player",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug own 2 brown2 mortgaged",
+            "monopolis_debug tradedmortgage 2 0 brown2",
+            "monopolis_debug money 0 0",
+            { expect: { task: "mortgage_decision", pID: 0, owner: { teal1: 1, brown2: 0 }, debt: { amount: 3, creditor: -1, reason: "mortgage_interest" }, caps: { bankrupt: true } } },
+            "monopolis_requestbankrupt",
+            { expect: { ui: "bankrupt_confirm" } },
+            "monopolis_requestbankrupt",
+            { expect: { alive: { 0: false }, owner: { brown2: 1, teal1: 1 }, houses: { brown2: -1 }, queue: [{ type: "mortgage_decision", actor: 1, property: "brown2", source: "bankruptcy" }] }, within: 5 },
+        ],
+    },
+    {
+        // Player 1 is not the turn player (player 0 is, at start), but received mortgaged brown2, so player 1 has a
+        // mortgage_decision. Player 1 cannot pay the 10% and goes bankrupt from that task: to the bank.
+        freshMatch: true,
+        name: "mortgage-decision-offturn-bankrupt-to-bank",
+        steps: [
+            "monopolis_debug own 2 brown2 mortgaged",
+            "monopolis_debug tradedmortgage 2 1 brown2",
+            "monopolis_debug money 1 0",
+            { expect: { task: "mortgage_decision", turn: "start", pID: 0, owner: { brown2: 1 }, debt: { amount: 3, creditor: -1, reason: "mortgage_interest" } } },
+            "monopolis_requestbankrupt",
+            { expect: { ui: "bankrupt_confirm" } },
+            "monopolis_requestbankrupt",
+            { expect: { alive: { 1: false }, owner: { brown2: -1 } }, within: 5 },
+        ],
+    },
+    {
+        // Same as mortgage-decision-bankrupt-to-player, but player 0 leaves the server (forfeit) while the
+        // mortgage_decision is the head task. Same outcome: player 1 gets brown2 mortgaged and its decision.
+        freshMatch: true,
+        name: "mortgage-decision-forfeit-to-player",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug own 2 brown2 mortgaged",
+            "monopolis_debug tradedmortgage 2 0 brown2",
+            "monopolis_debug money 0 0",
+            { expect: { task: "mortgage_decision", pID: 0, debt: { amount: 3, creditor: -1, reason: "mortgage_interest" } } },
+            "monopolis_debug forfeit 0",
+            { expect: { alive: { 0: false }, owner: { brown2: 1, teal1: 1 }, houses: { brown2: -1 }, queue: [{ type: "mortgage_decision", actor: 1, property: "brown2", source: "bankruptcy" }] }, within: 5 },
+        ],
+    },
+    {
+        // A non-initiator participant forfeits: the trade stays open without them and their offer line goes.
+        // Fresh match: the mortgage-decision bankruptcies above leave player 0 out and a bank auction queued.
+        freshMatch: true,
+        name: "trade-participant-forfeit-keeps-trade",
+        steps: [
+            // Player 0 is in debt, so it may open a trade. Offers: 1 gives 0 teal1, 3 gives 0 teal2 and 50 (3 players in the trade).
+            "monopolis_debug own 1 teal1",
+            "monopolis_debug own 3 teal2",
+            "monopolis_debug owe 0 1 50 brown1",
+            "monopolis_debug money 0 1",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"teal1","from":1,"to":0}',
+            'monopolis_trade {"type":"add_property","property":"teal2","from":3,"to":0}',
+            'monopolis_trade {"type":"add_money","from":3,"to":0,"money":50}',
+            // One confirm (while editing) moves the trade to confirmation; player 1 has accepted.
+            'monopolis_trade {"type":"confirm"}',
+            'monopolis_trade {"type":"accept"}',
+            { expect: { ui: "trade", trade: { initiator: 0, participants: [1, 0, 3], status: 1, deltaMoney: { 3: -50, 0: 50 } } } },
+            "monopolis_debug forfeit 3",
+            // Back to editing, confirmations cleared, player 3's property and money lines gone, deltaMoney recomputed.
+            { expect: { alive: { 3: false }, ui: "trade", trade: { initiator: 0, participants: [1, 0], offers: [{ type: "property", from: 1, to: 0, property: "teal1" }], status: 0, deltaMoney: {}, confirmations: {} } }, within: 5 },
+        ],
+    },
+    {
+        // Fresh match: a filtered run (e.g. "bankrupt") reaches this straight after the mortgage-decision bankruptcies,
+        // which leave players out and a task queued.
+        freshMatch: true,
         name: "bankrupt-confirm-to-player",
         steps: [
             "monopolis_debug bankruptplayer 2 1",
@@ -279,7 +423,9 @@ export const scenarios: Scenario[] = [
         ],
     },
     {
-        // Last: player 0 is out after this one.
+        // Fresh match: by now players 2 and 3 are out, so player 0 going bankrupt to the bank would leave only
+        // player 1 and end the match into postgame.
+        freshMatch: true,
         name: "bankrupt-confirm-to-bank",
         steps: [
             "monopolis_debug bankruptbank 0",
@@ -290,6 +436,136 @@ export const scenarios: Scenario[] = [
               ui: { classes: ["UIbankrupt_confirm"], buttons: ["BankruptButton", "CancelBankruptButton"] } },
             "monopolis_requestbankrupt",
             { expect: { alive: { 0: false }, owner: { magenta1: -1, brown1: -1 } }, within: 5 },
+        ],
+    },
+    {
+        // The initiator forfeits: the whole trade is cancelled (ui_state cleared). Fresh match, because the
+        // first match ended with players 0, 2 and 3 out.
+        freshMatch: true,
+        name: "trade-initiator-forfeit-cancels-trade",
+        steps: [
+            // Player 3 opens the trade; offers: 1 gives 3 teal1, 2 gives 3 teal2 (3 players in the trade).
+            "monopolis_debug reset 3",
+            "monopolis_debug own 1 teal1",
+            "monopolis_debug own 2 teal2",
+            "monopolis_debug owe 3 1 50 brown1",
+            "monopolis_debug money 3 1",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"teal1","from":1,"to":3}',
+            'monopolis_trade {"type":"add_property","property":"teal2","from":2,"to":3}',
+            { expect: { ui: "trade", trade: { initiator: 3, participants: [1, 3, 2] } } },
+            "monopolis_debug forfeit 3",
+            { expect: { alive: { 3: false }, ui: "n/a", trade: null }, within: 5 },
+        ],
+    },
+    {
+        // Fresh match: the initiator (player 3) was forfeited in the previous scenario.
+        freshMatch: true,
+        name: "trade-last-counterparty-forfeit-cancels-trade",
+        steps: [
+            // Player 0 opens a 2-player trade with player 2 as the only counterparty.
+            "monopolis_debug own 2 teal2",
+            "monopolis_debug owe 0 1 50 brown1",
+            "monopolis_debug money 0 1",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"teal2","from":2,"to":0}',
+            { expect: { ui: "trade", trade: { initiator: 0, participants: [2, 0] } } },
+            "monopolis_debug forfeit 2",
+            { expect: { alive: { 2: false }, ui: "n/a", trade: null }, within: 5 },
+        ],
+    },
+    {
+        // Birthday card: player 1 cannot cover the $10, so it gets a pay_debt task to player 0 and the collection is paused
+        // (resume finish_birthday). Player 1 is the last debtor and goes bankrupt with no titles: the debt is settled
+        // from their estate (their cash goes to player 0, the creditor), the collection finishes for everyone still
+        // in, and player 0's turn continues at end turn.
+        freshMatch: true,
+        name: "birthday-last-debtor-bankrupt-no-titles",
+        steps: [
+            "monopolis_debug money 1 5",
+            "monopolis_debug draw communitychest birthday",
+            { expect: { turn: "card_result", pID: 0 } },
+            "monopolis_acknowledgecard",
+            { expect: { task: "pay_debt", queue: [{ type: "pay_debt", actor: 1, amount: 10, creditor: 0, reason: "birthday" }], debt: { amount: 10, creditor: 0, reason: "birthday" }, caps: { bankrupt: true, pay: false } } },
+            "monopolis_requestbankrupt",
+            { expect: { ui: "bankrupt_confirm" } },
+            "monopolis_requestbankrupt",
+            { expect: { alive: { 0: true, 1: false, 2: true, 3: true }, task: null, queue: [], turn: "endturn", pID: 0, ui: "n/a", money: { 0: 1525, 1: 0, 2: 1490, 3: 1490 } }, within: 5 },
+        ],
+    },
+    {
+        // Birthday card with two debtors queued; the birthday player (player 0, the turn player) forfeits mid-collection.
+        // DropBirthdayCollectionIfCreditorDead removes both birthday debts, nobody is charged, and the turn moves on.
+        freshMatch: true,
+        name: "birthday-player-forfeit-drops-collection",
+        steps: [
+            "monopolis_debug money 1 5",
+            "monopolis_debug money 2 5",
+            "monopolis_debug draw communitychest birthday",
+            "monopolis_acknowledgecard",
+            { expect: { task: "pay_debt", queue: [{ type: "pay_debt", actor: 1, amount: 10, creditor: 0, reason: "birthday" }, { type: "pay_debt", actor: 2, amount: 10, creditor: 0, reason: "birthday" }] } },
+            "monopolis_debug forfeit 0",
+            { expect: { alive: { 0: false, 1: true, 2: true, 3: true }, task: null, queue: [], turn: "start", pID: 1, ui: "n/a", money: { 1: 5, 2: 5, 3: 1500 } }, within: 5 },
+        ],
+    },
+    {
+        // The official turn player forfeits with nothing queued: the next alive seat gets a clean StartTurn.
+        freshMatch: true,
+        name: "forfeit-turn-player-starts-next",
+        steps: [
+            "monopolis_debug forfeit 0",
+            { expect: { alive: { 0: false, 1: true }, turn: "start", pID: 1, task: null, queue: [], ui: "n/a", money: { 1: 1500, 2: 1500, 3: 1500 } }, within: 5 },
+        ],
+    },
+    {
+        // The turn player forfeits owning a title: the bank auctions it (queue resume next_turn). When the auction
+        // drains (everyone withdraws, no sale) the queue hands over to the next alive player's start.
+        freshMatch: true,
+        name: "forfeit-turn-player-auction-drains-to-next-start",
+        steps: [
+            "monopolis_debug own 0 teal1",
+            "monopolis_debug forfeit 0",
+            { expect: { alive: { 0: false }, task: "auction", owner: { teal1: -1 }, queue: [{ type: "auction", property: "teal1", firstBidder: 1 }] }, within: 5 },
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            { expect: { task: null, queue: [], turn: "start", pID: 1, ui: "n/a", owner: { teal1: -1 } }, within: 10 },
+        ],
+    },
+    {
+        // The auction flag preset's match-start auction (StartRandomAuctionForTesting). The match boots with
+        // flag startAuction: no StartTurn, the board is a landed turn for player 0 with an auction task on a random
+        // unowned title, and the queue resumes to an end turn for player 0 (they never roll). Player 0 buys it with a
+        // $10 bid, the rest withdraw, and end turn reaches player 1's start, so the game is not stuck.
+        freshMatch: true,
+        flags: ["startAuction"],
+        noReset: true,
+        name: "auction-preset-match-start-auction",
+        steps: [
+            { expect: { task: "auction", turn: "landed", pID: 0, ui: "n/a" }, within: 5 },
+            "monopolis_auctionbid 10",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            { expect: { task: null, queue: [], turn: "endturn", pID: 0, money: { 0: 1480, 1: 1500, 2: 1500, 3: 1500 } }, within: 10 },
+            "monopolis_endturn",
+            { expect: { turn: "start", pID: 1, task: null, queue: [] }, within: 5 },
+        ],
+    },
+    {
+        // A spectator board with no task. Player 0 forfeits and becomes a spectator (Phase_spectating) while the match
+        // goes on. With tools off the board is watch-only: the Watching chrome, no task, no actor. The bar is dimmed, not
+        // removed: the turn player's Roll button shows, disabled (the HUD keeps the Can* classes for the turn player).
+        // The HUD-only step runs with tools off; tools comes back on before the logic check.
+        freshMatch: true,
+        name: "spectator-board-no-task",
+        steps: [
+            "monopolis_debug forfeit 0",
+            { expect: { alive: { 0: false }, turn: "start", pID: 1, task: null, queue: [] }, within: 5 },
+            "flag no-tools",
+            { ui: { classes: ["Phase_spectating", "Watching"], notClasses: ["HasTask", "IsActor", "ToolsActing", "CanPay", "CanBuy", "CanEndTurn", "CanBankrupt", "CanTrade"], buttons: ["RollDiceButton"], disabled: ["RollDiceButton"] } },
+            "flag tools",
+            { expect: { turn: "start", pID: 1, task: null } },
         ],
     },
 ];

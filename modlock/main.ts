@@ -5,6 +5,7 @@ import { drawHud } from "./hud";
 import { GameMode, gameCommands } from './GameMode';
 import { runDebugCommand } from './debug';
 import { MonopolisProbe } from './probe/probe';
+import { FreshMatchRun } from './probe/freshMatch';
 import { session } from './session';
 import { applyArgs, describeFlags, flag, FROM_COMMAND, setFlag, toolsEverEnabled } from './flags';
 
@@ -86,6 +87,7 @@ onStart(() => {
 
 
 onFrame(frame => {
+    lastFrameTime = frame.timeSeconds;
     session.frame(frame.timeSeconds);
     const live = session.live;
     if (live) {
@@ -95,6 +97,14 @@ onFrame(frame => {
         live.OnFrame(frame);
     }
     probe?.tick(live, frame.timeSeconds);
+    if (live && live.status === "live") lastLiveMatchId = live.matchId;
+    if (freshMatch) {
+        const result = freshMatch.tick(frame.timeSeconds);
+        if (result !== "waiting") {
+            console.log(result === "clean" ? `FRESHMATCH clean: after match ${freshMatch.from}, new match ${session.live?.matchId} live` : `FRESHMATCH fail: ${result}`);
+            freshMatch = undefined;
+        }
+    }
     drawHud();
 });
 
@@ -124,6 +134,15 @@ command("monopolis_debug", (player, args) => {
 
 // Lobby commands. The HUD sends these through Modlock.press (see hud.tsx); the console
 // commands are the fallback and are handy from chat (/monopolis_ready).
+let lastLiveMatchId = -1;
+let lastFrameTime = 0;
+let freshMatch: FreshMatchRun | undefined;
+// Test tooling (tools flag): end the current match for real and start a new one through the lobby, the same
+// sequence the probe runs for `freshMatch: true` scenarios. Logs FRESHMATCH clean|fail. Works with no live match.
+command("monopolis_test_freshmatch", () => {
+  if (!flag("tools")) return;
+  freshMatch = new FreshMatchRun(lastFrameTime, lastLiveMatchId);
+});
 command("monopolis_leavepostgame", (player) => session.leavePostgame(player));
 command("monopolis_ready", (player) => { session.setReady(player, true); saveHandoff(); });
 command("monopolis_unready", (player) => { session.setReady(player, false); saveHandoff(); });

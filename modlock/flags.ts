@@ -14,9 +14,9 @@ const SPEC = {
     tools:              { kind: "bool", default: false, help: "Any player can act for whoever's turn/bid/trade it is" },
     randomOwnership:    { kind: "bool", default: false, help: "Randomise property ownership at StartGame" },
     startAuction:       { kind: "bool", default: false, help: "Skip the first roll and auction a random unowned property" },
-    bankruptPlayer:     { kind: "bool", default: false, help: "With startAuction, bankrupt the last player first" },
     tradeAutoConfirm:   { kind: "bool", default: false, help: "A trade 'confirm' accepts for every participant" },
     bots:               { kind: "int",  default: 0,     help: "Bots to spawn when the world loads" },
+    readyCountdown:     { kind: "int",  default: 5,     help: "Seconds after everyone in the lobby is ready before the match starts (0 = at once)" },
     autoStart:          { kind: "bool", default: false, help: "Whether to auto start the game on load" },
     autoGameEnd:        { kind: "bool", default: false, help: "Whether to auto end the game after it starts to force the winner screen"},
     heroNotRequired:    { kind: "bool", default: false, help: "Whether to skip the hero checks for a session (Useful for sandbox)"},
@@ -26,9 +26,9 @@ const SPEC = {
 // A preset expands to more args. `test` matches `modlock dev --watch modlock -- test`.
 const PRESETS: Record<string, readonly string[]> = {
     test:    ["tools", "randomOwnership", "tradeAutoConfirm", "bots=5"],
-    auction: ["test", "startAuction", "bankruptPlayer"],
+    auction: ["test", "startAuction"],
     // `modlock dev --sandbox modlock -- probe` (tests/probe.mjs): the logic probe in the sandbox.
-    probe:   ["tools", "tradeAutoConfirm", "bots=3", "heroNotRequired", "autoStart", "runProbe"],
+    probe:   ["tools", "tradeAutoConfirm", "bots=3", "heroNotRequired", "autoStart", "runProbe", "readyCountdown=0"],
 };
 
 export type FlagName = keyof typeof SPEC;

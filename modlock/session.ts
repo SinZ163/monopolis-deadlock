@@ -5,8 +5,7 @@ import {
 import { flag } from "./flags";
 import { GameMode, GetBoardTileLocation, type MatchResult } from "./GameMode";
 
-/** Everyone in pregame ready -> start after this many seconds (0 = off, use /start). */
-export const READY_COUNTDOWN_SECONDS = 5;
+/** Everyone in pregame ready -> start after this many seconds; the readyCountdown flag (default 5, 0 = at once). */
 /** Fewest seats (humans + bots) a match needs; /start with the tools flag ignores it. */
 export const MIN_PLAYERS = 2;
 /** Team number of the spectators (0 is unassigned, 2 and 3 are the playing teams). */
@@ -287,6 +286,10 @@ export class Session {
         if (!ready) this.countdownEndsAt = undefined;
     }
 
+    /** Probe: the session players, for driving the lobby (leave postgame, ready up) between matches. */
+    lobbyPlayers(): readonly SessionPlayer[] {
+        return [...this.players.values()];
+    }
     private pregame = () => [...this.players.values()].filter(rec => this.phaseOf(rec) === "pregame");
 
     /** Starts a match with everyone present in pregame; force (/start, autoStart) skips the human check. Returns why not. */
@@ -407,11 +410,16 @@ export class Session {
         // Spectators are neither players nor ready-up blockers: the countdown only looks at the others.
         const present = this.pregame().filter(rec => !rec.away && !this.isSpectating(rec));
         const humans = present.filter(rec => !rec.bot);
-        if (this.live || READY_COUNTDOWN_SECONDS <= 0 || present.length < MIN_PLAYERS
+        const countdown = flag("readyCountdown");
+        if (this.live || present.length < MIN_PLAYERS
             || humans.length === 0 || !humans.every(rec => rec.ready)) {
             this.countdownEndsAt = undefined;
+        } else if (countdown <= 0) {
+            // 0: start as soon as everyone present is ready.
+            const why = this.startMatch(false);
+            if (why) console.log("ready start refused:", why);
         } else if (this.countdownEndsAt === undefined) {
-            this.countdownEndsAt = this.now + READY_COUNTDOWN_SECONDS;
+            this.countdownEndsAt = this.now + countdown;
         } else if (this.now >= this.countdownEndsAt) {
             const why = this.startMatch(false);
             if (why) console.log("ready start refused:", why);

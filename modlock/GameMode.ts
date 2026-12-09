@@ -1028,7 +1028,9 @@ export class GameMode {
             return;
         }
 
-        const creditor = debt.creditor;
+        // Same creditor rule as a mid-match leave: an underlying player debt (paused rent, pending pay_debt) wins
+        // over the bank 10% of a mortgage_decision in front. debt.creditor alone would say the bank there.
+        const creditor = this.BankruptcyCreditorOf(actor.pID);
         if (creditor !== -1) {
             this.BankruptToPlayer(actor, creditor);
             return;
@@ -1060,24 +1062,84 @@ export class GameMode {
         }
         this.OpenAuctionTable(head.property, head.firstBidder);
     }
-    private CancelOpenTradeIfParticipant(pID: PlayerID): void {
+    /**
+     * A player is out (forfeit or bankruptcy) while a trade is open. The initiator leaving, or no
+     * counterparty left, cancels the whole trade with a toast. Otherwise a non-initiator participant is
+     * dropped: their offer lines go, participants are rebuilt from the remaining offers, acceptances are
+     * cleared and a confirmation goes back to editing, so the others can carry on. Returns true when the
+     * trade stays open, so the caller leaves ui_state as trade.
+     */
+    private CancelOpenTradeIfParticipant(pID: PlayerID): boolean {
         const ui = this.net.GetTableValue("misc", "ui_state");
         if (ui?.type !== "trade") {
-            return;
+            return false;
         }
-        const trade = this.miscState.GetValue("trade");
+        let trade = this.miscState.GetValue("trade");
         if (!trade) {
-            return;
+            return false;
         }
         const involved = trade.initiator === pID
             || trade.current === pID
             || (trade.participants ?? []).indexOf(pID) >= 0;
         if (!involved) {
-            return;
+            return false;
         }
+        const playerState = this.playerState.GetValue(tostring(pID));
+        const name = playerState?.connection.name ?? tostring(pID);
+        const toastAll = (message: string) => {
+            for (let player of this.roster) {
+                toast(player.connection.player, message);
+            }
+        };
+
+        const updated = this.removeTradeParticipant(trade, pID, (id: PlayerID) => !!this.playerState.GetValue(tostring(id))?.alive);
+        if (updated) {
+            trade = updated;
+            // trade.current is only ever the initiator, who is still in, so there is no turn to advance.
+            this.miscState.SetValue("trade", trade);
+            toastAll(`${name} left the trade`);
+            return true;
+        }
+
         this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
-        print("Cancelled open trade involving", pID);
+        this.RosterEntryFor(playerState.key)
+        toastAll(`Cancelled open trade involving ${name}`);
+        return false;
     }
+    /**
+     * A player is out (forfeit or bankruptcy) while a trade is open. Returns the trade without a
+     * non-initiator leaver (their offer lines removed, participants rebuilt from the remaining offers,
+     * acceptances cleared, a confirmation back to editing), or null when the whole trade should be
+     * cancelled: the leaver is the initiator, the trade is already finalized, or no other alive
+     * participant is left to trade with.
+     */
+    private removeTradeParticipant(trade: TradeState, leaver: PlayerID, isAlive: (pID: PlayerID) => boolean): TradeState | null {
+        if (trade.initiator === leaver || trade.status === TradeStateStatus.Finalized) {
+            return null;
+        }
+        const offers = trade.offers.filter(offer => offer.from !== leaver && offer.to !== leaver);
+        const participants = [...new Set(offers.flatMap(offer => [offer.from, offer.to]))];
+        // A valid trade needs the initiator plus at least one other alive participant.
+        if (!participants.some(id => id !== trade.initiator && isAlive(id))) {
+            return null;
+        }
+        const deltaMoney: Partial<Record<PlayerID, number>> = {};
+        for (const offer of offers) {
+            if (offer.type === "money") {
+                deltaMoney[offer.from] = (deltaMoney[offer.from] ?? 0) - offer.money;
+                deltaMoney[offer.to] = (deltaMoney[offer.to] ?? 0) + offer.money;
+            }
+        }
+        return {
+            ...trade,
+            offers,
+            participants,
+            deltaMoney,
+            confirmations: {},
+            status: trade.status === TradeStateStatus.Confirmation ? TradeStateStatus.ModifyTrade : trade.status,
+        };
+    }
+
     private ClearOwnedTileProps(id: PurchasableTiles): void {
         const entry = this.propMap[id];
         if (!entry) {
@@ -1121,7 +1183,9 @@ export class GameMode {
         debtor.money = 0;
         debtor.alive = false;
         this.SavePlayer(debtor);
-        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        if (!this.CancelOpenTradeIfParticipant(debtor.pID)) {
+            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        }
 
         debtor.connection.player.kill();
         after(3, () => {
@@ -1136,7 +1200,6 @@ export class GameMode {
             this.activePuppet = undefined;
         }
 
-        this.CancelOpenTradeIfParticipant(debtor.pID);
 
         const liveAuction = this.net.GetTableValue("misc", "auction");
         // A finalized auction is already decided; FinalizeAuction's timer checks the winner is still alive.
@@ -1301,7 +1364,9 @@ export class GameMode {
         this.SavePlayer(creditorState);
         debtor.alive = false;
         this.SavePlayer(debtor);
-        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        if (!this.CancelOpenTradeIfParticipant(debtor.pID)) {
+            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        }
 
         const attacker = creditorState.connection.player.pawn()?.entity;
         const victim = debtor.connection.player.pawn()?.entity;
@@ -1322,7 +1387,6 @@ export class GameMode {
             this.activePuppet = undefined;
         }
 
-        this.CancelOpenTradeIfParticipant(debtor.pID);
 
         const liveAuction = this.net.GetTableValue("misc", "auction");
         // A finalized auction is already decided; FinalizeAuction's timer checks the winner is still alive.
@@ -1580,21 +1644,6 @@ export class GameMode {
                 alive: true,
                 heroId: connection.player.pawn()?.hero ?? 0,
             });
-        }
-
-        
-        if (flag("bankruptPlayer")) {
-            const alivePlayers = Object.values(this.playerState.GetAllValues()).filter(p => p.alive);
-            const victimId = (alivePlayers)[alivePlayers.length - 1].pID;
-            if (alivePlayers.length >= 3 && victimId !== 0) {
-                const victim = this.playerState.GetValue(tostring(victimId));
-                victim.money = 0;
-                victim.alive = false;
-                this.SavePlayer(victim);
-                print("TEST auction: marked player", victimId, "as bankrupt");
-            } else {
-                print("TEST auction: need 3+ alive players to fake a bankruptcy, skipping");
-            }
         }
 
         if (flag("startAuction")) {
@@ -2027,7 +2076,7 @@ export class GameMode {
         if (!state || !state.alive) return;
         const official = this.net.GetTableValue("misc", "current_turn");
         const debtor = { ...state, turnState: official };
-        const creditor = this.ForfeitCreditorOf(debtor.pID);
+        const creditor = this.BankruptcyCreditorOf(debtor.pID);
         print("Forfeit", debtor.pID, key, "creditor", creditor);
         if (creditor !== -1) {
             this.BankruptToPlayer(debtor, creditor);
@@ -2037,16 +2086,16 @@ export class GameMode {
     }
 
     /**
-     * Outstanding debt for a mid-match leave. A player creditor wins over a bank 10%; 
+     * Creditor of a bankruptcy, whether by the Bankrupt button or a mid-match leave. A player creditor wins over a bank 10%; 
      * no debt, or a debt only to the bank, goes to the bank.
      */
-    private ForfeitCreditorOf(leaver: PlayerID): PlayerID {
+    private BankruptcyCreditorOf(debtor: PlayerID): PlayerID {
         const official = this.net.GetTableValue("misc", "current_turn");
         const players = Object.values(this.playerState.GetAllValues());
         const q = getTaskQueue(this.net);
 
         for (const task of q.tasks) {
-            if (task.type === "pay_debt" && task.actor === leaver && task.creditor >= 0) {
+            if (task.type === "pay_debt" && task.actor === debtor && task.creditor >= 0) {
                 const creditorState = this.playerState.GetValue(tostring(task.creditor));
                 if (creditorState?.alive) {
                     return task.creditor;
@@ -2054,7 +2103,7 @@ export class GameMode {
             }
         }
 
-        const isTurnPayer = official?.pID === leaver;
+        const isTurnPayer = official?.pID === debtor;
         if (isTurnPayer && official) {
             const turnDebt = getDebt(official, players, this.propertyOwnership.GetAllValues());
             if (turnDebt && turnDebt.creditor >= 0) {
@@ -2069,7 +2118,7 @@ export class GameMode {
         }
 
         for (const task of q.tasks) {
-            if (task.type === "mortgage_decision" && task.actor === leaver) {
+            if (task.type === "mortgage_decision" && task.actor === debtor) {
                 return -1;
             }
         }

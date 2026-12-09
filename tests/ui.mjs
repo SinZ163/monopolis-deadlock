@@ -14,7 +14,7 @@ fs.rmSync(SHOTS, { recursive: true, force: true });
 fs.mkdirSync(SHOTS, { recursive: true });
 const UI_WITHIN = 3000;
 
-const dev = startDev("ui", ["tools", "tradeAutoConfirm", "bots=3", "heroNotRequired"], {
+const dev = startDev("ui", ["tools", "tradeAutoConfirm", "bots=3", "heroNotRequired", "readyCountdown=0"], {
     previewPort: Number(process.env.MONOPOLIS_PREVIEW_PORT ?? 4329),
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,6 +82,8 @@ try {
     await dev.waitFor(/started/, 120000);
     browser = await chromium.launch({ channel: process.env.MONOPOLIS_BROWSER_CHANNEL ?? "msedge", headless: true });
     const page = await browser.newPage({ viewport: { width: 1920, height: 1116 } });
+    const pageErrors = [];
+    page.on("pageerror", (e) => pageErrors.push(e.message));
     await page.goto(url);
     await page.waitForSelector("#stage [data-id=MonopolisHud]", { state: "attached", timeout: 30000 }); // hidden until the match starts
     await sleep(3000); // bots join
@@ -91,19 +93,39 @@ try {
 
     for (const scenario of scenarios) {
         if (only && !scenario.name.includes(only)) continue;
-        const steps = [...RESET, ...scenario.steps];
+        const errorsBefore = pageErrors.length;
+        if (scenario.freshMatch) {
+            for (const f of scenario.flags ?? []) dev.send("/flag " + f); // before the new match boots
+            const wait = dev.waitFor(/FRESHMATCH (clean|fail)[^\n]*/, 90000);
+            dev.send("/monopolis_test_freshmatch");
+            const m = await wait;
+            if (m[1] !== "clean") {
+                console.log(`FAIL ${scenario.name}: ${m[0].trim()}`);
+                failed.push(scenario.name);
+                continue;
+            }
+            console.log(`FRESH ${scenario.name}:${m[0].slice(m[0].indexOf("FRESHMATCH") + "FRESHMATCH".length)}`);
+        }
+        const prefix = scenario.noReset ? [] : RESET;
+        const steps = [...prefix, ...scenario.steps];
         let problem;
         for (let i = 0; i < steps.length && !problem; i++) {
             const step = steps[i];
             if (typeof step === "string") { dev.send("/" + step); continue; }
-            const label = i < RESET.length ? "reset" : `step ${i - RESET.length + 1}`;
-            const logic = await until(async () => mismatches(step.expect, await snapshot()), (step.within ?? 3) * 1000);
-            if (logic.length) { problem = `${label}: ${logic.join("; ")}`; break; }
+            const label = i < prefix.length ? "reset" : `step ${i - prefix.length + 1}`;
+            if (step.expect) { // a HUD-only step has no expect: monopolis_debug needs tools, which it may have off
+                const logic = await until(async () => mismatches(step.expect, await snapshot()), (step.within ?? 3) * 1000);
+                if (logic.length) { problem = `${label}: ${logic.join("; ")}`; break; }
+            }
             if (step.ui) {
                 const ui = await until(async () => uiMismatches(step.ui, await readHud(page)), UI_WITHIN);
                 if (ui.length) problem = `${label} (HUD): ${ui.join("; ")}`;
             }
         }
+        // Back to the runner baseline: the scenario's flags off, tools on (a failed step may have left it off).
+        for (const f of scenario.flags ?? []) dev.send("/flag no-" + f.split("=")[0]);
+        dev.send("/flag tools");
+        if (!problem && pageErrors.length > errorsBefore) problem = `page errors: ${pageErrors.slice(errorsBefore).join(" | ")}`;
         if (problem) {
             const shot = path.join(SHOTS, `${scenario.name}.png`);
             await page.locator("#stage").screenshot({ path: shot }).catch(() => {});
