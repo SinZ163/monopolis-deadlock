@@ -2,7 +2,9 @@ import { command, onFrame, findEntities, onStart, addBot, players, entityName, e
 import { CPointClientUIWorldPanel } from "modlock/entities";
 import { heroes } from 'modlock';
 import { drawHud } from "./hud";
-import { GameMode } from './GameMode';
+import { GameMode, gameCommands } from './GameMode';
+import { runDebugCommand } from './debug';
+import { MonopolisProbe } from './probe/probe';
 import { session } from './session';
 import { applyArgs, describeFlags, flag, FROM_COMMAND, setFlag, toolsEverEnabled } from './flags';
 
@@ -15,9 +17,13 @@ let flagOverrides: string[] = [];
 function saveHandoff() {
   handoff(JSON.stringify({ flags: flagOverrides }));
 }
+let probe: MonopolisProbe | undefined;
 onStart((args) => {
   console.log("onStart args:", args);
-  applyArgs(args);
+  // `only=<text>` (probe runs) picks the scenarios whose name contains <text>; it is not a flag.
+  const only = args.find(a => a.startsWith("only="))?.slice(5);
+  applyArgs(args.filter(a => !a.startsWith("only=")));
+  if (flag("runProbe")) probe = new MonopolisProbe(only);
   const handed = handedOff();
   if (handed) {
     const parsed = JSON.parse(handed) as { flags: string[], session?: string };
@@ -88,6 +94,7 @@ onFrame(frame => {
         }
         live.OnFrame(frame);
     }
+    probe?.tick(live, frame.timeSeconds);
     drawHud();
 });
 
@@ -106,27 +113,13 @@ function inMatch(handler: (game: GameMode, player: Player, args: string) => void
   };
 }
 
-command("monopolis_endturn", inMatch((game, player, args) => game.EndTurn(player, args)));
-command("monopolis_requestdiceroll", inMatch((game, player, args) => game.RollDice(player, args)));
-command("monopolis_requestpurchase", inMatch((game, player, args) => game.PurchaseProperty(player, args)));
-command("monopolis_requestrenovation", inMatch((game, player, args) => game.ApplyRenovation(player, args)));
-command("monopolis_requestpayrent", inMatch((game, player, args) => game.PayRent(player, args)));
-command("monopolis_taskpay", inMatch((game, player, args) => game.PayQueueTask(player, args)));
-command("monopolis_mortgagechoice", inMatch((game, player, args) => game.MortgageChoice(player, args)));
-command("monopolis_usejailcard", inMatch((game, player, args) => game.UseJailCard(player, args)));
-command("monopolis_requestauction", inMatch((game, player, args) => game.StartAuction(player, args)));
-command("monopolis_requestcard", inMatch((game, player, args) => game.DrawCard(player, args)));
-command("monopolis_acknowledgecard", inMatch((game, player, args) => game.AcknowledgeCard(player, args)));
-command("monopolis_auctionbid", inMatch((game, player, args) => game.AuctionBid(player, args)));
-command("monopolis_auctionwithdraw", inMatch((game, player, args) => game.AuctionWithdraw(player, args)));
-command("monopolis_requestbankrupt", inMatch((game, player, args) => game.Bankrupt(player, args)));
-command("monopolis_cancelbankrupt", inMatch((game, player, args) => game.CancelBankrupt(player, args)));
-command("monopolis_requesttrade", inMatch((game, player, args) => game.StartTrade(player, args)));
-command("monopolis_trade", inMatch((game, player, args) => game.TradeEvent(player, args)));
+for (const [name, handler] of Object.entries(gameCommands)) {
+  command(name, inMatch(handler));
+}
 command("monopolis_debug", (player, args) => {
   // Debug commands may target the live match from anywhere (tools flag is checked inside).
   const game = session.matchOf(player) ?? session.live;
-  game?.OnDebugCommand(player, args);
+  if (game) runDebugCommand(game.CreateDebugHost(), player, args);
 });
 
 // Lobby commands. The HUD sends these through Modlock.press (see hud.tsx); the console

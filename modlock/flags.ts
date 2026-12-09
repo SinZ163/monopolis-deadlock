@@ -20,12 +20,15 @@ const SPEC = {
     autoStart:          { kind: "bool", default: false, help: "Whether to auto start the game on load" },
     autoGameEnd:        { kind: "bool", default: false, help: "Whether to auto end the game after it starts to force the winner screen"},
     heroNotRequired:    { kind: "bool", default: false, help: "Whether to skip the hero checks for a session (Useful for sandbox)"},
+    runProbe:           { kind: "bool", default: false, help: "Run the probe scenarios (modlock/probe) once the match is live, then quit"},
 } as const satisfies Record<string, BoolSpec | IntSpec>;
 
 // A preset expands to more args. `test` matches `modlock dev --watch modlock -- test`.
 const PRESETS: Record<string, readonly string[]> = {
     test:    ["tools", "randomOwnership", "tradeAutoConfirm", "bots=5"],
     auction: ["test", "startAuction", "bankruptPlayer"],
+    // `modlock dev --sandbox modlock -- probe` (tests/probe.mjs): the logic probe in the sandbox.
+    probe:   ["tools", "tradeAutoConfirm", "bots=3", "heroNotRequired", "autoStart", "runProbe"],
 };
 
 export type FlagName = keyof typeof SPEC;
@@ -171,4 +174,4 @@ export function describeFlags(): string {
     return NAMES.filter(n => values[n] !== SPEC[n].default)
         .map(n => `${n}=${values[n]}`)
         .join(" ") || "(all defaults)";
-}
+}

@@ -1,0 +1,126 @@
+// HUD test: drives the sandbox through the shared scenarios (modlock/probe/scenarios.ts) and checks the
+// Panorama HUD in the UI preview with playwright-core (Edge, headless). One line per scenario; a failure
+// saves one screenshot to tests/.artifacts/ui/. Build the Panorama scripts first (npm run test:ui does).
+//   node tests/ui.mjs [name-filter]
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright-core";
+import { ARTIFACTS, startDev } from "./lib/modlock.mjs";
+import { BUTTONS, mismatches, RESET, scenarios } from "../modlock/probe/scenarios.ts";
+
+const only = process.argv[2];
+const SHOTS = path.join(ARTIFACTS, "ui");
+fs.rmSync(SHOTS, { recursive: true, force: true });
+fs.mkdirSync(SHOTS, { recursive: true });
+const UI_WITHIN = 3000;
+
+const dev = startDev("ui", ["tools", "tradeAutoConfirm", "bots=3", "heroNotRequired"], {
+    previewPort: Number(process.env.MONOPOLIS_PREVIEW_PORT ?? 4329),
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let nonce = 0;
+/** The server's DebugSnapshot, via `monopolis_debug snapshot <n>`. */
+async function snapshot(ms = 2000) {
+    const n = ++nonce;
+    const wait = dev.waitFor(new RegExp(`SNAPSHOT ${n} (\\{.*\\})$`), ms);
+    dev.send(`/monopolis_debug snapshot ${n}`);
+    return JSON.parse((await wait)[1]);
+}
+
+/** Root classes, visible buttons and their disabled state, read from the preview's #stage. */
+function readHud(page) {
+    return page.evaluate((ids) => {
+        const visible = (e) => {
+            const r = e.getBoundingClientRect();
+            const s = getComputedStyle(e);
+            return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+        };
+        const buttons = {};
+        for (const id of ids) {
+            const el = [...document.querySelectorAll(`#stage [data-id="${id}"]`)].find(visible);
+            if (el) buttons[id] = { disabled: el.classList.contains("disabled") };
+        }
+        const root = document.querySelector("#stage [data-id=MonopolisHud]")?.parentElement;
+        return { classes: root ? [...root.classList] : [], buttons };
+    }, BUTTONS);
+}
+
+function uiMismatches(ui, hud) {
+    const out = [];
+    for (const c of ui.classes ?? []) if (!hud.classes.includes(c)) out.push(`root missing .${c}`);
+    for (const c of ui.notClasses ?? []) if (hud.classes.includes(c)) out.push(`root has .${c}`);
+    const shown = Object.keys(hud.buttons).sort();
+    if (ui.buttons) {
+        const want = [...ui.buttons].sort();
+        if (want.join() !== shown.join()) out.push(`buttons: expected [${want.join(", ")}], got [${shown.join(", ")}]`);
+    }
+    const wantDisabled = new Set(ui.disabled ?? []);
+    for (const id of shown) {
+        if (hud.buttons[id].disabled !== wantDisabled.has(id)) out.push(`${id} ${hud.buttons[id].disabled ? "disabled" : "enabled"}, expected ${wantDisabled.has(id) ? "disabled" : "enabled"}`);
+    }
+    return out;
+}
+
+/** Poll `fn` (returning a list of problems) until it is empty or `ms` passes. Returns the last problems. */
+async function until(fn, ms) {
+    const end = Date.now() + ms;
+    for (;;) {
+        let problems;
+        try { problems = await fn(); } catch (e) { problems = [e.message]; }
+        if (problems.length === 0 || Date.now() > end) return problems;
+        await sleep(250);
+    }
+}
+
+let browser;
+let passed = 0;
+const failed = [];
+try {
+    const ready = await dev.waitFor(/preview\s+(http:\/\/\S+)/, 120000);
+    const url = ready[1];
+    await dev.waitFor(/started/, 120000);
+    browser = await chromium.launch({ channel: process.env.MONOPOLIS_BROWSER_CHANNEL ?? "msedge", headless: true });
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1116 } });
+    await page.goto(url);
+    await page.waitForSelector("#stage [data-id=MonopolisHud]", { state: "attached", timeout: 30000 }); // hidden until the match starts
+    await sleep(3000); // bots join
+    dev.send("/monopolis_ready");
+    const live = await until(async () => mismatches({ turn: "start" }, await snapshot()), 30000);
+    if (live.length) throw new Error(`match did not start: ${live.join("; ")}`);
+
+    for (const scenario of scenarios) {
+        if (only && !scenario.name.includes(only)) continue;
+        const steps = [...RESET, ...scenario.steps];
+        let problem;
+        for (let i = 0; i < steps.length && !problem; i++) {
+            const step = steps[i];
+            if (typeof step === "string") { dev.send("/" + step); continue; }
+            const label = i < RESET.length ? "reset" : `step ${i - RESET.length + 1}`;
+            const logic = await until(async () => mismatches(step.expect, await snapshot()), (step.within ?? 3) * 1000);
+            if (logic.length) { problem = `${label}: ${logic.join("; ")}`; break; }
+            if (step.ui) {
+                const ui = await until(async () => uiMismatches(step.ui, await readHud(page)), UI_WITHIN);
+                if (ui.length) problem = `${label} (HUD): ${ui.join("; ")}`;
+            }
+        }
+        if (problem) {
+            const shot = path.join(SHOTS, `${scenario.name}.png`);
+            await page.locator("#stage").screenshot({ path: shot }).catch(() => {});
+            console.log(`FAIL ${scenario.name}: ${problem}`);
+            failed.push(scenario.name);
+        } else {
+            console.log(`PASS ${scenario.name}`);
+            passed++;
+        }
+    }
+} catch (e) {
+    console.log(`FAIL ui run: ${e.message}`);
+    console.log(dev.tail());
+    failed.push("(run)");
+} finally {
+    await browser?.close().catch(() => {});
+    await dev.stop();
+}
+console.log(`ui: ${passed} passed, ${failed.length} failed${failed.length ? ` (screenshots: ${SHOTS})` : ""}; log: ${dev.logPath}`);
+process.exit(failed.length ? 1 : 0);

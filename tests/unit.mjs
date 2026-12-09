@@ -1,0 +1,93 @@
+// Fast tests of the shared rules in src/common/common.ts (resolveLanding, getDebt, allowedActions), no game.
+// common.ts is a global script, so it is type-stripped and run in a fresh VM context.
+//   node tests/unit.mjs
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { stripTypeScriptTypes } from "node:module";
+import { ROOT } from "./lib/modlock.mjs";
+import { mismatches } from "../modlock/probe/scenarios.ts";
+
+const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
+const context = vm.createContext({ console });
+vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), context, { filename: "common.ts" });
+const { TilesObj, resolveLanding, getDebt, allowedActions } = context.MonopolisCommon;
+
+// --- fixtures -------------------------------------------------------------------------------------
+const players = (over = {}) => [0, 1, 2, 3].map((pID) => ({
+    pID, money: 1500, location: 0, jailed: 0, jailCards: [], alive: true, heroId: 0, ...(over[pID] ?? {}),
+}));
+const ownership = (owned = {}) => {
+    const out = {};
+    for (const tile of Object.values(TilesObj)) {
+        if (tile.type === "property" || tile.type === "railroad" || tile.type === "utility") out[tile.id] = { owner: -1, houseCount: 0 };
+    }
+    for (const [id, v] of Object.entries(owned)) out[id] = typeof v === "number" ? { owner: v, houseCount: 0 } : v;
+    return out;
+};
+const landed = (property, modifiers, rolls = []) => ({ type: "landed", pID: 0, rolls, property, ...(modifiers ? { modifiers } : {}) });
+const teleport = (category) => ({ teleport: { category, deck: "chance", card: { type: "teleport_category", dest: category, text: "x" } } });
+const card = (c) => ({ type: "card_result", pID: 0, rolls: [], deck: "communitychest", card: c });
+const jailed = (modifiers) => ({ type: "jailed", pID: 0, rolls: [], indicators: {}, ...(modifiers ? { modifiers } : {}) });
+
+/** One case: compute `what` for a turn, expect a subset match. */
+const cases = [
+    // resolveLanding
+    { name: "landing unowned -> buy", turn: landed("teal1"), landing: { kind: "buy" } },
+    { name: "landing own -> free", turn: landed("teal1"), own: { teal1: 0 }, landing: { kind: "free", why: "own" } },
+    { name: "landing mortgaged -> free", turn: landed("teal1"), own: { teal1: { owner: 1, houseCount: -1 } }, landing: { kind: "free", why: "mortgaged" } },
+    { name: "landing owner out -> free", turn: landed("teal1"), own: { teal1: 1 }, players: { 1: { alive: false } }, landing: { kind: "free", why: "owner_out" } },
+    { name: "landing rent", turn: landed("teal1"), own: { teal1: 1 }, landing: { kind: "rent", creditor: 1, amount: 6, aux: false } },
+    { name: "railroad 2 owned rent", turn: landed("railroad1"), own: { railroad1: 1, railroad2: 1 }, landing: { kind: "rent", amount: 50 } },
+    { name: "railroad card doubles rent", turn: landed("railroad1", teleport("railroad")), own: { railroad1: 1 }, landing: { kind: "rent", amount: 50 } },
+    { name: "utility card before roll -> roll", turn: landed("utility1", teleport("utility")), own: { utility1: 1 }, landing: { kind: "roll" }, debt: null, caps: { roll: true, pay: false, endTurn: false } },
+    { name: "utility card after roll -> 10x aux", turn: landed("utility1", { ...teleport("utility"), auxRoll: { dice1: 3, dice2: 4 } }), own: { utility1: 1 },
+      landing: { kind: "rent", creditor: 1, amount: 70, aux: true }, debt: { amount: 70, creditor: 1, reason: "auxroll" } },
+    { name: "tax -> rent to bank", turn: landed("tax1"), landing: { kind: "rent", creditor: -1, amount: 200 }, debt: { amount: 200, creditor: -1, reason: "tax" } },
+    { name: "tax debug override", turn: landed("tax1", { debugBankDebt: { amount: 350 } }), debt: { amount: 350, reason: "tax" } },
+    // getDebt / allowedActions
+    { name: "rent affordable caps", turn: landed("teal1"), own: { teal1: 1 }, caps: { pay: true, bankrupt: false, trade: false, endTurn: false } },
+    { name: "rent unaffordable caps", turn: landed("teal1"), own: { teal1: 1 }, players: { 0: { money: 5 } }, caps: { pay: false, bankrupt: true, trade: true, renovateSell: true } },
+    { name: "free landing mid-debt: end turn only", turn: landed("teal1"), own: { teal1: 0 }, debt: null, caps: { endTurn: true, trade: false, renovateSell: false } },
+    { name: "unowned: buy only", turn: landed("teal1"), caps: { buy: true, endTurn: false, pay: false } },
+    { name: "fee card", turn: card({ type: "money_lose", value: 50, text: "x" }), debt: { amount: 50, creditor: -1, reason: "card_fee" }, caps: { pay: true, acknowledge: false } },
+    { name: "fee card unaffordable", turn: card({ type: "money_lose", value: 50, text: "x" }), players: { 0: { money: 10 } }, caps: { pay: false, bankrupt: true } },
+    { name: "pay-others card counts alive", turn: card({ type: "money_lose_others", value: 50, text: "x" }), players: { 3: { alive: false } }, debt: { amount: 100 } },
+    { name: "plain card: acknowledge", turn: card({ type: "money_gain", value: 50, text: "x" }), debt: null, caps: { acknowledge: true, pay: false } },
+    { name: "jail early pay is optional", turn: jailed(), debt: null, caps: { pay: true, roll: true, bankrupt: false } },
+    { name: "jail early pay unaffordable: no bankruptcy", turn: jailed(), players: { 0: { money: 10 } }, debt: null, caps: { pay: false, bankrupt: false, roll: true } },
+    { name: "jail preRolled forced fine", turn: jailed({ preRolled: true }), debt: { amount: 50, creditor: -1, reason: "jail_fine" }, caps: { pay: true, roll: false } },
+    { name: "jail preRolled unaffordable", turn: jailed({ preRolled: true }), players: { 0: { money: 10 } }, caps: { pay: false, bankrupt: true, trade: true } },
+    { name: "jail card usable", turn: jailed(), players: { 0: { jailCards: ["chance"] } }, caps: { useJailCard: true } },
+    { name: "endturn caps", turn: { type: "endturn", pID: 0, rolls: [] }, caps: { endTurn: true, trade: true, renovateBuy: true, roll: false } },
+    { name: "start caps", turn: { type: "start", pID: 0, rolls: [] }, caps: { roll: true, endTurn: false, trade: false } },
+    { name: "moving: nothing", turn: { type: "moving", pID: 0, rolls: [], destination: 5 }, debt: null,
+      caps: { pay: false, acknowledge: false, buy: false, trade: false, bankrupt: false, endTurn: false, roll: false } },
+    { name: "trade modal: all caps off", turn: landed("teal1"), own: { teal1: 1 }, ui: { type: "trade" }, caps: { pay: false, trade: false, bankrupt: false } },
+    { name: "bankrupt confirm modal: all caps off", turn: landed("teal1"), own: { teal1: 1 }, players: { 0: { money: 1 } }, ui: { type: "bankrupt_confirm" }, caps: { bankrupt: false } },
+    { name: "mortgage decision interest", turn: { type: "endturn", pID: 0, rolls: [] }, own: { brown1: { owner: 0, houseCount: -1 } },
+      task: { id: 1, type: "mortgage_decision", actor: 0, property: "brown1", source: "trade" }, debt: { amount: 3, creditor: -1, reason: "mortgage_interest" }, caps: { pay: false, endTurn: false } },
+    { name: "pay_debt task", turn: { type: "endturn", pID: 0, rolls: [] }, task: { id: 1, type: "pay_debt", actor: 0, amount: 10, creditor: 2, reason: "birthday" },
+      debt: { amount: 10, creditor: 2, reason: "birthday" }, caps: { pay: true, endTurn: false } },
+];
+
+let failed = 0;
+for (const c of cases) {
+    const ps = players(c.players);
+    const own = ownership(c.own);
+    const problems = [];
+    try {
+        if ("landing" in c) problems.push(...mismatches(c.landing, resolveLanding(c.turn, ps, own), "landing"));
+        if ("debt" in c) problems.push(...mismatches(c.debt, getDebt(c.turn, ps, own, c.task) ?? null, "debt"));
+        if ("caps" in c) {
+            const caps = allowedActions({ turn: c.turn, ui: c.ui ?? { type: "n/a" }, player: ps[0], players: ps, ownership: own, task: c.task });
+            problems.push(...mismatches(c.caps, caps, "caps"));
+        }
+    } catch (e) {
+        problems.push(`threw ${e.message}`);
+    }
+    if (problems.length) { failed++; console.log(`FAIL ${c.name}: ${problems.join("; ")}`); }
+    else console.log(`PASS ${c.name}`);
+}
+console.log(`unit: ${cases.length - failed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

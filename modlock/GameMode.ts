@@ -4,6 +4,7 @@ import { CustomNetTables, ServerPlayerState } from "./CustomNetTables";
 import LocalNetTables from "./LocalNetTables";
 import { clearTaskQueue, completeHeadTask, enqueueTask, getTaskQueue, insertTasksAt, isQueueEmpty, newTaskId, removeActorTasks, removeBirthdayPayDebts, setQueueResume, unshiftTasks } from "./taskQueue";
 import { flag } from "./flags";
+import type { DebugHost } from "./debug";
 
 import "../src/common/common";
 
@@ -19,7 +20,7 @@ declare global {
     }
 }
 
-const CardDeck: Record<Deck, CardAction[]> = {
+export const CardDeck: Record<Deck, CardAction[]> = {
     "chance": [
         {type: "teleport", dest: "go", text: "card_adv_go"},
         {type: "teleport", dest: "red3", text: "card_adv"},
@@ -127,153 +128,32 @@ export interface MatchHooks {
 export type MatchStatus = "created" | "live" | "postgame" | "disposed";
 
 export class GameMode {
-    OnDebugCommand(player: Player, arg: string): void {
-      if (!flag("tools")) {
-        return;
-      }
-      let args = arg.split(" ");
-      console.log("Debug", args);
-      if (args[0] === "money") {
-        let pID = Number(args[1]);
-        let value = Number(args[2]);
-        let playerState = this.playerState.GetValue(tostring(pID));
-        playerState.money = value;
-        console.log(`Setting player ${pID} gold to ${value}`)
-        this.SavePlayer(playerState);
-        return;
-      }
-      if (args[0] === "draw") {
-        const deck = args[1];
-        const which = args[2] ?? "repairs";
-        if (deck !== "chance" && deck !== "communitychest") {
-          console.log("Usage: monopolis_debug draw <chance|communitychest> [repairs|fuckjail|jail|card text]");
-          return;
-        }
-        const jailFreeAlias = which === "fuckjail" || which === "getoutofjail" || which === "jailfree" || which === "goojf";
-        const birthdayAlias = which.toLowerCase() === "birthday";
-        const matches = (card: CardAction) => (
-            card.type === which
-            || (jailFreeAlias && card.type === "fuckjail")
-            || (birthdayAlias && card.type === "money_gain_others")
-            || card.text === which
-            || card.text === `CHANCE_${which}`
-            || card.text === `COMMUNITYCHEST_${which}`
-        );
-        const index = this.currentDecks[deck].findIndex(matches);
-        if (index < 0) {
-          const holder = Object.values(this.playerState.GetAllValues()).find(ps =>
-            (ps.jailCards ?? []).includes(deck) && matches({ type: "fuckjail", text: "card_fuckjail_text" })
-          );
-          if (holder) {
-            console.log("Get Out of Jail Free from", deck, "is held by player", holder.pID);
-            return;
-          }
-        }
-        let card = index >= 0
-            ? this.currentDecks[deck].splice(index, 1)[0]
-            : CardDeck[deck].find(matches);
-        if (!card) {
-          console.log("No matching card in", deck, which);
-          return;
-        }
-        this.currentDecks[deck].unshift(card);
-        let current = this.GetCurrentPlayerState();
-        const canForce = current.turnState.type === "card_prompt"
-            || current.turnState.type === "start"
-            || current.turnState.type === "endturn";
-        if (canForce) {
-          if (current.turnState.type !== "card_prompt" || current.turnState.deck !== deck) {
-            this.net.SetTableValue("misc", "current_turn", {
-              type: "card_prompt",
-              pID: current.pID,
-              rolls: current.turnState.rolls,
-              deck,
-            });
-          }
-          this.DrawCard(player, "");
-          current = this.GetCurrentPlayerState();
-          if (isRepairsCardResult(current.turnState)) {
-            console.log("Drew repairs", current.turnState.repairs);
-          } else {
-            console.log("Drew", current.turnState.type === "card_result" ? current.turnState.card : current.turnState.type);
-          }
-        } else {
-          console.log("Queued", card.text, "on", deck, "- current turn is", current.turnState.type);
-        }
-        return;
-      }
-      if (args[0] === "jail") {
-        const current = this.GetCurrentPlayerState();
-        const pID = args[1] !== undefined && args[1] !== "" ? Number(args[1]) : current.pID;
-        if (!Number.isFinite(pID)) {
-          console.log("Usage: monopolis_debug jail [pID] [turns]");
-          return;
-        }
-        const jailTurns = args[2] !== undefined && args[2] !== "" ? Number(args[2]) : 3;
-        if (!Number.isFinite(jailTurns)) {
-          console.log("Usage: monopolis_debug jail [pID] [turns]");
-          return;
-        }
-        if (pID === current.pID) {
-          this.GotoJail();
-          if (jailTurns !== 3) {
-            const jailedNow = this.GetCurrentPlayerState();
-            jailedNow.jailed = jailTurns;
-            this.SavePlayer(jailedNow);
-          }
-          this.StartTurn();
-          console.log("Jailed current player", pID);
-          return;
-        }
-        const target = this.playerState.GetValue(tostring(pID));
-        if (!target || !target.alive) {
-          console.log("No alive player", pID);
-          return;
-        }
-        target.connection.player.watchMovement(false);
-        target.connection.player.teleport(vector.at(0, 0, 500), {pitch: 0, yaw: 0, roll: 0});
-        target.jailed = jailTurns;
-        target.location = -1;
-        this.SavePlayer(target);
-        console.log("Jailed player", pID, "(will prompt on their next turn)");
-        return;
-      }
-      if (args[0] === "own") {
-        this.OnDebugOwn(args.slice(1));
-        return;
-      }
-      if (args[0] === "tradedmortgage") {
-        this.OnDebugTradedMortgage(args.slice(1));
-        return;
-      }
-      if (args[0] === "bankruptbank") {
-        this.OnDebugBankruptBank(args.slice(1));
-        return;
-      }
-      if (args[0] === "bankruptplayer") {
-        this.OnDebugBankruptPlayer(args.slice(1));
-        return;
-      }
-      if (args[0] === "forfeit") {
-        this.OnDebugForfeit(args.slice(1));
-        return;
-      }
-      if (args[0] === "caps") {
-        // Same getDebt / allowedActions the HUD runs (common.ts), evaluated for the turn player.
-        const turnPlayer = this.GetCurrentPlayerState();
-        const { debt, caps, task } = this.GetActionContext(turnPlayer);
-        const landing = turnPlayer.turnState.type === "landed" ? this.LandingOf(turnPlayer.turnState) : null;
-        print("caps", JSON.stringify({ turn: turnPlayer.turnState.type, pID: turnPlayer.pID, money: turnPlayer.money, debt: debt ?? null, landing, modifiers: turnPlayer.turnState.modifiers ?? null, task: task?.type ?? null, caps }));
-        return;
-      }
-      if (args[0] === "owe") {
-        this.OnDebugOwe(args.slice(1));
-        return;
-      }
-      if (args[0] === "queue") {
-        this.OnDebugQueue(player, args.slice(1));
-        return;
-      }
+    /** Narrow handle for the `monopolis_debug` command (see debug.ts). */
+    CreateDebugHost(): DebugHost {
+        return {
+            net: this.net,
+            playerState: this.playerState,
+            propertyOwnership: this.propertyOwnership,
+            decks: this.currentDecks,
+            GetCurrentPlayerState: () => this.GetCurrentPlayerState(),
+            SavePlayer: (player) => this.SavePlayer(player),
+            GetActionContext: (current) => this.GetActionContext(current),
+            LandingOf: (turn) => this.LandingOf(turn),
+            IsPurchasableTile: (tile): tile is PropertyDefinition | RailroadDefinition | UtilityDefinition => this.IsPurchasableTile(tile),
+            DrawCard: (player, args) => this.DrawCard(player, args),
+            GotoJail: () => this.GotoJail(),
+            StartTurn: () => this.StartTurn(),
+            ForfeitPlayer: (key) => this.ForfeitPlayer(key),
+            ClearOwnedTileProps: (id) => this.ClearOwnedTileProps(id),
+            EnqueueMortgageDecisions: (actor, properties, source, resume) => this.EnqueueMortgageDecisions(actor, properties, source, resume),
+            DefaultQueueResume: () => this.DefaultQueueResume(),
+            CompleteQueueTask: () => this.CompleteQueueTask(),
+            OpenAuctionTable: (property, firstBidder) => this.OpenAuctionTable(property, firstBidder),
+            StopActivePuppet: () => {
+                this.activePuppet?.pause();
+                this.activePuppet = undefined;
+            },
+        };
     }
     OnMovement(movements: MovementSample[]) {
         let actor = this.activePuppet?.player;
@@ -2196,89 +2076,6 @@ export class GameMode {
         return -1;
     }
 
-    /** Tools: forfeit a player with no confirm modal. Usage: monopolis_debug forfeit [pID] */
-    private OnDebugForfeit(args: string[]): void {
-        const current = this.GetCurrentPlayerState();
-        const raw = args[0];
-        const pID = raw !== undefined && raw !== "" ? Number(raw) : current.pID;
-        if (!Number.isFinite(pID)) {
-            print("Usage: monopolis_debug forfeit [pID]");
-            return;
-        }
-        const target = this.playerState.GetValue(tostring(pID));
-        if (!target || !target.alive) {
-            print("forfeit: no alive player", pID);
-            return;
-        }
-        this.ForfeitPlayer(target.key);
-    }
-
-    /**
-     * Tools: put a player on a landed turn owing rent to another player, or to the bank on a tax tile, so
-     * forfeit / bankrupt can be tested against a player or bank debt. Usage: monopolis_debug owe <debtor> <creditor|-1|bank> [price] [property]
-     */
-    private OnDebugOwe(args: string[]): void {
-        const debtorID = Number(args[0]);
-        const creditorToken = args[1];
-        if (!Number.isFinite(debtorID) || creditorToken === undefined) {
-            print("Usage: monopolis_debug owe <debtor> <creditor|-1|bank> [price] [property]");
-            return;
-        }
-        const creditor = (creditorToken === "bank" || creditorToken === "-1") ? -1 : Number(creditorToken);
-        if (creditor !== -1 && !Number.isFinite(creditor)) {
-            print("Usage: monopolis_debug owe <debtor> <creditor|-1|bank> [price] [property]");
-            return;
-        }
-        const price = args[2] !== undefined && args[2] !== "" ? Number(args[2]) : 50;
-        const property = (args[3] && args[3] !== "" ? args[3] : (creditor === -1 ? "tax1" : "brown1")) as PricedTiles;
-        // The creditor is derived from the tile: a title is owed to its owner, a tax tile to the bank.
-        const propertyTile = TilesObj[property];
-        if (!propertyTile) {
-            print("owe: unknown property", property);
-            return;
-        }
-        if (creditor === -1 && propertyTile.type !== "tax") {
-            print("owe: a bank debt needs a tax tile (e.g. tax1), got", property);
-            return;
-        }
-        if (creditor !== -1 && !this.IsPurchasableTile(propertyTile)) {
-            print("owe: a player debt needs a title, got", property);
-            return;
-        }
-        const debtor = this.playerState.GetValue(tostring(debtorID));
-        if (!debtor || !debtor.alive) {
-            print("owe: no alive debtor", debtorID);
-            return;
-        }
-        if (creditor !== -1) {
-            const creditorState = this.playerState.GetValue(tostring(creditor));
-            if (!creditorState?.alive) {
-                print("owe: no alive creditor", creditor);
-                return;
-            }
-        }
-        const official = this.net.GetTableValue("misc", "current_turn");
-        if (creditor === -1) {
-            // A bank debt is a landing on a tax tile; the price arg overrides the tile's cost (debug only).
-            const landed: LandedState = {
-                type: "landed",
-                pID: debtor.pID,
-                rolls: official?.rolls ?? [],
-                property: property as TaxTiles,
-                modifiers: { debugBankDebt: { amount: price } },
-            };
-            this.net.SetTableValue("misc", "current_turn", landed);
-            print("owe", "debtor", debtor.pID, "creditor", creditor, "price", price, "property", property, "landing", JSON.stringify(this.LandingOf(landed)));
-            return;
-        }
-        // Make the creditor the owner; the rent is derived from the title (price is ignored for a player debt).
-        this.propertyOwnership.SetValue(property as PurchasableTiles, { owner: creditor as PlayerID, houseCount: 0 });
-        const landed: LandedState = { type: "landed", pID: debtor.pID, rolls: official?.rolls ?? [], property: property as PurchasableTiles };
-        this.net.SetTableValue("misc", "current_turn", landed);
-        print("owe", "debtor", debtor.pID, "creditor", creditor, "property", property, "landing", JSON.stringify(this.LandingOf(landed)), "(price arg ignored for a player debt)");
-    }
-
-
     private IsQueueBusy(): boolean {
         return !isQueueEmpty(getTaskQueue(this.net));
     }
@@ -2524,264 +2321,7 @@ export class GameMode {
         print("MortgageChoice", choice, property, "cost", cost, "cash", actor.money, "houseCount", propertyState.houseCount);
         this.CompleteQueueTask();
     }
-    private OnDebugOwn(args: string[]): void {
-        const pID = Number(args[0]);
-        const tileId = args[1] as PurchasableTiles;
-        if (!Number.isFinite(pID) || !this.IsPurchasableTile(TilesObj[tileId])) {
-            print("Usage: monopolis_debug own <pID> <tile> [mortgaged|houses <n>]");
-            return;
-        }
-        let houseCount: -1 | 0 | 1 | 2 | 3 | 4 | 5 = 0;
-        if (args[2] === "mortgaged") {
-            houseCount = -1;
-        } else if (args[2] === "houses") {
-            const n = Number(args[3]);
-            if (n === -1 || n === 0 || n === 1 || n === 2 || n === 3 || n === 4 || n === 5) {
-                houseCount = n;
-            } else {
-                print("Usage: monopolis_debug own <pID> <tile> [mortgaged|houses <n>]");
-                return;
-            }
-        }
-        this.propertyOwnership.SetValue(tileId, { owner: pID as PlayerID, houseCount });
-        print("own", pID, tileId, houseCount);
-    }
-    private OnDebugTradedMortgage(args: string[]): void {
-        const from = Number(args[0]);
-        const to = Number(args[1]);
-        const tiles = args.slice(2).filter((id): id is PurchasableTiles => this.IsPurchasableTile(TilesObj[id as PurchasableTiles]));
-        if (!Number.isFinite(from) || !Number.isFinite(to) || tiles.length === 0) {
-            print("Usage: monopolis_debug tradedmortgage <from> <to> <tile> [tile...]");
-            return;
-        }
-        const dest = this.playerState.GetValue(tostring(to));
-        if (!dest || !dest.alive) {
-            print("No alive player", to);
-            return;
-        }
-        for (const id of tiles) {
-            this.propertyOwnership.SetValue(id, { owner: to as PlayerID, houseCount: -1 });
-        }
-        this.EnqueueMortgageDecisions(to as PlayerID, tiles, "trade", this.DefaultQueueResume());
-        const q = getTaskQueue(this.net);
-        print("tradedmortgage", from, to, tiles.join(","), "tasks", JSON.stringify(q.tasks), "resume", q.resume?.mode ?? "(none)");
-    }
-    /**
-     * Put `pID` (default: official turn player) in an unaffordable bank tax debt,
-     * with a known mix of mortgaged, vacant, and built titles plus a jail card,
-     * ready for the confirm-bankrupt click.
-     */
-    private OnDebugBankruptBank(args: string[]): void {
-        const current = this.GetCurrentPlayerState();
-        const pID = args[0] !== undefined && args[0] !== "" ? Number(args[0]) : current.pID;
-        if (!Number.isFinite(pID)) {
-            print("Usage: monopolis_debug bankruptbank [pID]");
-            return;
-        }
-        const target = this.playerState.GetValue(tostring(pID));
-        if (!target || !target.alive) {
-            print("No alive player", pID);
-            return;
-        }
-        const grants: Array<[PurchasableTiles, -1 | 0 | 2]> = [
-            ["magenta1", 2],
-            ["brown1", -1],
-            ["railroad1", 0],
-        ];
-        for (const [id] of grants) {
-            if (!this.IsPurchasableTile(TilesObj[id])) {
-                print("bankruptbank: missing tile", id);
-                return;
-            }
-        }
-        const desired = new Set(grants.map(([id]) => id));
-        const market = this.net.GetTableValue("misc", "housing_market");
-        const returnBuildings = (id: PurchasableTiles, state: PropertyOwnership) => {
-            if (state.houseCount === 5) {
-                market.hotels += 1;
-            } else if (state.houseCount > 0) {
-                market.houses += state.houseCount;
-            }
-            this.ClearOwnedTileProps(id);
-        };
-        for (const [id, state] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
-            if (state.owner === target.pID || desired.has(id)) {
-                returnBuildings(id, state);
-                if (!desired.has(id)) {
-                    this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
-                }
-            }
-        }
-        for (const [id, houseCount] of grants) {
-            if (houseCount > 0) {
-                market.houses = Math.max(0, market.houses - houseCount);
-            }
-            this.propertyOwnership.SetValue(id, { owner: target.pID, houseCount });
-        }
-        this.net.SetTableValue("misc", "housing_market", market);
 
-        const held = [...(target.jailCards ?? [])];
-        let grantedDeck: Deck | undefined;
-        if (held.indexOf("chance") >= 0) {
-            grantedDeck = "chance";
-        } else if (held.indexOf("communitychest") >= 0) {
-            grantedDeck = "communitychest";
-        } else {
-            for (const deck of ["chance", "communitychest"] as Deck[]) {
-                const index = this.currentDecks[deck].findIndex((card) => card.type === "fuckjail");
-                if (index >= 0) {
-                    this.currentDecks[deck].splice(index, 1);
-                    grantedDeck = deck;
-                    break;
-                }
-            }
-            if (!grantedDeck) {
-                grantedDeck = "chance";
-            }
-            target.jailCards = [...held, grantedDeck];
-        }
-
-        target.money = 0;
-        this.SavePlayer(target);
-
-        const tax = TilesObj["tax1"];
-        const taxCost = tax && tax.type === "tax" ? tax.cost : 200;
-        this.net.SetTableValue("misc", "current_turn", {
-            pID: target.pID,
-            type: "landed",
-            rolls: current.turnState.rolls,
-            property: "tax1",
-            // Debug-only override: a 9999 bank debt instead of the tile's cost.
-            modifiers: { debugBankDebt: { amount: 9999 } },
-        });
-        print(
-            "bankruptbank",
-            target.pID,
-            "taxCost", taxCost,
-            "price", 9999,
-            "titles magenta1 houses 2, brown1 mortgaged, railroad1 vacant",
-            "jailCard", grantedDeck,
-            "market", JSON.stringify(market),
-        );
-    }
-
-    /**
-     * Put `debtor` in an unaffordable debt to `creditor`, with a known mix of
-     * mortgaged, vacant, and built titles plus a jail card, ready for the
-     * confirm-bankrupt click.
-     */
-    private OnDebugBankruptPlayer(args: string[]): void {
-        const current = this.GetCurrentPlayerState();
-        const debtorId = Number(args[0]);
-        const creditorId = Number(args[1]);
-        if (!Number.isFinite(debtorId) || !Number.isFinite(creditorId)) {
-            print("Usage: monopolis_debug bankruptplayer <debtor> <creditor>");
-            return;
-        }
-        if (debtorId === creditorId) {
-            print("bankruptplayer: debtor and creditor must differ");
-            return;
-        }
-        const target = this.playerState.GetValue(tostring(debtorId));
-        const creditorState = this.playerState.GetValue(tostring(creditorId));
-        if (!target || !target.alive) {
-            print("No alive debtor", debtorId);
-            return;
-        }
-        if (!creditorState || !creditorState.alive) {
-            print("No alive creditor", creditorId);
-            return;
-        }
-        const grants: Array<[PurchasableTiles, -1 | 0 | 2]> = [
-            ["brown1", -1],
-            ["brown2", -1],
-            ["railroad1", 0],
-            ["magenta1", 2],
-        ];
-        const creditorGrant: PurchasableTiles = "teal1";
-        for (const [id] of grants) {
-            if (!this.IsPurchasableTile(TilesObj[id])) {
-                print("bankruptplayer: missing tile", id);
-                return;
-            }
-        }
-        if (!this.IsPurchasableTile(TilesObj[creditorGrant])) {
-            print("bankruptplayer: missing tile", creditorGrant);
-            return;
-        }
-        const desired = new Set(grants.map(([id]) => id));
-        desired.add(creditorGrant);
-        const market = this.net.GetTableValue("misc", "housing_market");
-        const returnBuildings = (_id: PurchasableTiles, state: PropertyOwnership) => {
-            if (state.houseCount === 5) {
-                market.hotels += 1;
-            } else if (state.houseCount > 0) {
-                market.houses += state.houseCount;
-            }
-            this.ClearOwnedTileProps(_id);
-        };
-        for (const [id, state] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
-            if (state.owner === target.pID || state.owner === creditorState.pID || desired.has(id)) {
-                returnBuildings(id, state);
-                if (!desired.has(id)) {
-                    this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
-                }
-            }
-        }
-        for (const [id, houseCount] of grants) {
-            if (houseCount > 0) {
-                market.houses = Math.max(0, market.houses - houseCount);
-            }
-            this.propertyOwnership.SetValue(id, { owner: target.pID, houseCount });
-        }
-        this.propertyOwnership.SetValue(creditorGrant, { owner: creditorState.pID, houseCount: 0 });
-        this.net.SetTableValue("misc", "housing_market", market);
-
-        const held = [...(target.jailCards ?? [])];
-        let grantedDeck: Deck | undefined;
-        if (held.indexOf("chance") >= 0) {
-            grantedDeck = "chance";
-        } else if (held.indexOf("communitychest") >= 0) {
-            grantedDeck = "communitychest";
-        } else {
-            for (const deck of ["chance", "communitychest"] as Deck[]) {
-                const index = this.currentDecks[deck].findIndex((card) => card.type === "fuckjail");
-                if (index >= 0) {
-                    this.currentDecks[deck].splice(index, 1);
-                    grantedDeck = deck;
-                    break;
-                }
-            }
-            if (!grantedDeck) {
-                grantedDeck = "chance";
-            }
-            target.jailCards = [...held, grantedDeck];
-        }
-
-        // Below the title's rent (teal1: 6), so the derived debt is unaffordable.
-        target.money = 5;
-        this.SavePlayer(target);
-
-        this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
-        this.net.SetTableValue("misc", "current_turn", {
-            pID: target.pID,
-            type: "landed",
-            rolls: current.turnState.rolls,
-            property: creditorGrant,
-        });
-        print(
-            "bankruptplayer",
-            "debtor", target.pID,
-            "creditor", creditorState.pID,
-            "money", 5,
-            "titles brown1 mortgaged, brown2 mortgaged, railroad1 vacant, magenta1 houses 2",
-            "creditorTitle", creditorGrant,
-            "jailCard", grantedDeck,
-            "expectedBuildingCash", 100,
-            "expectedCashToCreditor", 105,
-            "market", JSON.stringify(market),
-        );
-    }
     /** Pay (complete) the head pay_debt task when the actor can afford it. Birthday does not deduct. */
     public PayQueueTask(player: Player, _args: string): void {
         const current = this.GetCurrentPlayerState();
@@ -2809,138 +2349,6 @@ export class GameMode {
         } else {
             this.MaybeStartHeadAuction();
         }
-    }
-
-    private ParseResumeArg(token: string | undefined, fallback: QueueResume, currentPID: PlayerID, rolls: Array<{dice1: number, dice2: number}>): QueueResume {
-        if (!token) {
-            return fallback;
-        }
-        if (token === "restore") {
-            return fallback;
-        }
-        if (token === "endturn") {
-            return { mode: "restore", turn: { type: "endturn", pID: currentPID, rolls } };
-        }
-        if (token === "next_turn") {
-            return { mode: "next_turn", after: currentPID };
-        }
-        if (token === "finish_birthday") {
-            return { mode: "finish_birthday", birthdayPlayer: currentPID, rolls };
-        }
-        return fallback;
-    }
-
-    private ParseDebugQueueTask(args: string[], currentPID: PlayerID): { task: QueueTask; rest: string[] } | undefined {
-        const kind = args[0];
-        if (kind === "auction") {
-            const property = (args[1] ?? "brown1") as PurchasableTiles;
-            if (!this.IsPurchasableTile(TilesObj[property])) {
-                print("Usage: monopolis_debug queue enqueue auction [property] [firstBidder] [restore|endturn|next_turn|finish_birthday]");
-                print("Unknown or non-purchasable property", property);
-                return undefined;
-            }
-            let i = 2;
-            let firstBidder = currentPID;
-            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
-                firstBidder = Number(args[i]);
-                i += 1;
-            }
-            return {
-                task: { id: newTaskId(), type: "auction", property, firstBidder },
-                rest: args.slice(i),
-            };
-        }
-        if (kind === "mortgage") {
-            const property = (args[1] ?? "brown1") as PurchasableTiles;
-            if (!this.IsPurchasableTile(TilesObj[property])) {
-                print("Usage: monopolis_debug queue enqueue mortgage [property] [actor] [trade|bankruptcy] [restore|endturn|next_turn|finish_birthday]");
-                print("Unknown or non-purchasable property", property);
-                return undefined;
-            }
-            let i = 2;
-            let actor = currentPID;
-            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
-                actor = Number(args[i]);
-                i += 1;
-            }
-            let source: "trade" | "bankruptcy" = "trade";
-            if (args[i] === "trade") {
-                source = "trade";
-                i += 1;
-            } else if (args[i] === "bankruptcy") {
-                source = "bankruptcy";
-                i += 1;
-            }
-            return {
-                task: { id: newTaskId(), type: "mortgage_decision", actor, property, source },
-                rest: args.slice(i),
-            };
-        }
-        if (kind === "pay_debt") {
-            let i = 1;
-            let actor = currentPID;
-            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
-                actor = Number(args[i]);
-                i += 1;
-            }
-            let amount = 10;
-            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
-                amount = Number(args[i]);
-                i += 1;
-            }
-            let creditor: PlayerID = -1;
-            if (args[i] !== undefined && args[i] !== "" && Number.isFinite(Number(args[i]))) {
-                creditor = Number(args[i]);
-                i += 1;
-            }
-            return {
-                task: { id: newTaskId(), type: "pay_debt", actor, amount, creditor, reason: "birthday" },
-                rest: args.slice(i),
-            };
-        }
-        print("Usage: monopolis_debug queue");
-        print("       monopolis_debug queue enqueue <auction|mortgage|pay_debt> [args] [restore|endturn|next_turn|finish_birthday]");
-        print("       monopolis_debug queue unshift <auction|mortgage|pay_debt> [args]");
-        print("       monopolis_debug queue complete");
-        return undefined;
-    }
-
-    private OnDebugQueue(_player: Player, args: string[]): void {
-        const current = this.GetCurrentPlayerState();
-        const sub = args[0];
-        if (sub === undefined || sub === "" || sub === "print" || sub === "status") {
-            const q = getTaskQueue(this.net);
-            print("current_turn", JSON.stringify(current.turnState));
-            print("resume", q.resume ? JSON.stringify(q.resume) : "(none)");
-            print("tasks", JSON.stringify(q.tasks));
-            return;
-        }
-        if (sub === "complete") {
-            this.CompleteQueueTask();
-            const q = getTaskQueue(this.net);
-            print("current_turn", JSON.stringify(this.net.GetTableValue("misc", "current_turn")));
-            print("resume", q.resume ? JSON.stringify(q.resume) : "(none)");
-            print("tasks", JSON.stringify(q.tasks));
-            return;
-        }
-        if (sub === "enqueue" || sub === "unshift") {
-            const parsed = this.ParseDebugQueueTask(args.slice(1), current.pID);
-            if (!parsed) {
-                return;
-            }
-            const fallback = this.DefaultQueueResume();
-            const resume = this.ParseResumeArg(parsed.rest[0], fallback, current.pID, current.turnState.rolls);
-            const q = sub === "unshift"
-                ? unshiftTasks(this.net, [parsed.task], resume)
-                : enqueueTask(this.net, parsed.task, resume);
-            print(sub, parsed.task.type, parsed.task.id, "count", q.tasks.length, "resume", q.resume?.mode ?? "(none)");
-            if (q.tasks[0] && q.tasks[0].id === parsed.task.id && parsed.task.type === "auction") {
-                this.OpenAuctionTable(parsed.task.property, parsed.task.firstBidder);
-            }
-            return;
-        }
-        print("Unknown queue subcommand", sub);
-        print("Usage: monopolis_debug queue | enqueue | unshift | complete");
     }
 
     public NextTurn() {
@@ -2973,6 +2381,30 @@ export class GameMode {
         this.StartTurn();
     }
 }
+
+/**
+ * The in-match game commands (the HUD's buttons). main.ts registers each as a console command that
+ * reaches the sender's live match; the probe (probe/probe.ts) dispatches the same lines directly.
+ */
+export const gameCommands: Record<string, (game: GameMode, player: Player, args: string) => void> = {
+    monopolis_endturn: (game, player, args) => game.EndTurn(player, args),
+    monopolis_requestdiceroll: (game, player, args) => game.RollDice(player, args),
+    monopolis_requestpurchase: (game, player, args) => game.PurchaseProperty(player, args),
+    monopolis_requestrenovation: (game, player, args) => game.ApplyRenovation(player, args),
+    monopolis_requestpayrent: (game, player, args) => game.PayRent(player, args),
+    monopolis_taskpay: (game, player, args) => game.PayQueueTask(player, args),
+    monopolis_mortgagechoice: (game, player, args) => game.MortgageChoice(player, args),
+    monopolis_usejailcard: (game, player, args) => game.UseJailCard(player, args),
+    monopolis_requestauction: (game, player, args) => game.StartAuction(player, args),
+    monopolis_requestcard: (game, player, args) => game.DrawCard(player, args),
+    monopolis_acknowledgecard: (game, player, args) => game.AcknowledgeCard(player, args),
+    monopolis_auctionbid: (game, player, args) => game.AuctionBid(player, args),
+    monopolis_auctionwithdraw: (game, player, args) => game.AuctionWithdraw(player, args),
+    monopolis_requestbankrupt: (game, player, args) => game.Bankrupt(player, args),
+    monopolis_cancelbankrupt: (game, player, args) => game.CancelBankrupt(player, args),
+    monopolis_requesttrade: (game, player, args) => game.StartTrade(player, args),
+    monopolis_trade: (game, player, args) => game.TradeEvent(player, args),
+};
 
 export function GetBoardTileLocation(tileId: number): Vector {
     let tile = findEntitiesByName(TilesReverseLookup[tileId])[0];
