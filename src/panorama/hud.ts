@@ -176,12 +176,31 @@ Modlock.route("price_definition", (priceDefs) => {
     }
 });
 
+// Declared before the first route: a route's handler runs as soon as it is registered, and the
+// property_ownership one reads latestTurnState (a later declaration is a TDZ error in the layout script).
+let latestTurnState: TurnState | undefined;
+let latestPlayerStates: PanoramaPlayerState = {};
+let latestUiState: UIState = { type: "n/a" };
+let latestTaskQueue: TaskQueueState = { tasks: [] };
+let latestSession: SessionView | undefined = undefined;
+
 Modlock.route("property_ownership", (ownership: Record<PurchasableTiles, PropertyOwnership>) => {
     if (!ownership) return;
     for (let [key, property] of Object.entries(ownership)) {
         OnPropertyChanged(key as PurchasableTiles, property, ownership);
     }
+    // A landing's outcome (buy / rent / roll / nothing owed) follows the owner, so re-render it.
+    if (latestTurnState?.type === "landed") {
+        renderTurn(latestTurnState);
+    } else {
+        refreshCaps();
+    }
 });
+
+/** Title ownership for debt creditors; the route is the single source, nothing is mirrored. */
+function readOwnership(): OwnershipMap {
+    return (ReadRoute("property_ownership") as OwnershipMap | undefined) ?? {};
+}
 
 let latestAuction: AuctionState | undefined = undefined;
 
@@ -664,13 +683,7 @@ function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, own
         return;
     }
 
-    // default to -2 so the -1's coming in from unowned cause the handler to run
-    let currentOwner = existingPanel.GetAttributeInt("current_owner", -2);
-    if (value.owner !== currentOwner) {
-        existingPanel.RemoveClass(`Owner_${currentOwner}`);
-        existingPanel.AddClass(`Owner_${value.owner}`);
-        existingPanel.SetAttributeInt("current_owner", value.owner);
-    }
+    existingPanel.SwitchClass("owner", `Owner_${value.owner}`);
     const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
     const tileDef = TilesObj[tile] as PropertyDefinition | RailroadDefinition | UtilityDefinition;
     const group = getColourGroupInfo(tileDef, value.owner, id => ownership[id]);
@@ -720,12 +733,8 @@ function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, own
 }
 
 
-let latestTurnState: TurnState | undefined;
-let latestPlayerStates: PanoramaPlayerState = {};
-let latestUiState: UIState = { type: "n/a" };
-let latestTaskQueue: TaskQueueState = { tasks: [] };
-
 const CAP_CLASSES = [
+    "CanBuy",
     "CanTrade",
     "CanRenovateSell",
     "CanRenovateBuy",
@@ -734,6 +743,7 @@ const CAP_CLASSES = [
     "CanEndTurn",
     "CanRoll",
     "CanUseJailCard",
+    "ShowPay",
 ] as const;
 
 function setPayControlPanelState(container: Panel, canActivate: boolean, poor: boolean) {
@@ -935,7 +945,7 @@ function refreshTaskChrome() {
     const debtLine = $("#TaskDebtLine") as LabelPanel;
     const debtRaise = $("#TaskDebtRaise") as LabelPanel;
     const players = Object.values(latestPlayerStates);
-    const debt = (hasTask && task && latestTurnState) ? getDebt(latestTurnState, players, task) : undefined;
+    const debt = (hasTask && task && latestTurnState) ? getDebt(latestTurnState, players, readOwnership(), task) : undefined;
     const actor = actorPID !== undefined ? latestPlayerStates[actorPID] : undefined;
     if (debtLine && debtRaise) {
         if (debt && actor) {
@@ -1042,11 +1052,13 @@ function refreshCaps() {
         ui: latestUiState,
         player: capPlayer,
         players,
+        ownership: readOwnership(),
         task,
     });
-    const debt = getDebt(latestTurnState, players, task);
+    const debt = getDebt(latestTurnState, players, readOwnership(), task);
     const cantAfford = (!!debt && capPlayer.money < debt.amount) ||
-        (!task && latestTurnState.type === "jailed" && !latestTurnState.preRolled && capPlayer.money < 50);
+        (!task && latestTurnState.type === "jailed" && !latestTurnState.modifiers?.preRolled && capPlayer.money < 50);
+    root.SetHasClass("CanBuy", caps.buy);
     root.SetHasClass("CanTrade", caps.trade);
     root.SetHasClass("CanRenovateSell", caps.renovateSell);
     root.SetHasClass("CanRenovateBuy", caps.renovateBuy);
@@ -1065,7 +1077,9 @@ function refreshCaps() {
         cancelLabel.text = locale["monopolis_cancel"];
     }
 
-    const isRentOrJail = !task && (latestTurnState.type === "payrent" || latestTurnState.type === "jailed");
+    // Rent and tax use the pay button; the utility card's 10x rent (reason auxroll) pays from the card screen.
+    const isRentOrJail = !task && (latestTurnState.type === "jailed" ||
+        (latestTurnState.type === "landed" && (debt?.reason === "payrent" || debt?.reason === "tax")));
     const isPayDebtTask = !!task && task.type === "pay_debt";
     const payLabel = $("#payrentLabel") as LabelPanel;
     if (payLabel) {
@@ -1080,8 +1094,6 @@ function refreshCaps() {
                 price = debt.amount;
             } else if (!task && latestTurnState.type === "jailed") {
                 price = 50;
-            } else if (!task && latestTurnState.type === "payrent") {
-                price = latestTurnState.price;
             }
             if (price !== undefined) {
                 const amount = price.toFixed(0);
@@ -1092,6 +1104,9 @@ function refreshCaps() {
             }
         }
     }
+    // The pay button shows whenever a debt (or the jail fine) is on the table, even one that cannot be paid yet:
+    // it then sits disabled and red beside Trade / Bankrupt. caps.pay only enables it.
+    root.SetHasClass("ShowPay", isRentOrJail || isPayDebtTask);
     setPayControlState("PayRentButton", caps.pay, cantAfford && (isRentOrJail || isPayDebtTask));
     const isMortgageTask = !!task && task.type === "mortgage_decision";
     if (isMortgageTask) {
@@ -1113,7 +1128,7 @@ function refreshCaps() {
         useJailCardLabel.text = locale["usejailcard"];
     }
 
-    const isCardPay = latestTurnState.type === "card_result" || latestTurnState.type === "auxroll_result";
+    const isCardPay = latestTurnState.type === "card_result" || (latestTurnState.type === "landed" && debt?.reason === "auxroll");
     setPayControlState("CardResultButton", caps.pay || caps.acknowledge, cantAfford && isCardPay);
     refreshTaskChrome();
 }
@@ -1127,14 +1142,8 @@ Modlock.route("task_queue", (queue: TaskQueueState | undefined) => {
 Modlock.route("ui_state", (state: UIState) => {
     if (!state) return;
     latestUiState = state;
-    let currentState = $.GetContextPanel().GetAttributeString("currentuistate", "undefined");
-    $.Msg("UI Listener", currentState, state);
-    if (currentState !== "undefined") {
-        $.GetContextPanel().RemoveClass(currentState);
-    }
-    let type = "UI" + state.type.replace("/", "");
-    $.GetContextPanel().AddClass(type);
-    $.GetContextPanel().SetAttributeString("currentuistate", type);
+    $.Msg("UI Listener", state);
+    $.GetContextPanel().SwitchClass("uiState", "UI" + state.type.replace("/", ""));
     refreshCaps();
 });
 
@@ -1184,25 +1193,55 @@ function hideRepairsBreakdown() {
     ($("#CardRepairsBreakdown") as Panel).AddClass("Hidden");
 }
 
+/**
+ * What a landed turn resolves to right now. It has no stored outcome: resolveLanding follows the title's
+ * owner, so it changes live with a trade, a mortgage or a purchase. A tax tile is a landed turn too and
+ * resolves to rent owed to the bank.
+ *
+ * The HUD reads a turn in two ways. Buttons follow allowedActions (the Can* / ShowPay classes in
+ * refreshCaps). Panels (dice, card screen) follow the state itself: the root carries the turn's real type
+ * (turnType: diceroll, card_prompt, card_result, jailed, ...) and, for a landed turn, the outcome kind
+ * (landing: landing_buy / landing_free / landing_roll / landing_rent, plus landing_aux for the utility card's 10x rent).
+ */
+function landingOf(turn: TurnState): LandingOutcome | undefined {
+    if (turn.type !== "landed") return undefined;
+    const players = Object.values((ReadRoute("player_state") as PanoramaPlayerState | undefined) ?? latestPlayerStates);
+    return resolveLanding(turn, players, readOwnership());
+}
+
+/** A jailed player's last roll stays up on their end-turn screen. */
+function showJailDice(turnState: TurnState, playerState: PanoramaPlayerState[PlayerID] | undefined) {
+    $.Msg(playerState);
+    if (!playerState) return;
+    if (playerState.jailed > 0 && playerState.jailed < 3) {
+        $.GetContextPanel().AddClass("JailDice");
+        const diceRolls = turnState.rolls;
+        ($("#dice1") as LabelPanel).text = diceRolls[diceRolls.length - 1].dice1.toFixed(0);
+        ($("#dice2") as LabelPanel).text = diceRolls[diceRolls.length - 1].dice2.toFixed(0);
+    }
+}
+
 Modlock.route("current_turn", (turnState: TurnState) => {
     $.Msg("CurrentTurn", turnState);
     if (!turnState) return;
     latestTurnState = turnState;
-    let currentState = $.GetContextPanel().GetAttributeString("currentstate", "undefined");
-    $.Msg(currentState, "|", turnState.type);
+    renderTurn(turnState);
+});
 
-    if (currentState !== "undefined") {
-        $.GetContextPanel().RemoveClass(currentState);
-    }
-    
+function renderTurn(turnState: TurnState) {
+    const landing = landingOf(turnState);
+    // The utility card's 10x rent: paid from the card screen, with the extra roll's dice up.
+    const isAuxResult = landing?.kind === "rent" && landing.aux;
+    $.Msg(turnState.type, landing ? "->" + landing.kind : "");
+
     $.GetContextPanel().SwitchClass("turnType", turnState.type);
-    $.GetContextPanel().SetAttributeString("currentstate", turnState.type);
+    $.GetContextPanel().SwitchClass("landing", landing ? `landing_${landing.kind}` : "landing_none");
+    $.GetContextPanel().SetHasClass("landing_aux", isAuxResult);
 
     let currentTurn = $.GetContextPanel().GetAttributeInt("currentturn", -1);
     if (turnState.pID !== currentTurn) {
         $.GetContextPanel().RemoveClass("JailDice");
-        $.GetContextPanel().RemoveClass(`Turn_${currentTurn}`);
-        $.GetContextPanel().AddClass(`Turn_${turnState.pID}`);
+        $.GetContextPanel().SwitchClass("turnPlayer", `Turn_${turnState.pID}`);
         $.GetContextPanel().SetAttributeInt("currentturn", turnState.pID);
         $(`#MoneyTable_${currentTurn}`)?.RemoveClass("CurrentTurn");
         $(`#MoneyTable_${turnState.pID}`).AddClass("CurrentTurn");
@@ -1212,7 +1251,9 @@ Modlock.route("current_turn", (turnState: TurnState) => {
     let isDoubles = (diceRolls.length > 0 && diceRolls.length < 3 && diceRolls[diceRolls.length - 1].dice1 === diceRolls[diceRolls.length - 1].dice2);
 
     try {
-        if (!isDoubles && (turnState.type === "endturn" || turnState.type === "unowned" || turnState.type === "payrent")) {
+        // Nothing left to walk: the turn is over, or the landing is a buy / nothing owed / plain rent.
+        const landingSettled = !!landing && (landing.kind !== "roll" && !isAuxResult);
+        if (!isDoubles && (turnState.type === "endturn" || landingSettled)) {
             $.Msg("Attempting to cancel movement due to turn being over");
             let movementSchedule = $.GetContextPanel().GetAttributeInt("movementSchedule", -1);
             if (movementSchedule > -1) {
@@ -1221,9 +1262,11 @@ Modlock.route("current_turn", (turnState: TurnState) => {
         }
     } catch {}
 
-    if (turnState.type === "diceroll" || turnState.type === "auxroll_result") {
-        ($("#dice1") as LabelPanel).text = turnState.dice1.toFixed(0);
-        ($("#dice2") as LabelPanel).text = turnState.dice2.toFixed(0);
+    const shownDice = turnState.type === "diceroll" ? turnState
+        : isAuxResult ? turnState.modifiers?.auxRoll : undefined;
+    if (shownDice) {
+        ($("#dice1") as LabelPanel).text = shownDice.dice1.toFixed(0);
+        ($("#dice2") as LabelPanel).text = shownDice.dice2.toFixed(0);
         if (isDoubles) {
             ($("#endturnLabel") as LabelPanel).text = locale["reroll"];
         } else {
@@ -1233,7 +1276,7 @@ Modlock.route("current_turn", (turnState: TurnState) => {
     const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
     let playerState = playerStates[turnState.pID];
 
-    switch(turnState.type) {
+    switch (turnState.type) {
         case "start":
             let moneyContainer = $("#MoneyTable");
             if (moneyContainer.BHasClass("Hidden")) {
@@ -1245,6 +1288,7 @@ Modlock.route("current_turn", (turnState: TurnState) => {
             }
             break;
         case "postgame":
+            if (turnState.type !== "postgame") break;
             const spotlightContainer = $("#MVPHeroSpotlight");
             spotlightContainer.AddClass("ShowingHero");
             spotlightContainer.SwitchClass("hero", turnState.winner_hero);
@@ -1255,16 +1299,11 @@ Modlock.route("current_turn", (turnState: TurnState) => {
             }
             ($("#MVPHeroLogo") as CitadelHeroLogoPanel).heroid = playerState.heroId;
             break;
-        case "unowned":
-            $("#buypropertyLabel").SetDialogVariable("property", locale[`tile_${turnState.property}`]);
-            break;
-        case "payrent":
-            $("#payrentLabel").SetDialogVariableInt("price", turnState.price);
-            break;
         case "jailed":
             $("#payrentLabel").SetDialogVariableInt("price", 50);
             break;
         case "card_prompt":
+            if (turnState.type !== "card_prompt") break;
             let imageUrl: string;
             switch (turnState.deck) {
                 case "chance":
@@ -1278,16 +1317,28 @@ Modlock.route("current_turn", (turnState: TurnState) => {
             ($("#CardDeckType") as LabelPanel).text = locale[`deck_${turnState.deck}`];
             break;
         case "card_result":
-        case "auxroll_result":
-            if (turnState.type === "card_result") {
-                ($("#CardDeckType") as LabelPanel).text = locale[`deck_${turnState.deck}`];
+        case "landed": {
+            if (turnState.type === "landed") {
+                if (landing?.kind === "buy") {
+                    $("#buypropertyLabel").SetDialogVariable("property", locale[`tile_${turnState.property}`]);
+                    break;
+                }
+                if (landing?.kind === "free") {
+                    showJailDice(turnState, playerState);
+                    break;
+                }
+                // Rent: the label and amount come from getDebt in refreshCaps.
+                if (landing?.kind === "rent" && !landing.aux) break;
             }
-            let colourClass = "";
-            $("#CardResultButton").RemoveClass("green");
-            $("#CardResultButton").RemoveClass("red");
+            // card_result shows its own card; the utility card's roll and 10x rent show the teleport card that started the move.
+            const shown = turnState.type === "card_result" ? turnState : turnState.modifiers?.teleport;
+            if (!shown) break;
+            const auxDebt = isAuxResult ? getDebt(turnState, Object.values(playerStates ?? latestPlayerStates), readOwnership()) : undefined;
+            ($("#CardDeckType") as LabelPanel).text = locale[`deck_${shown.deck}`];
+            let colourClass = "cardColour_none";
 
             // Set colours
-            switch(turnState.card.type) {
+            switch(shown.card.type) {
                 case "money_gain":
                 case "money_gain_others":
                 case "fuckjail":
@@ -1300,50 +1351,50 @@ Modlock.route("current_turn", (turnState: TurnState) => {
                     colourClass = "red";
                     break;
                 case "teleport_category":
-                    if (turnState.type === "auxroll_result") {
+                    if (isAuxResult) {
                         colourClass = "red";
                     }
                     break;
             }
             let text: string;
-            if (turnState.type === "auxroll_result") {
+            if (isAuxResult) {
                 text = locale["payrent"];
             } else {
-                text = locale["card_" + turnState.card.type];
+                text = locale["card_" + shown.card.type];
             }
-            let resultText = locale[turnState.card.text];
+            let resultText = locale[shown.card.text];
             // Functional logic
-            switch(turnState.card.type) {
+            switch(shown.card.type) {
                 case "money_gain":
                 case "money_gain_others":
                 case "money_lose":
                 case "money_lose_others":
-                    resultText = resultText.replaceAll("{d:value}", turnState.card.value.toFixed(0));
-                    text = text.replaceAll("{d:value}", turnState.card.value.toFixed(0));
-                    if (turnState.card.type === "money_lose_others" || turnState.card.type === "money_gain_others") {
+                    resultText = resultText.replaceAll("{d:value}", shown.card.value.toFixed(0));
+                    text = text.replaceAll("{d:value}", shown.card.value.toFixed(0));
+                    if (shown.card.type === "money_lose_others" || shown.card.type === "money_gain_others") {
                         let aliveOthers = Object.values(playerStates).filter(player => player.pID !== turnState.pID && player.alive);
-                        const value = turnState.card.value * aliveOthers.length;
+                        const value = shown.card.value * aliveOthers.length;
                         resultText = resultText.replaceAll("{d:total}", value.toFixed(0));
                         text = text.replaceAll("{d:total}", value.toFixed(0));
                     }
                     break;
                 case "repairs": {
-                    resultText = resultText.replaceAll("{d:house}", turnState.card.house.toFixed(0))
-                                        .replaceAll("{d:hotel}", turnState.card.hotel.toFixed(0));
+                    resultText = resultText.replaceAll("{d:house}", shown.card.house.toFixed(0))
+                                        .replaceAll("{d:hotel}", shown.card.hotel.toFixed(0));
                     if (!isRepairsCardResult(turnState)) break;
                     text = text.replaceAll("{d:value}", turnState.repairs.amount.toFixed(0));
                     break;
                 }
                 case "teleport":
-                    resultText = resultText.replaceAll("{s:dest}", locale["tile_" + turnState.card.dest]);
+                    resultText = resultText.replaceAll("{s:dest}", locale["tile_" + shown.card.dest]);
                     break;
                 case "teleport_relative":
-                    resultText = resultText.replaceAll("{d:value}", Math.abs(turnState.card.value).toFixed(0));
-                    text = text.replaceAll("{d:value}", Math.abs(turnState.card.value).toFixed(0));
+                    resultText = resultText.replaceAll("{d:value}", Math.abs(shown.card.value).toFixed(0));
+                    text = text.replaceAll("{d:value}", Math.abs(shown.card.value).toFixed(0));
                     break;
                 case "teleport_category":
-                    if (turnState.type === "auxroll_result") {
-                        text = text.replaceAll("{d:price}", turnState.value.toFixed(0));
+                    if (isAuxResult) {
+                        text = text.replaceAll("{d:price}", (auxDebt?.amount ?? 0).toFixed(0));
                     }
             }
             
@@ -1355,23 +1406,16 @@ Modlock.route("current_turn", (turnState: TurnState) => {
                 hideRepairsBreakdown();
             }
             
-            if (colourClass !== "") {
-                $("#CardResultButton").AddClass(colourClass);
-            }
+            $("#CardResultButton").SwitchClass("cardColour", colourClass);
             break;
+        }
         case "endturn":
-            $.Msg(playerState);
-            if (playerState.jailed > 0 && playerState.jailed < 3) {
-                $.GetContextPanel().AddClass("JailDice");
-                let diceRolls = turnState.rolls;
-                ($("#dice1") as LabelPanel).text = diceRolls[diceRolls.length - 1].dice1.toFixed(0);
-                ($("#dice2") as LabelPanel).text = diceRolls[diceRolls.length - 1].dice2.toFixed(0);
-            }
+            showJailDice(turnState, playerState);
             break;
     }
 
     refreshCaps();
-});
+}
 
 
 function RollDice() {
@@ -1619,7 +1663,6 @@ function RemoveHouse(tile: PurchasableTiles) {
 // this player finished, Phase_ingame / Phase_spectating -> the board HUD (spectators get no buttons).
 // ---------------------------------------------------------------------------------------------
 
-let latestSession: SessionView | undefined = undefined;
 
 const PHASE_LABEL: Record<SessionPhase, string> = {
     pregame: "In lobby",
@@ -1631,12 +1674,12 @@ const PHASE_LABEL: Record<SessionPhase, string> = {
 /** Clears what the last match left on the HUD, so a player back in the lobby doesn't see its turn state. */
 function ResetMatchHud() {
     const root = $.GetContextPanel();
-    const currentState = root.GetAttributeString("currentstate", "undefined");
-    if (currentState !== "undefined") root.RemoveClass(currentState);
     root.SwitchClass("turnType", "lobby");
-    root.SetAttributeString("currentstate", "undefined");
-    const currentTurn = root.GetAttributeInt("currentturn", -1);
-    root.RemoveClass(`Turn_${currentTurn}`);
+    root.SwitchClass("landing", "landing_none");
+    root.RemoveClass("landing_aux");
+    // Switch to "none" rather than removing by hand: SwitchClass remembers the slot's value and would not
+    // add the same Turn_<pID> back after a manual remove.
+    root.SwitchClass("turnPlayer", "Turn_none");
     root.RemoveClass("JailDice");
     root.SetAttributeInt("currentturn", -1);
     $("#MoneyTable").AddClass("Hidden");

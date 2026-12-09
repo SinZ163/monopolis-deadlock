@@ -87,7 +87,7 @@
                 <Panel id="PropertyColour" />
                 <Label id="PropertyName" />
                 <Label id="PropertyStatus" />
-                <Button id="BuyHouse">
+                <Button id="BuyHouse" class="OnCanRenovateBuy">
                     <Label text="+" />
                 </Button>
                 <Button id="SellHouse">
@@ -151,63 +151,63 @@
                     <Label id="TaskRemaining" class="Hidden" />
                     <Label id="TaskPausedNote" class="Hidden" />
                 </Panel>
-                <Panel id="DiceRoll" class="OnDiceroll OnAuxRollResult">
+                <Panel id="DiceRoll" class="OnDiceroll OnLandingAux">
                     <Label id="dice1" text="-1" />
                     <Label id="dice2" text="-1" />
                 </Panel>
             </Panel>
             <Panel id="BottomBar">
-                <Panel id="RollDiceButton" class="ButtonContainer green">
+                <Panel id="RollDiceButton" class="ButtonContainer green OnCanRoll">
                     <Button class="Choice" onactivate="RollDice()">
                         <Label text="Roll Dice" />
                     </Button>
                 </Panel>
-                <Panel id="BuyPropertyButton" class="ButtonContainer green OnUnowned">
+                <Panel id="BuyPropertyButton" class="ButtonContainer green OnCanBuy">
                     <Button class="Choice" onactivate="BuyProperty()">
                         <Label id="buypropertyLabel" text="Buy {s:property}" html="true" />
                     </Button>
                 </Panel>
-                <Panel id="AuctionButton" class="ButtonContainer red OnUnowned">
+                <Panel id="AuctionButton" class="ButtonContainer red OnCanBuy">
                     <Button class="Choice" onactivate="Auction()">
                         <Label text="Auction" />
                     </Button>
                 </Panel>
-                <Panel id="PayRentButton" class="ButtonContainer red">
+                <Panel id="PayRentButton" class="ButtonContainer red OnShowPay">
                     <Button class="Choice" onactivate="PayRent()">
                         <Label id="payrentLabel" text="Pay &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
                     </Button>
                 </Panel>
-                <Panel id="UseJailCardButton" class="ButtonContainer green">
+                <Panel id="UseJailCardButton" class="ButtonContainer green OnCanUseJailCard">
                     <Button class="Choice" onactivate="UseJailCard()">
                         <Label id="useJailCardLabel" text="Use Get Out of Jail Free" />
                     </Button>
                 </Panel>
-                <Panel id="EndturnButton" class="ButtonContainer red">
+                <Panel id="EndturnButton" class="ButtonContainer red OnCanEndTurn">
                     <Button class="Choice" onactivate="Endturn()">
                         <Label id="endturnLabel" text="End turn" />
                     </Button>
                 </Panel>
-                <Panel id="MortgageKeepButton" class="ButtonContainer green">
+                <Panel id="MortgageKeepButton" class="ButtonContainer green OnMortgageDecision">
                     <Button class="Choice" onactivate="MortgageChoice('keep')">
                         <Label id="mortgageKeepLabel" text="Keep mortgaged &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
                     </Button>
                 </Panel>
-                <Panel id="MortgageUnmortgageButton" class="ButtonContainer green">
+                <Panel id="MortgageUnmortgageButton" class="ButtonContainer green OnMortgageDecision">
                     <Button class="Choice" onactivate="MortgageChoice('unmortgage')">
                         <Label id="mortgageUnmortgageLabel" text="Unmortgage &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
                     </Button>
                 </Panel>
-                <Panel id="StartTradeButton" class="ButtonContainer green">
+                <Panel id="StartTradeButton" class="ButtonContainer green OnCanTrade">
                     <Button class="Choice" onactivate="StartTrade()">
                         <Label id="startTradeLabel" text="Start Trade" />
                     </Button>
                 </Panel>
-                <Panel id="BankruptButton" class="ButtonContainer red">
+                <Panel id="BankruptButton" class="ButtonContainer red OnCanBankrupt OnUIbankrupt_confirm">
                     <Button class="Choice" onactivate="Bankrupt()">
                         <Label id="bankruptLabel" text="Bankrupt" />
                     </Button>
                 </Panel>
-                <Panel id="CancelBankruptButton" class="ButtonContainer">
+                <Panel id="CancelBankruptButton" class="ButtonContainer OnUIbankrupt_confirm">
                     <Button class="Choice" onactivate="CancelBankrupt()">
                         <Label id="cancelBankruptLabel" text="Cancel" />
                     </Button>
@@ -276,10 +276,10 @@
                 </Panel>
             </Panel>
             <Panel id="MoneyTable" />
-            <Panel id="PropertyManagement" />
-            <Panel id="CardScreen" class="OnCardPrompt OnCardResult OnAuxRollPrompt OnAuxRollResult">
+            <Panel id="PropertyManagement" class="OnCanRenovateSell" />
+            <Panel id="CardScreen" class="OnCardPrompt OnCardResult OnLandingRoll OnLandingAux">
                 <Label id="CardDeckType" />
-                <Panel id="CardResultBody" class="OnCardResult OnAuxRollPrompt OnAuxRollResult">
+                <Panel id="CardResultBody" class="OnCardResult OnLandingRoll OnLandingAux">
                     <Label id="CardResultText" html="true" />
                     <Panel id="CardRepairsBreakdown" class="Hidden">
                         <Label id="CardRepairsHouses" class="Hidden" html="true" />
@@ -293,12 +293,12 @@
                         <Label text="Draw Card" />
                     </Button>
                 </Panel>
-                <Panel id="AuxRollDiceButton" class="ButtonContainer green OnAuxRollPrompt">
+                <Panel id="AuxRollDiceButton" class="ButtonContainer green OnLandingRoll">
                     <Button class="Choice" onactivate="RollDice()">
                         <Label text="Roll Dice" />
                     </Button>
                 </Panel>
-                <Panel id="CardResultButton" class="ButtonContainer OnCardResult OnAuxRollResult">
+                <Panel id="CardResultButton" class="ButtonContainer OnCardResult OnLandingAux">
                     <Button class="Choice" onactivate="AcknowledgeCard()">
                         <Label id="CardResultButtonText" html="true" />
                     </Button>

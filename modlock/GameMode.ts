@@ -69,7 +69,7 @@ function localToWorld(origin: Vector, yawDeg: number, local: Vector): Vector {
 }
 
 // The shared file is a Panorama script, not an ES module with named exports.
-const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult } = globalThis.MonopolisCommon;
+const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding } = globalThis.MonopolisCommon;
 
 const TilesReverseLookup: Record<number,Tiles> = Object.fromEntries(Object.entries(TilesObj).map<[number, Tiles]>(val => [val[1].index, val[0] as Tiles]));
 
@@ -206,11 +206,21 @@ export class GameMode {
         const current = this.GetCurrentPlayerState();
         const pID = args[1] !== undefined && args[1] !== "" ? Number(args[1]) : current.pID;
         if (!Number.isFinite(pID)) {
-          console.log("Usage: monopolis_debug jail [pID]");
+          console.log("Usage: monopolis_debug jail [pID] [turns]");
+          return;
+        }
+        const jailTurns = args[2] !== undefined && args[2] !== "" ? Number(args[2]) : 3;
+        if (!Number.isFinite(jailTurns)) {
+          console.log("Usage: monopolis_debug jail [pID] [turns]");
           return;
         }
         if (pID === current.pID) {
           this.GotoJail();
+          if (jailTurns !== 3) {
+            const jailedNow = this.GetCurrentPlayerState();
+            jailedNow.jailed = jailTurns;
+            this.SavePlayer(jailedNow);
+          }
           this.StartTurn();
           console.log("Jailed current player", pID);
           return;
@@ -222,7 +232,7 @@ export class GameMode {
         }
         target.connection.player.watchMovement(false);
         target.connection.player.teleport(vector.at(0, 0, 500), {pitch: 0, yaw: 0, roll: 0});
-        target.jailed = 3;
+        target.jailed = jailTurns;
         target.location = -1;
         this.SavePlayer(target);
         console.log("Jailed player", pID, "(will prompt on their next turn)");
@@ -246,6 +256,14 @@ export class GameMode {
       }
       if (args[0] === "forfeit") {
         this.OnDebugForfeit(args.slice(1));
+        return;
+      }
+      if (args[0] === "caps") {
+        // Same getDebt / allowedActions the HUD runs (common.ts), evaluated for the turn player.
+        const turnPlayer = this.GetCurrentPlayerState();
+        const { debt, caps, task } = this.GetActionContext(turnPlayer);
+        const landing = turnPlayer.turnState.type === "landed" ? this.LandingOf(turnPlayer.turnState) : null;
+        print("caps", JSON.stringify({ turn: turnPlayer.turnState.type, pID: turnPlayer.pID, money: turnPlayer.money, debt: debt ?? null, landing, modifiers: turnPlayer.turnState.modifiers ?? null, task: task?.type ?? null, caps }));
         return;
       }
       if (args[0] === "owe") {
@@ -388,12 +406,14 @@ export class GameMode {
         const players = Object.values(this.playerState.GetAllValues());
         const task = this.GetQueueHead();
         const actor = this.GetActorPlayerState(current);
-        const debt = getDebt(current.turnState, players, task);
+        const ownership = this.propertyOwnership.GetAllValues();
+        const debt = getDebt(current.turnState, players, ownership, task);
         const caps = allowedActions({
             turn: current.turnState,
             ui,
             player: actor,
             players,
+            ownership,
             task,
         });
         return { ui, players, debt, caps, actor, task };
@@ -721,7 +741,7 @@ export class GameMode {
     AcknowledgeCard(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
         if (!this.CanActFor(player, current)) {return;}
-        if (current.turnState.type !== "auxroll_result" && current.turnState.type !== "card_result") {return;}
+        if (current.turnState.type !== "landed" && current.turnState.type !== "card_result") {return;}
         const { ui, debt, caps } = this.GetActionContext(current);
         if (!caps.pay && !caps.acknowledge) {
             if (debt && ui.type === "n/a") {
@@ -729,16 +749,12 @@ export class GameMode {
             }
             return;
         }
-        if (current.turnState.type === "auxroll_result") {
-            current.money -= current.turnState.value;
-            let propertyOwnership = this.propertyOwnership.GetValue(TilesReverseLookup[current.location] as PurchasableTiles);
-            let owner = this.playerState.GetValue(tostring(propertyOwnership.owner));
-            owner.money += current.turnState.value;
-            this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
-            this.SavePlayer(current);
-            this.SavePlayer(owner);
+        if (current.turnState.type === "landed") {
+            // The utility card's 10x rent is paid from the card screen.
+            if (caps.pay) this.PayLandedRent(current, current.turnState);
             return;
         }
+        const result = current.turnState;
         let card = current.turnState.card;
         switch(card.type) {
             case "jail":
@@ -774,8 +790,8 @@ export class GameMode {
                 this.SavePlayer(current);
                 break;
             case "repairs": {
-                if (!isRepairsCardResult(current.turnState)) break;
-                const repairsDue = current.turnState.repairs.amount;
+                if (!isRepairsCardResult(result)) break;
+                const repairsDue = result.repairs.amount;
                 if (repairsDue > 0) {
                     current.money -= repairsDue;
                     this.SavePlayer(current);
@@ -783,10 +799,11 @@ export class GameMode {
                 break;
             }
             case "teleport":
-                this.MoveForwardToLocation(TilesObj[card.dest].index);
+                this.StartCardMove(current, TilesObj[card.dest].index);
                 return;
-            case "teleport_category":
-                let destinations = Object.values(TilesObj).filter(row => row.type === (card as TeleportCategoryCardAction).dest);
+            case "teleport_category": {
+                const category = card.dest;
+                let destinations = Object.values(TilesObj).filter(row => row.type === category);
                 destinations.sort((a,b) => a.index - b.index);
                 let dest = destinations[0];
                 for (let destination of destinations) {
@@ -795,16 +812,50 @@ export class GameMode {
                         break;
                     }
                 }
-                this.MoveForwardToLocation(dest.index);
+                this.StartCardMove(current, dest.index, { teleport: { category, deck: result.deck, card } });
                 return;
+            }
             case "teleport_relative":
-                if (card.value >= 0)
-                    this.MoveForwardToLocation(current.location + card.value);
-                else
-                    this.MoveBackwardToLocation(current.location + card.value);
+                this.StartCardMove(current, current.location + card.value, undefined, card.value < 0);
                 return;
         }
-        this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+        this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: result.rolls});
+    }
+    /**
+     * A card moves the player: switch to moving first so the card cannot be acknowledged again while
+     * the hero walks (that re-ran the move and could pay GO twice), and carry the move's modifiers to
+     * the landing (FoundHero).
+     */
+    private StartCardMove(current: ServerPlayerState & { turnState: TurnState }, location: number, modifiers?: TurnModifiers, backwards = false): void {
+        const destination = ((location % 40) + 40) % 40;
+        const moving: MovingState = { pID: current.pID, type: "moving", rolls: current.turnState.rolls, destination };
+        if (modifiers) moving.modifiers = modifiers;
+        this.net.SetTableValue("misc", "current_turn", moving);
+        if (backwards) {
+            this.MoveBackwardToLocation(location);
+        } else {
+            this.MoveForwardToLocation(location);
+        }
+    }
+    private LandingOf(turn: LandedState): LandingOutcome {
+        return resolveLanding(turn, Object.values(this.playerState.GetAllValues()), this.propertyOwnership.GetAllValues());
+    }
+    /** Pay the rent a landed turn resolves to, to the title's current owner, then end the turn. Callers check caps.pay. */
+    private PayLandedRent(current: ServerPlayerState & { turnState: TurnState }, turn: LandedState): void {
+        const outcome = this.LandingOf(turn);
+        if (outcome.kind !== "rent") {
+            print("PayLandedRent: nothing owed", turn.property, JSON.stringify(outcome));
+            return;
+        }
+        current.money -= outcome.amount;
+        this.SavePlayer(current);
+        if (outcome.creditor !== -1) {
+            // A tax tile is rent owed to the bank: the money leaves the player and goes nowhere.
+            const owner = this.playerState.GetValue(tostring(outcome.creditor));
+            owner.money += outcome.amount;
+            this.SavePlayer(owner);
+        }
+        this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: turn.rolls});
     }
     DrawCard(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
@@ -828,7 +879,6 @@ export class GameMode {
                 rolls: current.turnState.rolls,
                 deck: current.turnState.deck,
                 card,
-                potentialBankrupt: -1,
                 repairs: getRepairsAssessment(card, current.pID, this.propertyOwnership.GetAllValues()),
             }
             : {
@@ -837,7 +887,6 @@ export class GameMode {
                 rolls: current.turnState.rolls,
                 deck: current.turnState.deck,
                 card,
-                potentialBankrupt: -1,
             };
         this.net.SetTableValue("misc", "current_turn", result);
     }
@@ -1073,9 +1122,12 @@ export class GameMode {
         let current = this.GetCurrentPlayerState();
         if (!this.CanActFor(player, current)) {return;}
         if (this.IsQueueBusy()) { print("StartAuction rejected: task queue is not empty"); return; }
-        if (current.turnState.type !== "unowned") {return;}
+        if (current.turnState.type !== "landed") {return;}
+        if (!this.GetActionContext(current).caps.buy) {return;}
+        // caps.buy is only on for an unowned title; a tax tile is never buyable.
+        const property = current.turnState.property as PurchasableTiles;
 
-        this.StartAuctionTask(current.turnState.property, current.pID, current.turnState.rolls);
+        this.StartAuctionTask(property, current.pID, current.turnState.rolls);
         return;
     }
     
@@ -1496,7 +1548,7 @@ export class GameMode {
         if (!this.CanActFor(player, current)) {return;}
 
         let turnState = this.net.GetTableValue("misc", "current_turn");
-        if (turnState.type !== "jailed" && turnState.type !== "payrent") return;
+        if (turnState.type !== "jailed" && turnState.type !== "landed") return;
 
         const { ui, caps } = this.GetActionContext(current);
         if (!caps.pay) {
@@ -1511,7 +1563,7 @@ export class GameMode {
             this.SavePlayer(current);
             this.LeaveJail();
             current = this.GetCurrentPlayerState();
-            if (turnState.preRolled) {
+            if (turnState.modifiers?.preRolled) {
                 let diceRoll = turnState.rolls.pop();
                 if (!diceRoll) throw new Error("Why is there no dice roll?");
                 this.net.SetTableValue("misc", "current_turn", {type: "diceroll", dice1: diceRoll.dice1, dice2: diceRoll.dice2, pID: current.pID, rolls: current.turnState.rolls});
@@ -1522,17 +1574,10 @@ export class GameMode {
             return;
         }
 
-        let tile = TilesObj[turnState.property];
-        // need this check because it may be tax which has no owner
-        if (this.IsPurchasableTile(tile)) {
-            let propertyState = this.propertyOwnership.GetValue(tile.id);
-            let owner = this.playerState.GetValue(tostring(propertyState.owner));
-            owner.money += turnState.price;
-            this.SavePlayer(owner);
+        if (turnState.type === "landed") {
+            this.PayLandedRent(current, turnState);
+            return;
         }
-        current.money -= turnState.price;
-        this.SavePlayer(current);
-        this.net.SetTableValue("misc", "current_turn", {pID: current.pID, rolls: current.turnState.rolls, type: "endturn"});
     }
     UseJailCard(player: Player, args: string): void {
         let current = this.GetCurrentPlayerState();
@@ -1552,7 +1597,7 @@ export class GameMode {
         this.SavePlayer(current);
         this.LeaveJail();
         current = this.GetCurrentPlayerState();
-        if (turnState.preRolled) {
+        if (turnState.modifiers?.preRolled) {
             let diceRoll = turnState.rolls.pop();
             if (!diceRoll) throw new Error("Why is there no dice roll?");
             this.net.SetTableValue("misc", "current_turn", {type: "diceroll", dice1: diceRoll.dice1, dice2: diceRoll.dice2, pID: current.pID, rolls: current.turnState.rolls});
@@ -1569,11 +1614,12 @@ export class GameMode {
         if (this.IsQueueBusy()) { print("PurchaseProperty rejected: task queue is not empty"); return; }
 
         let turnState = this.net.GetTableValue("misc", "current_turn");
-        if (turnState.type !== "unowned") return;
+        if (turnState.type !== "landed") return;
+        if (!this.GetActionContext(current).caps.buy) return;
 
         let tile = TilesObj[turnState.property];
-        let propertyState = this.propertyOwnership.GetValue(turnState.property);
         if (!this.IsPurchasableTile(tile)) return;
+        let propertyState = this.propertyOwnership.GetValue(tile.id);
 
         if (current.money < tile.purchasePrice) {
             toast(current.connection.player, "#monopolis_broke");
@@ -1689,7 +1735,7 @@ export class GameMode {
         }
         this.StartTurn();
     }
-    // TEMP TEST: same setup as StartAuction, minus the "unowned" turn check, on a random unowned property.
+    // TEMP TEST: same setup as StartAuction, minus the landed turn check, on a random unowned property.
     private StartRandomAuctionForTesting(): void {
         const candidates = Object.values(TilesObj).filter(tile => this.IsPurchasableTile(tile) && this.propertyOwnership.GetValue(tile.id).owner === -1) as Array<PropertyDefinition|RailroadDefinition|UtilityDefinition>;
         if (candidates.length === 0) {
@@ -1701,7 +1747,7 @@ export class GameMode {
         const starter = 0;
         print("TEST auction: auctioning", tile.id, "starting with player", starter);
 
-        this.net.SetTableValue("misc", "current_turn", {type: "unowned", pID: starter, rolls: [], property: tile.id});
+        this.net.SetTableValue("misc", "current_turn", {type: "landed", pID: starter, rolls: [], property: tile.id});
         this.StartAuctionTask(tile.id, starter, []);
     }
     private RandomiseOwnershipForTesting(): void {
@@ -1795,7 +1841,7 @@ export class GameMode {
                 let indicatorSpot = (10 + i) % 40;
                 indicators[TilesReverseLookup[indicatorSpot]] = i;
             }
-            this.net.SetTableValue("misc", "current_turn", {type: "jailed", pID: current.pID, rolls: current.turnState.rolls, indicators, preRolled});
+            this.net.SetTableValue("misc", "current_turn", {type: "jailed", pID: current.pID, rolls: current.turnState.rolls, indicators, ...(preRolled ? {modifiers: {preRolled: true as const}} : {})});
         } else {
             let currentPos = current.connection.player.pawn()!.position;
             let currentAngles = current.connection.player.pawn()!.cameraAngles;
@@ -1833,11 +1879,10 @@ export class GameMode {
             [dice1,dice2] = args.split(" ").map(val => Number(val));
         }
 
-        if (current.turnState.type === "auxroll_prompt") {
-            let propertyState = this.propertyOwnership.GetValue(TilesReverseLookup[current.location] as PurchasableTiles);
-            // TODO: Make more generic
-            let value = 10 * (dice1 + dice2);
-            this.net.SetTableValue("misc", "current_turn", {type: "auxroll_result", pID: current.pID, rolls: current.turnState.rolls, card: current.turnState.card, dice1, dice2, value, potentialBankrupt: propertyState.owner})
+        if (current.turnState.type === "landed") {
+            // The utility card's extra roll (caps.roll is only on for that landing): rent is now 10x it (resolveLanding).
+            const landed = current.turnState;
+            this.net.SetTableValue("misc", "current_turn", {...landed, modifiers: {...landed.modifiers, auxRoll: {dice1, dice2}}});
             return;
         }
         current.turnState.rolls = [...current.turnState.rolls, {dice1,dice2}];
@@ -1947,86 +1992,31 @@ export class GameMode {
         let current = this.GetCurrentPlayerState();
         let property = TilesReverseLookup[current.location];
         let tile = TilesObj[property];
-        print("Found hero");
-        DeepPrintTable(current);
-        print(property);
+        const turn = current.turnState;
+        // Move-scoped modifiers come only from a card move (moving); a dice move starts with none.
+        const teleport = turn.type === "moving" ? turn.modifiers?.teleport : undefined;
+        print("Found hero", current.pID, property, turn.type, teleport ? teleport.category : "");
         if (this.IsPurchasableTile(tile)) {
-            let propertyState = this.propertyOwnership.GetValue(tile.id);
-            DeepPrintTable(this.propertyOwnership);
-            DeepPrintTable(propertyState);
-            // Owned property that isn't current player and it isn't mortgaged (-1)
-            if (propertyState.owner > -1 && propertyState.owner !== current.pID && propertyState.houseCount >= 0) {
-                print("Well you need to pay up now");
-                const price = this.CalculateRent(tile, current, propertyState);
-                DeepPrintTable({price, current, a:Number.isNaN(price)});
-                if (Number.isNaN(price) && current.turnState.type === "card_result") {
-                    this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "auxroll_prompt", rolls: current.turnState.rolls, card: current.turnState.card});
-                } else {
-                    this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "payrent", rolls: current.turnState.rolls, property: tile.id, price, potentialBankrupt: propertyState.owner});
-                }
-            }
-            else if (propertyState.owner === -1) {
-                this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "unowned", rolls: current.turnState.rolls, property: tile.id});
+            const landed: LandedState = { pID: current.pID, type: "landed", rolls: turn.rolls, property: tile.id };
+            if (teleport) landed.modifiers = { teleport };
+            const outcome = this.LandingOf(landed);
+            print("Landed", tile.id, JSON.stringify(outcome));
+            if (outcome.kind === "free") {
+                // Own / mortgaged title: nothing to decide, so the landing resolves straight to end turn.
+                this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: turn.rolls});
             } else {
-                // owner exists but either current player owns it or its mortgaged. skip to endturn state
-                this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
+                this.net.SetTableValue("misc", "current_turn", landed);
             }
         } else if (tile.type === "tax") {
-            this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "payrent", rolls: current.turnState.rolls, property: tile.id, price: tile.cost, potentialBankrupt: -1});
+            // Income / Luxury Tax: landed, resolving to rent owed to the bank (resolveLanding).
+            this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "landed", rolls: turn.rolls, property: tile.id});
         } else if (tile.type === "card") {
-            this.net.SetTableValue("misc", "current_turn", {type: "card_prompt", pID: current.pID, rolls: current.turnState.rolls, deck: tile.deck});
+            this.net.SetTableValue("misc", "current_turn", {type: "card_prompt", pID: current.pID, rolls: turn.rolls, deck: tile.deck});
         } else if (tile.id === "gotojail") {
             this.GotoJail();
         } else {
             this.SavePlayer(current);
-            this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: current.turnState.rolls});
-        }
-    }
-
-    public CalculateRent(tile: PropertyDefinition | UtilityDefinition | RailroadDefinition, current: PlayerState, propertyState: PropertyOwnership): number {
-        DeepPrintTable({tile, current, propertyState});
-        let turnState = this.net.GetTableValue("misc", "current_turn");
-        if (propertyState.houseCount === -1) { 
-            return 0;
-        }
-        const group = getColourGroupInfo(tile, propertyState.owner, id => this.propertyOwnership.GetValue(id));
-        if (tile.type === "property") {
-            DeepPrintTable(group);
-            print(group.isMonopoly);
-            if (group.isMonopoly) {
-                switch(propertyState.houseCount) {
-                    case 5:
-                        return tile.hotelPrice;
-                    case 4:
-                        return tile.house4Price;
-                    case 3:
-                        return tile.house3Price;
-                    case 2:
-                        return tile.house2Price;
-                    case 1:
-                        return tile.house1Price;
-                    case 0:
-                        return tile.rentPrice * 2;
-                }
-            }
-            return tile.rentPrice;
-        }
-        else if (tile.type === "railroad") {
-            let price = tile.prices[group.ownedCount - 1];
-            if (turnState.type === "card_result" && turnState.card.type === "teleport_category") {
-                return price * 2;
-            }
-            return price;
-        } else {
-            DeepPrintTable({turnState});
-            if (turnState.type === "diceroll") {
-                let diceSum = turnState.dice1 + turnState.dice2;
-                return tile.multipliers[group.ownedCount - 1] * diceSum;
-            } else if (turnState.type === "card_result") {
-                return NaN;
-            } else {
-                throw "wtf why is it not diceroll state";
-            }
+            this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: turn.rolls});
         }
     }
 
@@ -2186,7 +2176,7 @@ export class GameMode {
 
         const isTurnPayer = official?.pID === leaver;
         if (isTurnPayer && official) {
-            const turnDebt = getDebt(official, players);
+            const turnDebt = getDebt(official, players, this.propertyOwnership.GetAllValues());
             if (turnDebt && turnDebt.creditor >= 0) {
                 const creditorState = this.playerState.GetValue(tostring(turnDebt.creditor));
                 if (creditorState?.alive) {
@@ -2224,8 +2214,8 @@ export class GameMode {
     }
 
     /**
-     * Tools: put a player on a payrent turn so forfeit / bankrupt can be tested
-     * against a player or bank debt. Usage: monopolis_debug owe <debtor> <creditor|-1|bank> [price] [property]
+     * Tools: put a player on a landed turn owing rent to another player, or to the bank on a tax tile, so
+     * forfeit / bankrupt can be tested against a player or bank debt. Usage: monopolis_debug owe <debtor> <creditor|-1|bank> [price] [property]
      */
     private OnDebugOwe(args: string[]): void {
         const debtorID = Number(args[0]);
@@ -2240,7 +2230,21 @@ export class GameMode {
             return;
         }
         const price = args[2] !== undefined && args[2] !== "" ? Number(args[2]) : 50;
-        const property = (args[3] && args[3] !== "" ? args[3] : (creditor === -1 ? "tax1" : "brown1")) as PurchasableTiles;
+        const property = (args[3] && args[3] !== "" ? args[3] : (creditor === -1 ? "tax1" : "brown1")) as PricedTiles;
+        // The creditor is derived from the tile: a title is owed to its owner, a tax tile to the bank.
+        const propertyTile = TilesObj[property];
+        if (!propertyTile) {
+            print("owe: unknown property", property);
+            return;
+        }
+        if (creditor === -1 && propertyTile.type !== "tax") {
+            print("owe: a bank debt needs a tax tile (e.g. tax1), got", property);
+            return;
+        }
+        if (creditor !== -1 && !this.IsPurchasableTile(propertyTile)) {
+            print("owe: a player debt needs a title, got", property);
+            return;
+        }
         const debtor = this.playerState.GetValue(tostring(debtorID));
         if (!debtor || !debtor.alive) {
             print("owe: no alive debtor", debtorID);
@@ -2254,15 +2258,24 @@ export class GameMode {
             }
         }
         const official = this.net.GetTableValue("misc", "current_turn");
-        this.net.SetTableValue("misc", "current_turn", {
-            type: "payrent",
-            pID: debtor.pID,
-            rolls: official?.rolls ?? [],
-            property,
-            price,
-            potentialBankrupt: creditor,
-        });
-        print("owe", "debtor", debtor.pID, "creditor", creditor, "price", price, "property", property);
+        if (creditor === -1) {
+            // A bank debt is a landing on a tax tile; the price arg overrides the tile's cost (debug only).
+            const landed: LandedState = {
+                type: "landed",
+                pID: debtor.pID,
+                rolls: official?.rolls ?? [],
+                property: property as TaxTiles,
+                modifiers: { debugBankDebt: { amount: price } },
+            };
+            this.net.SetTableValue("misc", "current_turn", landed);
+            print("owe", "debtor", debtor.pID, "creditor", creditor, "price", price, "property", property, "landing", JSON.stringify(this.LandingOf(landed)));
+            return;
+        }
+        // Make the creditor the owner; the rent is derived from the title (price is ignored for a player debt).
+        this.propertyOwnership.SetValue(property as PurchasableTiles, { owner: creditor as PlayerID, houseCount: 0 });
+        const landed: LandedState = { type: "landed", pID: debtor.pID, rolls: official?.rolls ?? [], property: property as PurchasableTiles };
+        this.net.SetTableValue("misc", "current_turn", landed);
+        print("owe", "debtor", debtor.pID, "creditor", creditor, "property", property, "landing", JSON.stringify(this.LandingOf(landed)), "(price arg ignored for a player debt)");
     }
 
 
@@ -2287,7 +2300,22 @@ export class GameMode {
         if (resume.mode === "restore") {
             const player = this.playerState.GetValue(tostring(resume.turn.pID));
             if (player?.alive) {
-                this.net.SetTableValue("misc", "current_turn", resume.turn);
+                const turn = resume.turn;
+                // A restored landed turn (a title or a tax tile) needs nothing: its outcome is derived from the current owner.
+                // A move whose landing already ran while the queue was up (or never ran) is resolved again
+                // from where the hero stands, so its modifiers (moving) still apply.
+                if ((turn.type === "moving" || turn.type === "diceroll") && !this.destPos) {
+                    this.net.SetTableValue("misc", "current_turn", turn);
+                    if (player.location >= 0 && (turn.type !== "moving" || turn.destination === player.location)) {
+                        print("Resume", turn.type + ": landing again at", player.location);
+                        this.FoundHero();
+                    } else {
+                        print("Resume", turn.type + ": hero is not on the destination, ending the turn", player.location);
+                        this.net.SetTableValue("misc", "current_turn", { type: "endturn", pID: turn.pID, rolls: turn.rolls });
+                    }
+                    return;
+                }
+                this.net.SetTableValue("misc", "current_turn", turn);
                 return;
             }
             this.NextTurn();
@@ -2620,11 +2648,11 @@ export class GameMode {
         const taxCost = tax && tax.type === "tax" ? tax.cost : 200;
         this.net.SetTableValue("misc", "current_turn", {
             pID: target.pID,
-            type: "payrent",
+            type: "landed",
             rolls: current.turnState.rolls,
             property: "tax1",
-            price: 9999,
-            potentialBankrupt: -1,
+            // Debug-only override: a 9999 bank debt instead of the tile's cost.
+            modifiers: { debugBankDebt: { amount: 9999 } },
         });
         print(
             "bankruptbank",
@@ -2730,28 +2758,27 @@ export class GameMode {
             target.jailCards = [...held, grantedDeck];
         }
 
-        target.money = 20;
+        // Below the title's rent (teal1: 6), so the derived debt is unaffordable.
+        target.money = 5;
         this.SavePlayer(target);
 
         this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
         this.net.SetTableValue("misc", "current_turn", {
             pID: target.pID,
-            type: "payrent",
+            type: "landed",
             rolls: current.turnState.rolls,
             property: creditorGrant,
-            price: 9999,
-            potentialBankrupt: creditorState.pID,
         });
         print(
             "bankruptplayer",
             "debtor", target.pID,
             "creditor", creditorState.pID,
-            "money", 20,
+            "money", 5,
             "titles brown1 mortgaged, brown2 mortgaged, railroad1 vacant, magenta1 houses 2",
             "creditorTitle", creditorGrant,
             "jailCard", grantedDeck,
             "expectedBuildingCash", 100,
-            "expectedCashToCreditor", 120,
+            "expectedCashToCreditor", 105,
             "market", JSON.stringify(market),
         );
     }

@@ -686,12 +686,16 @@ enum TradeStateStatus {
 interface DebtInfo {
     amount: number;
     creditor: PlayerID; // -1 = bank
-    reason: "payrent" | "card_fee" | "auxroll" | "jail_fine" | "repairs" | "mortgage_interest" | "birthday";
+    reason: "payrent" | "tax" | "card_fee" | "auxroll" | "jail_fine" | "repairs" | "mortgage_interest" | "birthday";
 }
+
+/** Title ownership as the server and the HUD both hold it. */
+type OwnershipMap = Partial<Record<PurchasableTiles, PropertyOwnership>>;
 
 interface ActionCaps {
     pay: boolean;           // PayRent or payment AcknowledgeCard (and optional early jail fine)
     acknowledge: boolean;   // non-payment card_result
+    buy: boolean;           // landed on an unowned title: purchase or auction
     renovateSell: boolean;  // sell houses / mortgage
     renovateBuy: boolean;   // buy houses / unmortgage
     trade: boolean;
@@ -736,9 +740,95 @@ function queueActorId(task: QueueTask | undefined, auction?: { current_bidder: P
     return task.actor;
 }
 
+/**
+ * Dice total behind a normal utility rent: the last real roll of the turn. A Get Out of Jail doubles
+ * roll adds a {1, -1} marker after the real roll, which is skipped.
+ */
+function utilityDiceSum(turn: TurnState): number | undefined {
+    if (turn.type === "diceroll") return turn.dice1 + turn.dice2;
+    for (let i = turn.rolls.length - 1; i >= 0; i--) {
+        const roll = turn.rolls[i];
+        if (roll.dice2 >= 0) return roll.dice1 + roll.dice2;
+    }
+    return undefined;
+}
+
+/**
+ * Rent owed on a title owned by `state.owner`, for a player landed with `modifiers`.
+ * Mortgaged titles owe 0. A railroad teleport doubles railroad rent; a utility teleport replaces the
+ * normal utility rent with 10x the aux roll (undefined until that roll is made).
+ */
+function calculateRent(
+    tile: PropertyDefinition | RailroadDefinition | UtilityDefinition,
+    state: PropertyOwnership,
+    ownership: OwnershipMap,
+    turn: TurnState,
+): number | undefined {
+    if (state.houseCount === -1) return 0;
+    const group = getColourGroupInfo(tile, state.owner, id => ownership[id] ?? { owner: -1, houseCount: 0 });
+    const teleport = turn.modifiers?.teleport;
+    if (tile.type === "property") {
+        if (group.isMonopoly) {
+            switch (state.houseCount) {
+                case 5: return tile.hotelPrice;
+                case 4: return tile.house4Price;
+                case 3: return tile.house3Price;
+                case 2: return tile.house2Price;
+                case 1: return tile.house1Price;
+                case 0: return tile.rentPrice * 2;
+            }
+        }
+        return tile.rentPrice;
+    }
+    if (tile.type === "railroad") {
+        const price = tile.prices[group.ownedCount - 1];
+        return teleport?.category === "railroad" ? price * 2 : price;
+    }
+    if (teleport?.category === "utility") {
+        const aux = turn.modifiers?.auxRoll;
+        return aux ? 10 * (aux.dice1 + aux.dice2) : undefined;
+    }
+    const diceSum = utilityDiceSum(turn);
+    // No dice to go on (e.g. a debug-forced landing): rent 0 rather than a crash.
+    return diceSum === undefined ? 0 : tile.multipliers[group.ownedCount - 1] * diceSum;
+}
+
+/** What a landed turn resolves to right now. Nothing here is stored: it follows the title's current owner and the move's modifiers. */
+type LandingOutcome =
+    | { kind: "buy" }
+    | { kind: "free"; why: "own" | "mortgaged" | "owner_out" }
+    | { kind: "roll" }
+    | { kind: "rent"; creditor: PlayerID; amount: number; aux: boolean };
+
+/**
+ * The one place a landing is decided, shared by getDebt / allowedActions, the server's handlers and the HUD.
+ *   no owner -> buy (purchase or auction)
+ *   the lander owns it, it is mortgaged, or its owner is out -> free (nothing owed)
+ *   utility teleport onto a rival's utility, not rolled yet -> roll
+ *   otherwise -> rent to the owner (aux: it is the utility card's 10x roll)
+ *   tax tile -> rent to the bank (creditor -1) of the tile's cost
+ */
+function resolveLanding(turn: LandedState, players: readonly PlayerState[], ownership: OwnershipMap): LandingOutcome {
+    const def = TilesObj[turn.property] as SpaceDefinition;
+    if (def.type === "tax") {
+        return { kind: "rent", creditor: -1, amount: turn.modifiers?.debugBankDebt?.amount ?? def.cost, aux: false };
+    }
+    const tile = def as PropertyDefinition | RailroadDefinition | UtilityDefinition;
+    const state = ownership[turn.property as PurchasableTiles];
+    if (!state || state.owner === -1) return { kind: "buy" };
+    if (state.owner === turn.pID) return { kind: "free", why: "own" };
+    if (state.houseCount === -1) return { kind: "free", why: "mortgaged" };
+    if (!players.find(ps => ps.pID === state.owner)?.alive) return { kind: "free", why: "owner_out" };
+    const amount = calculateRent(tile, state, ownership, turn);
+    if (amount === undefined) return { kind: "roll" };
+    const aux = tile.type === "utility" && turn.modifiers?.teleport?.category === "utility";
+    return { kind: "rent", creditor: state.owner, amount, aux };
+}
+
 function getDebt(
     turn: TurnState,
     players: readonly PlayerState[],
+    ownership: OwnershipMap,
     task?: QueueTask,
 ): DebtInfo | undefined {
     if (task) {
@@ -750,11 +840,11 @@ function getDebt(
         }
         return undefined;
     }
-    if (turn.type === "payrent") {
-        return { amount: turn.price, creditor: turn.potentialBankrupt, reason: "payrent" };
-    }
-    if (turn.type === "auxroll_result") {
-        return { amount: turn.value, creditor: turn.potentialBankrupt, reason: "auxroll" };
+    if (turn.type === "landed") {
+        const outcome = resolveLanding(turn, players, ownership);
+        if (outcome.kind !== "rent") return undefined;
+        const reason = outcome.aux ? "auxroll" : TilesObj[turn.property].type === "tax" ? "tax" : "payrent";
+        return { amount: outcome.amount, creditor: outcome.creditor, reason };
     }
     if (isRepairsCardResult(turn)) {
         const amount = turn.repairs.amount;
@@ -766,7 +856,7 @@ function getDebt(
         if (amount > 0) return { amount, creditor: -1, reason: "card_fee" };
     }
     // Mandatory jail fine only; optional early pay (!preRolled) does not force debt/bankruptcy.
-    if (turn.type === "jailed" && turn.preRolled) {
+    if (turn.type === "jailed" && turn.modifiers?.preRolled) {
         return { amount: 50, creditor: -1, reason: "jail_fine" };
     }
     return undefined;
@@ -777,11 +867,13 @@ function allowedActions(opts: {
     ui: UIState;
     player: PlayerState;
     players: readonly PlayerState[];
+    ownership: OwnershipMap;
     task?: QueueTask;
 }): ActionCaps {
     const none: ActionCaps = {
         pay: false,
         acknowledge: false,
+        buy: false,
         renovateSell: false,
         renovateBuy: false,
         trade: false,
@@ -795,7 +887,7 @@ function allowedActions(opts: {
     }
 
     if (opts.task) {
-        const debt = getDebt(opts.turn, opts.players, opts.task);
+        const debt = getDebt(opts.turn, opts.players, opts.ownership, opts.task);
         const inDebt = !!debt && opts.player.money < debt.amount;
         const canPayDebt = !!debt && opts.player.money >= debt.amount;
         if (opts.task.type === "pay_debt") {
@@ -820,22 +912,28 @@ function allowedActions(opts: {
         return none;
     }
 
-    const debt = getDebt(opts.turn, opts.players);
+    const debt = getDebt(opts.turn, opts.players, opts.ownership);
     const inDebt = !!debt && opts.player.money < debt.amount;
     const canPayDebt = !!debt && opts.player.money >= debt.amount;
-    const canPayEarlyJail = opts.turn.type === "jailed" && !opts.turn.preRolled && opts.player.money >= 50;
+    const canPayEarlyJail = opts.turn.type === "jailed" && !opts.turn.modifiers?.preRolled && opts.player.money >= 50;
+    const landing = opts.turn.type === "landed" ? resolveLanding(opts.turn, opts.players, opts.ownership) : undefined;
+    // A landing that resolves to "nothing owed" only after the fact (the debt's title was traded to the
+    // debtor, or mortgaged, mid-debt) may just end the turn. Trade / renovation stay off there so the
+    // title cannot be passed back and reopen the rent; a fresh free landing is written as endturn.
+    const landedFree = landing?.kind === "free";
 
     return {
         pay: canPayDebt || canPayEarlyJail,
         acknowledge: opts.turn.type === "card_result" && !debt,
+        buy: landing?.kind === "buy",
         renovateSell: opts.turn.type === "endturn" || inDebt,
         renovateBuy: opts.turn.type === "endturn" && !inDebt,
         trade: opts.turn.type === "endturn" || inDebt,
         bankrupt: inDebt,
-        endTurn: opts.turn.type === "endturn",
+        endTurn: opts.turn.type === "endturn" || landedFree,
         roll: opts.turn.type === "start" ||
-            opts.turn.type === "auxroll_prompt" ||
-            (opts.turn.type === "jailed" && !opts.turn.preRolled),
+            landing?.kind === "roll" ||
+            (opts.turn.type === "jailed" && !opts.turn.modifiers?.preRolled),
         useJailCard: opts.turn.type === "jailed" && (opts.player.jailCards ?? []).length > 0,
     };
 }
@@ -908,5 +1006,6 @@ declare var MonopolisCommon: {
     queueActorId: typeof queueActorId;
     getColourGroupInfo: typeof getColourGroupInfo;
     isRepairsCardResult: typeof isRepairsCardResult;
+    resolveLanding: typeof resolveLanding;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isRepairsCardResult };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isRepairsCardResult, resolveLanding };

@@ -148,12 +148,53 @@ interface TradeUIState {
 }
 type UIState = NullUIState | BankruptConfirmationUIState | TradeUIState;
 
+/**
+ * Extra facts a turn state carries so that later code (and a queue restore) does not have to guess
+ * why the game is where it is. Add a key here together with its lifetime.
+ *
+ * Lifetime rules (apply to every key):
+ *  - A modifier belongs to the state it is written on. Writers build every turn state explicitly and
+ *    only pass `modifiers` on when the modifier is meant to continue, so the default is "cleared":
+ *    NextTurn / StartGame write fresh states, and RollDice starts a new move with none.
+ *  - Modifiers are plain data inside the TurnState, so a queue restore (QueueResume.restore) and the
+ *    preview snapshots keep them with no extra work.
+ *  - Omit `modifiers` (or the key) when nothing is set. Never store false / empty placeholders.
+ *
+ * Lifetime scopes, per key (the scope says how long the writer must keep passing it on):
+ *  - stage: lives on the state that was written with it and ends when that stage ends.
+ *      preRolled: set when a third failed jail roll re-enters jailed; ends when the fine is paid
+ *      (pay or jail card -> diceroll) or the turn passes. It outlives one move (the restore and the
+ *      HUD read it for the whole jailed stage) but is never carried onto another state.
+ *  - move: written when a move starts and carried moving -> landed only. Every other write drops it
+ *      (pay, buy, auction and end turn all write a fresh state), so a doubles reroll never inherits it.
+ *      teleport: written by AcknowledgeCard for a nearest-railroad / nearest-utility card.
+ *      auxRoll: written by RollDice on a landed state whose teleport is "utility".
+ */
+interface TurnModifiers {
+    /** jailed, stage: the third failed roll was made. The $50 fine is now forced (a debt) and the last roll in rolls is the move to take once it is paid. */
+    preRolled?: true;
+    /** moving / landed, move: this move came from an "advance to the nearest railroad / utility" card. */
+    teleport?: TeleportModifier;
+    /** landed, move: the extra roll a utility teleport asks for on a rival's utility (rent is 10x its sum). */
+    auxRoll?: { dice1: number, dice2: number };
+    /**
+     * landed on a tax tile, debug only: a fixed amount owed to the bank instead of the tile's cost. Set by
+     * `monopolis_debug owe <debtor> bank <amount>` and the bankruptbank preset to test a bank debt of any size.
+     * Never written in normal play; lives as long as the landed state.
+     */
+    debugBankDebt?: { amount: number };
+}
+/** The card behind a teleport move, kept so rent rules and the HUD (deck label, card text) can read it. */
+interface TeleportModifier {
+    /** Railroad: rent is doubled. Utility: roll again and pay 10x the roll. */
+    category: TeleportCategoryCardAction["dest"];
+    deck: Deck;
+    card: TeleportCategoryCardAction;
+}
 interface BaseState {
     pID: PlayerID;
     rolls: Array<{dice1: number, dice2: number}>,
-}
-interface BankruptableState extends BaseState {
-    potentialBankrupt: PlayerID;
+    modifiers?: TurnModifiers,
 }
 
 interface TransitionTurnState extends BaseState {
@@ -167,7 +208,6 @@ interface PostGameTurnState extends BaseState {
 interface JailedState extends BaseState {
     type: "jailed";
     indicators: Partial<Record<Tiles, number>>;
-    preRolled: boolean;
 }
 interface StartTurnState extends BaseState {
     type: "start";
@@ -181,26 +221,39 @@ interface DiceRollState extends BaseState {
     dice1: number;
     dice2: number;
 }
-interface PayRentState extends BankruptableState {
-    type: "payrent";
-    property: PricedTiles;
-    price: number;
+/**
+ * A card is moving the player (teleport, nearest railroad / utility, go back three). Nothing can be
+ * done until the landing resolves, so the card cannot be acknowledged again. Carries the move's
+ * modifiers (teleport) to the landing.
+ */
+interface MovingState extends BaseState {
+    type: "moving";
+    /** Board index the move ends on. */
+    destination: number;
 }
-interface UnOwnedState extends BaseState {
-    type: "unowned";
-    property: PurchasableTiles;
+/**
+ * The player stands on a title and the landing has not been resolved yet. Nothing about the outcome
+ * is stored: resolveLanding (common.ts) derives it from the title's current owner and the modifiers,
+ * so a queue restore, a trade or a mortgage just changes what it resolves to.
+ *   unowned -> buy / auction; rival owner -> rent (or the utility card's extra roll first);
+ *   own / mortgaged / owner out -> nothing owed, end turn.
+ * A tax tile (Income / Luxury Tax) is a landed turn too: rent owed to the bank, the tile's cost.
+ */
+interface LandedState extends BaseState {
+    type: "landed";
+    property: PricedTiles;
 }
 
 interface CardPendingState extends BaseState {
     type: "card_prompt",
     deck: Deck
 }
-interface BaseCardResultState extends BankruptableState {
+interface BaseCardResultState extends BaseState {
     type: "card_result",
     deck: Deck,
     card: Exclude<CardAction, RepairsCardAction>,
 }
-interface RepairsCardResultState extends BankruptableState {
+interface RepairsCardResultState extends BaseState {
     type: "card_result",
     deck: Deck,
     card: RepairsCardAction,
@@ -213,19 +266,7 @@ interface RepairsCardResultState extends BankruptableState {
 }
 type CardResultState = BaseCardResultState | RepairsCardResultState;
 
-interface AuxRollPromptState extends BaseState {
-    type: "auxroll_prompt",
-    card: CardAction,
-}
-interface AuxRollResultState extends BankruptableState {
-    type: "auxroll_result",
-    card: CardAction,
-    dice1: number,
-    dice2: number,
-    value: number
-}
-
-type TurnState = TransitionTurnState | PostGameTurnState | JailedState | StartTurnState | DiceRollState | PayRentState | UnOwnedState | EndTurnState | CardPendingState | CardResultState | AuxRollPromptState | AuxRollResultState;
+type TurnState = TransitionTurnState | PostGameTurnState | JailedState | StartTurnState | DiceRollState | MovingState | LandedState | EndTurnState | CardPendingState | CardResultState;
 
 interface BaseCardAction {
     text: string

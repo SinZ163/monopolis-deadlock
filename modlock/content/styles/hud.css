@@ -332,13 +332,13 @@
 }
 /* The dice stay up beside a utility rent card. Keep the card's bottom edge
    where it is and shorten it so its top clears the dice. */
-.auxroll_result #CardScreen {
+.landing_aux #CardScreen {
     height: 400px;
 }
-.auxroll_result #CardResultBody {
+.landing_aux #CardResultBody {
     margin-top: 14%;
 }
-.auxroll_result #CardResultText {
+.landing_aux #CardResultText {
     font-size: 26px;
     line-height: 34px;
 }
@@ -1037,86 +1037,62 @@
     height: 160px;
 }
 
-#RollDiceButton,
-#PayRentButton,
-#UseJailCardButton,
-#EndturnButton,
-#MortgageKeepButton,
-#MortgageUnmortgageButton,
-#StartTradeButton,
-#PropertyManagement,
-#BankruptButton,
-#CancelBankruptButton,
-#BuyHouse {
-    visibility: collapse;
-}
-.start.CanRoll #RollDiceButton,
-.jailed.CanRoll #RollDiceButton,
-.payrent #PayRentButton,
-.jailed #PayRentButton,
-.jailed.CanUseJailCard #UseJailCardButton,
-.CanEndTurn #EndturnButton,
-.CanTrade #StartTradeButton,
-.CanRenovateSell #PropertyManagement,
-.CanRenovateBuy #BuyHouse,
-.CanBankrupt #BankruptButton,
-.UIbankrupt_confirm #BankruptButton,
-.UIbankrupt_confirm #CancelBankruptButton {
-    visibility: visible;
-}
 .UIbankrupt_confirm #PayRentButton,
-.UIbankrupt_confirm #UseJailCardButton,
 .UIbankrupt_confirm #CardResultButton,
 .UIbankrupt_confirm #MortgageKeepButton,
 .UIbankrupt_confirm #MortgageUnmortgageButton,
 .UItrade #PayRentButton,
-.UItrade #UseJailCardButton,
 .UItrade #CardResultButton,
 .UItrade #MortgageKeepButton,
 .UItrade #MortgageUnmortgageButton {
     visibility: collapse;
 }
+
+.OnCanRoll,
+.OnShowPay,
+.OnCanUseJailCard,
+.OnCanEndTurn,
+.OnCanBuy,
+.OnCanTrade,
+.OnCanRenovateSell,
+.OnCanRenovateBuy,
+.OnCanBankrupt,
+.OnUIbankrupt_confirm,
 .OnDiceroll,
-.OnUnowned,
 .OnCardPrompt,
 .OnCardResult,
-.OnAuxRollPrompt,
-.OnAuxRollResult,
+.OnLandingRoll,
+.OnLandingAux,
 .OnPostGame,
 .OnAuction,
 .OnMortgageDecision {
     visibility: collapse;
 }
+
+.CanRoll .OnCanRoll,
+.ShowPay .OnShowPay,
+.CanUseJailCard .OnCanUseJailCard,
+.CanEndTurn .OnCanEndTurn,
+.CanBuy .OnCanBuy,
+.CanTrade .OnCanTrade,
+.CanRenovateSell .OnCanRenovateSell,
+.CanRenovateBuy .OnCanRenovateBuy,
+.CanBankrupt .OnCanBankrupt,
+.UIbankrupt_confirm .OnUIbankrupt_confirm,
 .diceroll .OnDiceroll,
-.unowned .OnUnowned,
 .card_prompt .OnCardPrompt,
 .card_result .OnCardResult,
-.auxroll_prompt .OnAuxRollPrompt,
-.auxroll_result .OnAuxRollResult,
+.landing_roll .OnLandingRoll,
+.landing_aux .OnLandingAux,
 .postgame .OnPostGame,
 .Task_auction .OnAuction,
 .Task_mortgage_decision .OnMortgageDecision {
     visibility: visible;
 }
-/* Official-turn prompts stay hidden while a queued task is active.
-   Bankrupt stays under .CanBankrupt / .UIbankrupt_confirm so a queued actor
-   (pay_debt, or a mortgage_decision they cannot fund) can confirm. */
-.HasTask .OnUnowned,
-.HasTask #RollDiceButton,
-.HasTask #EndturnButton,
-.HasTask #AuxRollDiceButton,
-.HasTask #CardPromptButton,
-.HasTask #PayRentButton,
-.HasTask .OnCardResult,
-.HasTask #CardResultButton {
+
+.landing_roll #RollDiceButton,
+.HasTask #CardScreen {
     visibility: collapse;
-}
-.HasTask.Task_pay_debt #PayRentButton {
-    visibility: visible;
-}
-.HasTask.Task_mortgage_decision #MortgageKeepButton,
-.HasTask.Task_mortgage_decision #MortgageUnmortgageButton {
-    visibility: visible;
 }
 /* Keep the four-button mortgage row on one line at 1280-wide. */
 #MortgageKeepButton .Choice,
