@@ -40,6 +40,14 @@ function OnTradePropertyDragDrop(panel: Panel, draggedPanel: Panel) {
     $.Msg("DragDrop2", draggedPanel.id, draggedPanel.Data());
     let newPID: PlayerID = (panel.Data() as any).pID;
     let oldPID: PlayerID = (draggedPanel.Data() as any).pID;
+    // Ignore a drop whose target or dragged copy has no pID, rather than send "to":null or "from":null.
+    if (typeof newPID !== "number" || typeof oldPID !== "number") {
+        $.Msg("Trade drop ignored: no pID on", panel.id, newPID, oldPID);
+        return;
+    }
+    // One drop can reach both the property container and its slot; handle it once.
+    if ((draggedPanel.Data() as any).dropped) return;
+    (draggedPanel.Data() as any).dropped = true;
     if (draggedPanel.BHasClass("TradePropertyCategoryCell")) {
         let tile: PurchasableTiles = (draggedPanel.Data() as any).tile;
         $.Msg(tile, oldPID, newPID);
@@ -47,8 +55,11 @@ function OnTradePropertyDragDrop(panel: Panel, draggedPanel: Panel) {
             $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_property", property: tile, from: oldPID, to: newPID})}`);
         }
     } else if (draggedPanel.BHasClass("TradeMoneyCell")) {
-        let value = (draggedPanel as NumberEntryPanel).value;
-        $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_money", money: value, from: oldPID, to: newPID})}`);
+        // The amount was read from the source entry when the drag started.
+        const value = Number((draggedPanel.Data() as any).money);
+        if (newPID !== oldPID && Number.isFinite(value) && value > 0) {
+            $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_money", money: value, from: oldPID, to: newPID})}`);
+        }
     } else if (draggedPanel.BHasClass("TradeJailCardCell")) {
         let deck: Deck = (draggedPanel.Data() as any).deck;
         if (newPID !== oldPID) {
@@ -83,9 +94,26 @@ function OnTradeJailCardDragEnd(panel: Panel, draggedPanel: Panel) {
     return true;
 }
 
+/**
+ * The amount in a money NumberEntry. panel.text is the text the entry shows, which follows typing and the
+ * +/- buttons straight away, while .value may lag until the entry commits. Prefer the shown text; fall back
+ * to .value when the text is empty.
+ */
+function ReadTradeMoney(panel: NumberEntryPanel): number {
+    const shown = String((panel as any).text ?? "").trim();
+    if (shown !== "") {
+        const n = Number(shown);
+        if (Number.isFinite(n)) return n;
+    }
+    const value = Number(panel.value);
+    return Number.isFinite(value) ? value : 0;
+}
+
 function OnTradeMoneyDragStart(panel: NumberEntryPanel, callback: any) {
     let displayPanel = $.CreatePanel("NumberEntry", panel, "TradeDragMoney");
-    displayPanel.value = panel.value;
+    const money = ReadTradeMoney(panel);
+    displayPanel.value = money;
+    (displayPanel.Data() as any).money = money;
     (displayPanel.Data() as any).pID = (panel.Data() as any).pID;
     displayPanel.AddClass("TradeMoneyCell");
     callback.displayPanel = displayPanel;

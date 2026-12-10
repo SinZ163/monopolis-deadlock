@@ -19,12 +19,17 @@
 
             (existingTradePanel.FindChildTraverse("PlayerImage") as CitadelAvatarImagePanel).steamid = "0";
             (existingTradePanel.FindChildTraverse("PlayerName") as CitadelUserNamePanel).steamid = "0";
-            var propertyContainer = $.CreatePanel("Panel", existingTradePanel, `TradePropertyContainer_${pID}`);
+            const propertyContainer = $.CreatePanel("Panel", existingTradePanel, `TradePropertyContainer_${pID}`);
             propertyContainer.AddClass("TradePropertyContainer");
-            $.RegisterEventHandler("DragEnter", propertyContainer, OnTradePropertyDragEnter);
-            $.RegisterEventHandler("DragLeave", propertyContainer, OnTradePropertyDragLeave);
-            $.RegisterEventHandler("DragDrop", propertyContainer, OnTradePropertyDragDrop);
+            $.RegisterEventHandler("DragEnter", propertyContainer, (_p: Panel, d: Panel) => OnTradePropertyDragEnter(propertyContainer, d));
+            $.RegisterEventHandler("DragLeave", propertyContainer, (_p: Panel, d: Panel) => OnTradePropertyDragLeave(propertyContainer, d));
+            $.RegisterEventHandler("DragDrop", propertyContainer, (_p: Panel, d: Panel) => OnTradePropertyDragDrop(propertyContainer, d));
             (propertyContainer.Data() as any).pID = pID;
+            // The whole slot takes drops too, so a drop on the player's header or money entry counts.
+            // Panorama passes the panel under the cursor (which may be an id-less child such as the money text), so bind the registered panel.
+            const tradeSlot = existingTradePanel;
+            $.RegisterEventHandler("DragDrop", tradeSlot, (_p: Panel, d: Panel) => OnTradePropertyDragDrop(tradeSlot, d));
+            (existingTradePanel.Data() as any).pID = pID;
             var moneyContainer = existingTradePanel.FindChildTraverse("TransferMoney") as NumberEntryPanel;
             $.RegisterEventHandler("DragStart", moneyContainer, OnTradeMoneyDragStart);
             $.RegisterEventHandler("DragEnd", moneyContainer, OnTradeMoneyDragEnd);

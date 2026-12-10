@@ -304,6 +304,19 @@ export class GameMode {
 
         if (uiState.type !== "trade") return;
         let tradeState = this.miscState.GetValue("trade");
+        if (!tradeState || typeof tradeState.current !== "number") {
+            print("trade event ignored: no current trader", args);
+            return;
+        }
+        if (!event || typeof event !== "object") {
+            print("trade event ignored: not an event", args);
+            return;
+        }
+        const endpoints = event as { from?: unknown; to?: unknown };
+        if (("from" in endpoints && typeof endpoints.from !== "number") || ("to" in endpoints && typeof endpoints.to !== "number")) {
+            print("trade event ignored: from/to is not a player", args);
+            return;
+        }
         let currentTrader = this.playerState.GetValue(tradeState.current.toFixed(0));
         let participantSet = new Set(tradeState.participants);
         if (tradeState.status === TradeStateStatus.ModifyTrade) {
