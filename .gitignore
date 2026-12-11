@@ -1,5 +1,4 @@
 /modlock/build/
 /modlock/content/scripts/
-/modlock/maps/*.vpk
 node_modules/
 /tests/.artifacts/
