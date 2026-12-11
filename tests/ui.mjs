@@ -2,6 +2,7 @@
 // Panorama HUD in the UI preview with playwright-core (Edge, headless). One line per scenario; a failure
 // saves one screenshot to tests/.artifacts/ui/. Build the Panorama scripts first (npm run test:ui does).
 //   node tests/ui.mjs [name-filter]
+// The trade right-click menu is a ContextMenuScript. The preview has no such panel, so it is not covered here.
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";

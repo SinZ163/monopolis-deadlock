@@ -34,6 +34,7 @@
             $.RegisterEventHandler("DragStart", moneyContainer, OnTradeMoneyDragStart);
             $.RegisterEventHandler("DragEnd", moneyContainer, OnTradeMoneyDragEnd);
             (moneyContainer.Data() as any).pID = pID;
+            BindTradeMoneyContextMenu(moneyContainer);
         }
     }
 })();
@@ -172,6 +173,7 @@ Modlock.route("price_definition", (priceDefs) => {
                 tradeTile.AddClass(tileInfo.type === "property" ? tileInfo.category : tileInfo.type);
                 $.RegisterEventHandler("DragStart", tradeTile, OnTradePropertyDragStart);
                 $.RegisterEventHandler("DragEnd", tradeTile, OnTradePropertyDragEnd);
+                BindTradeTileContextMenu(tradeTile);
                 (tradeTile.Data() as any).category = tileInfo.type === "property" ? tileInfo.category : tileInfo.type;
                 (tradeTile.Data() as any).tile = tile;
                 (tradeTile.Data() as any).pID = pID;
