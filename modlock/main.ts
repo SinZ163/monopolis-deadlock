@@ -1,6 +1,7 @@
 import { command, onFrame, findEntities, onStart, addBot, players, entityName, entityPosition, writeField, after, onWorld, precache, createEntity, Player, Vector, vector, handoff, handedOff } from 'modlock'
 import { CPointClientUIWorldPanel } from "modlock/entities";
 import { heroes } from 'modlock';
+import { apply } from 'modlock/console';
 import { drawHud } from "./hud";
 import { GameMode, gameCommands } from './GameMode';
 import { runDebugCommand } from './debug';
@@ -20,6 +21,8 @@ function saveHandoff() {
 }
 let probe: MonopolisProbe | undefined;
 onStart((args) => {
+  // Bots can already hold the hideout hero. Without this, selectHero fails and the player never gets a camera.
+  apply({ citadel_allow_duplicate_heroes: true });
   console.log("onStart args:", args);
   // `only=<text>` (probe runs) picks the scenarios whose name contains <text>; it is not a flag.
   const only = args.find(a => a.startsWith("only="))?.slice(5);
