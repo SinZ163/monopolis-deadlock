@@ -22,6 +22,8 @@ export interface UiExpect {
     buttons?: string[];
     /** Visible buttons that must be disabled; every other visible button must be enabled. */
     disabled?: string[];
+    /** Notice text that must be on screen. `{}` stands in for the giver's name. */
+    toast?: string;
 }
 
 export interface CheckStep {
@@ -397,10 +399,10 @@ export const scenarios: Scenario[] = [
             // One confirm (while editing) moves the trade to confirmation; player 1 has accepted.
             'monopolis_trade {"type":"confirm"}',
             'monopolis_trade {"type":"accept"}',
-            { expect: { ui: "trade", trade: { initiator: 0, participants: [1, 0, 3], status: 1, deltaMoney: { 3: -50, 0: 50 } } } },
+            { expect: { ui: "trade", trade: { initiator: 0, participants: [1, 0, 3], status: 1, offers: [{ type: "property", from: 1, to: 0, property: "teal1" }, { type: "property", from: 3, to: 0, property: "teal2" }, { type: "money", from: 3, to: 0, money: 50 }] } } },
             "monopolis_debug forfeit 3",
-            // Back to editing, confirmations cleared, player 3's property and money lines gone, deltaMoney recomputed.
-            { expect: { alive: { 3: false }, ui: "trade", trade: { initiator: 0, participants: [1, 0], offers: [{ type: "property", from: 1, to: 0, property: "teal1" }], status: 0, deltaMoney: {}, confirmations: {} } }, within: 5 },
+            // Back to editing, confirmations cleared, player 3's property and money lines gone.
+            { expect: { alive: { 3: false }, ui: "trade", trade: { initiator: 0, participants: [1, 0], offers: [{ type: "property", from: 1, to: 0, property: "teal1" }], status: 0, confirmations: {} } }, within: 5 },
         ],
     },
     {
@@ -566,6 +568,50 @@ export const scenarios: Scenario[] = [
             { ui: { classes: ["Phase_spectating", "Watching"], notClasses: ["HasTask", "IsActor", "ToolsActing", "CanPay", "CanBuy", "CanEndTurn", "CanBankrupt", "CanTrade"], buttons: ["RollDiceButton"], disabled: ["RollDiceButton"] } },
             "flag tools",
             { expect: { turn: "start", pID: 1, task: null } },
+        ],
+    },
+    {
+        // One souls line per giver → recipient. A second drag adds to it. remove_money clears it.
+        // A drag over the giver's souls is refused and toasted; incoming trade souls do not raise the cap.
+        // Fresh match: the spectator scenario forfeited player 0.
+        freshMatch: true,
+        name: "trade-money-one-per-pair",
+        steps: [
+            "monopolis_debug owe 0 1 50 brown1",
+            "monopolis_debug money 0 1",
+            "monopolis_debug money 1 100",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":40}',
+            { expect: { ui: "trade", trade: { initiator: 0, participants: [1, 0], status: 0, offers: [{ type: "money", from: 1, to: 0, money: 40 }] } } },
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":50}',
+            { expect: { trade: { offers: [{ type: "money", from: 1, to: 0, money: 90 }], participants: [1, 0] } } },
+            // 90 + 40 would be 130. The line stays 90.
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":40}',
+            { expect: { trade: { offers: [{ type: "money", from: 1, to: 0, money: 90 }] } },
+              ui: { toast: "Not enough souls: {} is offering 130 but has 100." } },
+            // Drop the 90 and send 60 + 40, the whole 100. One more soul is refused.
+            'monopolis_trade {"type":"remove_money","from":1,"to":0,"money":90}',
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":60}',
+            'monopolis_trade {"type":"add_money","from":1,"to":2,"money":40}',
+            { expect: { trade: { participants: [1, 0, 2], offers: [{ type: "money", from: 1, to: 0, money: 60 }, { type: "money", from: 1, to: 2, money: 40 }] } } },
+            'monopolis_trade {"type":"add_money","from":1,"to":2,"money":1}',
+            { expect: { trade: { offers: [{ type: "money", from: 1, to: 0, money: 60 }, { type: "money", from: 1, to: 2, money: 40 }] } },
+              ui: { toast: "Not enough souls: {} is offering 101 but has 100." } },
+            // The amount does not have to match; there is only one line for the pair.
+            'monopolis_trade {"type":"remove_money","from":1,"to":0,"money":1}',
+            'monopolis_trade {"type":"remove_money","from":1,"to":2,"money":1}',
+            { expect: { trade: { offers: [], participants: [] } } },
+            // Player 0's soul coming the other way does not let player 1 offer more than 100.
+            'monopolis_trade {"type":"add_money","from":0,"to":1,"money":1}',
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":500}',
+            { expect: { trade: { offers: [{ type: "money", from: 0, to: 1, money: 1 }] } },
+              ui: { toast: "Not enough souls: {} is offering 500 but has 100." } },
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":40}',
+            // First confirm locks the deal. The second, with tradeAutoConfirm, accepts it.
+            'monopolis_trade {"type":"confirm"}',
+            'monopolis_trade {"type":"confirm"}',
+            // Player 0 pays 1 and receives 40 (ends at 40). Player 1 pays 40 and receives 1 (100 - 40 + 1).
+            { expect: { ui: "n/a", trade: null, money: { 0: 40, 1: 61 } }, within: 5 },
         ],
     },
 ];

@@ -62,7 +62,7 @@ export interface DebugSnapshot {
     owner: Record<string, PlayerID>;
     houses: Record<string, number>;
     /** The open trade, or null when ui_state is not trade. */
-    trade: { initiator: PlayerID; participants: PlayerID[]; offers: TradeOffers[]; status: TradeStateStatus; deltaMoney: Partial<Record<PlayerID, number>>; confirmations: Partial<Record<PlayerID, boolean>> } | null;
+    trade: { initiator: PlayerID; participants: PlayerID[]; offers: TradeOffers[]; status: TradeStateStatus; confirmations: Partial<Record<PlayerID, boolean>> } | null;
     /** Queued tasks in order (head first), without ids. */
     queue: Array<Omit<QueueTask, "id">>;
 }
@@ -71,7 +71,7 @@ function tradeSnapshot(game: DebugHost): DebugSnapshot["trade"] {
     if (game.net.GetTableValue("misc", "ui_state")?.type !== "trade") return null;
     const trade = game.net.GetTableValue("misc", "trade");
     if (!trade) return null;
-    return { initiator: trade.initiator, participants: trade.participants, offers: trade.offers, status: trade.status, deltaMoney: trade.deltaMoney, confirmations: trade.confirmations };
+    return { initiator: trade.initiator, participants: trade.participants, offers: trade.offers, status: trade.status, confirmations: trade.confirmations };
 }
 /** Same getDebt / allowedActions the HUD runs, evaluated for the turn player, plus the tables tests look at. */
 export function buildSnapshot(game: DebugHost): DebugSnapshot {

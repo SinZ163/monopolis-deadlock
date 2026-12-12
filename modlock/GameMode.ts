@@ -298,6 +298,23 @@ export class GameMode {
         });
         return { ui, players, debt, caps, actor, task };
     }
+    /** Write the one money line for this pair. `money` of 0 removes it, and any older duplicates go with it. */
+    private SetMoneyLine(trade: TradeState, from: PlayerID, to: PlayerID, money: number): void {
+        const next: TradeOffers[] = [];
+        let placed = false;
+        for (const offer of trade.offers) {
+            if (offer.type !== "money" || offer.from !== from || offer.to !== to) {
+                next.push(offer);
+                continue;
+            }
+            if (!placed && money > 0) {
+                next.push({ type: "money", from, to, money });
+                placed = true;
+            }
+        }
+        if (!placed && money > 0) next.push({ type: "money", from, to, money });
+        trade.offers = next;
+    }
     TradeEvent(player: Player, args: string): void {
         const event = JSON.parse(args) as MonopolisTradeEvent;
         let uiState = this.net.GetTableValue("misc", "ui_state");
@@ -353,31 +370,34 @@ export class GameMode {
                 tradeState.offers = tradeState.offers.filter(offer => offer.type !== "property" || offer.property !== event.property);
                 participantSet = new Set(tradeState.offers.flatMap(offer => [offer.from, offer.to]));
             } else if (event.type === "add_money") {
-                let fromPlayer = this.playerState.GetValue(event.from.toFixed(0));
                 if (event.from === event.to) return;
-                let toPlayer = this.playerState.GetValue(event.to.toFixed(0));
-                if (!toPlayer.alive || !fromPlayer.alive) {
+                const money = Number(event.money);
+                if (!Number.isFinite(money) || money <= 0) return;
+                const fromPlayer = this.playerState.GetValue(event.from.toFixed(0));
+                const toPlayer = this.playerState.GetValue(event.to.toFixed(0));
+                if (!toPlayer || !fromPlayer || !toPlayer.alive || !fromPlayer.alive) {
                     toast(currentTrader.connection.player, "#monpolis_trade_dead");
                     return;
                 }
-                if (fromPlayer.money + (tradeState.deltaMoney[event.from] ?? 0) < event.money) {
-                    toast(currentTrader.connection.player, "#monopolis_trade_broke");
-                    return;
-                };
-                tradeState.offers.push({type: "money", from: event.from, to: event.to, money: event.money});
-                participantSet.add(event.from);
-                participantSet.add(event.to);
-                tradeState.deltaMoney[event.from] = (tradeState.deltaMoney[event.from] ?? 0) - event.money;
-                tradeState.deltaMoney[event.to] = (tradeState.deltaMoney[event.to] ?? 0) + event.money;
-            } else if (event.type === "remove_money") {
-                let moneyOfferId = tradeState.offers.findIndex(offer => offer.type === "money" && offer.from === event.from && offer.to === event.to && offer.money === event.money);
-                if (moneyOfferId > -1) {
-                    let offer = tradeState.offers[moneyOfferId] as MoneyTradeOffer;
-                    tradeState.deltaMoney[event.from] = (tradeState.deltaMoney[event.from] ?? 0) + offer.money;
-                    tradeState.deltaMoney[event.to] = (tradeState.deltaMoney[event.to] ?? 0) - offer.money;
-                    tradeState.offers.splice(moneyOfferId, 1);
-                    participantSet = new Set(tradeState.offers.flatMap(offer => [offer.from, offer.to]));
+                // One line per giver → recipient. A drag adds to that line.
+                let current = 0;
+                let other = 0;
+                for (const offer of tradeState.offers) {
+                    if (offer.type !== "money" || offer.from !== event.from) continue;
+                    if (offer.to === event.to) current += offer.money;
+                    else other += offer.money;
                 }
+                const next = current + money;
+                if (next + other > fromPlayer.money) {
+                    const name = fromPlayer.connection.name || "Someone";
+                    toast(player, `Not enough souls: ${name} is offering ${next + other} but has ${fromPlayer.money}.`, 8);
+                    return;
+                }
+                this.SetMoneyLine(tradeState, event.from, event.to, next);
+                participantSet = new Set(tradeState.offers.flatMap(offer => [offer.from, offer.to]));
+            } else if (event.type === "remove_money") {
+                this.SetMoneyLine(tradeState, event.from, event.to, 0);
+                participantSet = new Set(tradeState.offers.flatMap(offer => [offer.from, offer.to]));
             } else if (event.type === "add_jailcard") {
                 if (event.from === event.to) return;
                 if (event.deck !== "chance" && event.deck !== "communitychest") return;
@@ -412,7 +432,7 @@ export class GameMode {
                 }
                 // TODO(house-rules): If a "tradeMustCoverDebt" house rule is enabled, check
                 // getDebt(current.turnState, players) here (and before applying offers) and reject
-                // trades that leave an in-debt turn player below debt.amount after tradeState.deltaMoney.
+                // trades that leave an in-debt turn player below debt.amount after the money offers.
                 tradeState.status = TradeStateStatus.Confirmation;
                 tradeState.confirmations = {}
             } else if (event.type === "cancel") {
@@ -496,7 +516,7 @@ export class GameMode {
 
         const actor = this.GetActorPlayerState(current);
         this.net.SetTableValue("misc", "ui_state", {type: "trade"});
-        this.miscState.SetValue("trade", {initiator: actor.pID, current: actor.pID, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}, deltaMoney: {}});
+        this.miscState.SetValue("trade", {initiator: actor.pID, current: actor.pID, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}});
     }
 
     /**
@@ -1136,18 +1156,10 @@ export class GameMode {
         if (!participants.some(id => id !== trade.initiator && isAlive(id))) {
             return null;
         }
-        const deltaMoney: Partial<Record<PlayerID, number>> = {};
-        for (const offer of offers) {
-            if (offer.type === "money") {
-                deltaMoney[offer.from] = (deltaMoney[offer.from] ?? 0) - offer.money;
-                deltaMoney[offer.to] = (deltaMoney[offer.to] ?? 0) + offer.money;
-            }
-        }
         return {
             ...trade,
             offers,
             participants,
-            deltaMoney,
             confirmations: {},
             status: trade.status === TradeStateStatus.Confirmation ? TradeStateStatus.ModifyTrade : trade.status,
         };
@@ -1627,7 +1639,7 @@ export class GameMode {
         if (flag("randomOwnership")) {
             this.RandomiseOwnershipForTesting();
             //this.net.SetTableValue("misc", "ui_state", {type: "trade"});
-            //this.miscState.SetValue("trade", {initiator: 0, current: 0, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}, deltaMoney: {}});
+            //this.miscState.SetValue("trade", {initiator: 0, current: 0, participants: [], offers: [], status: TradeStateStatus.ModifyTrade, confirmations: {}});
         }
         this.net.SetTableValue("misc", "current_turn", {pID: 0, rolls: [], type: "transition"});
         
