@@ -192,6 +192,19 @@ try {
             passed++;
         }
     }
+    if (!only || only.includes("context")) {
+        const errorsBefore = pageErrors.length;
+        try {
+            await runContextMenuTest(page, dev);
+            if (pageErrors.length > errorsBefore) throw new Error(`page errors: ${pageErrors.slice(errorsBefore).join(" | ")}`);
+            console.log("PASS context-menu-send");
+            passed++;
+        } catch (e) {
+            await page.locator("#stage").screenshot({ path: path.join(SHOTS, "context-menu-send.png") }).catch(() => {});
+            console.log(`FAIL context-menu-send: ${e.message}`);
+            failed.push("context-menu-send");
+        }
+    }
 } catch (e) {
     console.log(`FAIL ui run: ${e.message}`);
     console.log(dev.tail());
@@ -202,3 +215,193 @@ try {
 }
 console.log(`ui: ${passed} passed, ${failed.length} failed${failed.length ? ` (screenshots: ${SHOTS})` : ""}; log: ${dev.logPath}`);
 process.exit(failed.length ? 1 : 0);
+
+/**
+ * Right-click Send-to menus. The preview skips contextmenu on a number field, so the souls
+ * entry is opened by dispatching the event on the NumberEntry panel itself (the same panel
+ * the game calls oncontextmenu on).
+ */
+async function runContextMenuTest(page, dev) {
+    const waitSnap = async (expect, ms = 8000) => {
+        const problems = await until(async () => mismatches(expect, await snapshot()), ms);
+        if (problems.length) throw new Error(problems.join("; "));
+    };
+    const menuText = () => page.evaluate(() => (document.querySelector('[data-id="TradeSendMenu"]')?.textContent ?? "").replace(/\u2060/g, ""));
+    const waitMenu = async (parts) => {
+        const problems = await until(async () => {
+            const text = await menuText();
+            if (!text) return ["menu not open"];
+            return parts.filter((part) => !text.includes(part)).map((part) => `menu missing ${JSON.stringify(part)}; text=${JSON.stringify(text).slice(0, 600)}`);
+        }, 4000);
+        if (problems.length) throw new Error(problems.join("; "));
+    };
+    const waitClosed = async () => {
+        const problems = await until(async () => {
+            const n = await page.evaluate(() => document.querySelectorAll('[data-id="TradeSendMenu"]').length);
+            return n === 0 ? [] : [`menu still open (${n})`];
+        }, 3000);
+        if (problems.length) throw new Error(problems.join("; "));
+    };
+    const clickMenu = async (id) => {
+        const loc = page.locator(`[data-id="${id}"]`);
+        await loc.waitFor({ state: "visible", timeout: 5000 });
+        await loc.click();
+    };
+    const rightClick = async (selector) => {
+        const loc = page.locator(selector);
+        await loc.waitFor({ state: "visible", timeout: 8000 });
+        await loc.click({ button: "right" });
+    };
+    const rowText = (id) => page.evaluate((rowId) => (document.querySelector(`[data-id="${rowId}"]`)?.textContent ?? "").replace(/\u2060/g, ""), id);
+    const openMoneyMenu = (amount) => page.evaluate((value) => {
+        const el = document.querySelector('[data-id="TradePlayerSlot_1"] [data-id="TransferMoney"]');
+        if (!el || !el.panel) throw new Error("missing player 1 money entry");
+        el.panel.value = value;
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
+    }, amount);
+    // The server snapshot can land before the trade route reaches the HUD. The menu reads that route.
+    const waitClientTrade = async (part) => {
+        const problems = await until(async () => {
+            const raw = await page.evaluate(() => {
+                let node = document.querySelector('#stage [data-id="MonopolisHud"]');
+                while (node) {
+                    const panel = node.panel;
+                    if (panel && typeof panel.GetAttributeString === "function") {
+                        const value = panel.GetAttributeString("modlock_route_trade", "");
+                        if (value) return value;
+                    }
+                    node = node.parentElement;
+                }
+                return "";
+            });
+            return raw.includes(part) ? [] : [`client trade missing ${JSON.stringify(part)}: ${raw.slice(0, 240)}`];
+        }, 5000);
+        if (problems.length) throw new Error(problems.join("; "));
+    };
+
+    dev.send("/monopolis_debug reset 0");
+    await waitSnap({ turn: "start", pID: 0, ui: "n/a", money: { 0: 1500 } }, 12000);
+    dev.send("/monopolis_debug draw chance fuckjail");
+    await waitSnap({ turn: "card_result" });
+    dev.send("/monopolis_debug money 0 0");
+    dev.send("/monopolis_debug money 1 200");
+    dev.send("/monopolis_debug owe 0 1 2 brown1");
+    await waitSnap({ turn: "landed", pID: 0, owner: { brown1: 1 }, money: { 0: 0, 1: 200 } });
+    dev.send("/monopolis_requesttrade");
+    await waitSnap({ ui: "trade", trade: { offers: [], status: 0 } });
+    const owned = await until(async () => {
+        const ok = await page.evaluate(() => document.querySelector('[data-id="TradeProperty_1_brown1"]')?.classList.contains("Owner") === true);
+        return ok ? [] : ["player 1's brown1 tile is not Owner"];
+    }, 5000);
+    if (owned.length) throw new Error(owned.join("; "));
+    const held = await until(async () => {
+        const ok = await page.evaluate(() => !!document.querySelector('[data-id="JailKeycard_trade_0_chance"]'));
+        return ok ? [] : ["player 0's Chance jail card is not on the trade slot"];
+    }, 5000);
+    if (held.length) throw new Error(held.join("; "));
+
+    await rightClick('[data-id="TradeProperty_0_brown1"]');
+    await sleep(400);
+    if (await menuText()) throw new Error("menu opened for a tile this player does not own");
+
+    await rightClick('[data-id="TradeProperty_1_brown1"]');
+    await waitMenu(["Mediterranean Avenue", "Price 60", "Mortgage 30", "Send property to"]);
+    if ((await menuText()).includes("Add to trade")) throw new Error("property menu still has an Add to trade tag");
+    if ((await menuText()).includes("Esc to close") || (await menuText()).includes("drag still works")) {
+        throw new Error("menu still has the drag/escape footer");
+    }
+    const propertyRows = await page.evaluate(() => [...document.querySelectorAll('[data-id^="TradeSendTo_"]')].map((el) => el.dataset.id).sort());
+    if (propertyRows.join() !== "TradeSendTo_0,TradeSendTo_2,TradeSendTo_3") {
+        throw new Error(`property menu rows: ${propertyRows.join(", ")}`);
+    }
+    await page.locator("#stage").screenshot({ path: path.join(SHOTS, "context-menu-property.png") });
+    await page.keyboard.press("Escape");
+    await waitClosed();
+
+    await rightClick('[data-id="TradeProperty_1_brown1"]');
+    await waitMenu(["Send property to"]);
+    await clickMenu("TradeSendTo_2");
+    await waitClosed();
+    await waitSnap({ trade: { offers: [{ type: "property", from: 1, to: 2, property: "brown1" }] } });
+    await waitClientTrade('"property":"brown1"');
+
+    await rightClick('[data-id="TradeProperty_1_brown1"]');
+    await waitMenu(["Return to owner", "Remove from the trade", "Offered"]);
+    const offeredRow = await page.evaluate(() => {
+        const current = document.querySelector('[data-id="TradeSendTo_2"]');
+        const other = document.querySelector('[data-id="TradeSendTo_0"]');
+        return {
+            current: current ? current.className : "",
+            currentText: current ? current.textContent : "",
+            other: other ? other.className : "",
+        };
+    });
+    if (!offeredRow.current.includes("Offered") || !offeredRow.currentText.includes("Offered")) {
+        throw new Error(`offered row: ${offeredRow.current} ${offeredRow.currentText}`);
+    }
+    if (!offeredRow.other.includes("Taken") || offeredRow.other.includes("Offered")) {
+        throw new Error(`other row should be inactive: ${offeredRow.other}`);
+    }
+    await page.locator("#stage").screenshot({ path: path.join(SHOTS, "context-menu-offered.png") });
+    await page.evaluate(() => document.querySelector('[data-id="TradeSendTo_0"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await sleep(400);
+    if (!(await menuText())) throw new Error("clicking another player closed the menu");
+    await waitSnap({ trade: { offers: [{ type: "property", from: 1, to: 2, property: "brown1" }] } });
+    await clickMenu("TradeSendReturn");
+    await waitClosed();
+    await waitSnap({ trade: { offers: [] } });
+    await waitClientTrade('"offers":[]');
+
+    await openMoneyMenu(500);
+    await waitMenu(["Send 500"]);
+    const poor = await page.evaluate(() => document.querySelector('[data-id="TradeSendTo_0"] [data-id="TradeSendDetail"]')?.className ?? "");
+    if (!poor.includes("poor")) throw new Error(`over-budget row is not .poor: ${poor}`);
+    await clickMenu("TradeSendTo_0");
+    await sleep(400);
+    if (!(await menuText())) throw new Error("over-budget send closed the menu");
+    await page.keyboard.press("Escape");
+    await waitClosed();
+    await waitSnap({ trade: { offers: [] } });
+
+    await openMoneyMenu(100);
+    await waitMenu(["Souls", "Send souls to", "Send 100", " has "]);
+    const gold = await page.evaluate(() => document.querySelector('[data-id="TradeSendItemMeta"]')?.innerHTML ?? "");
+    const rowGold = await page.evaluate(() => document.querySelector('[data-id="TradeSendTo_0"] [data-id="TradeSendDetail"]')?.innerHTML ?? "");
+    if (!gold.includes("inlinegold")) throw new Error(`souls header missing inlinegold: ${gold}`);
+    if (!rowGold.includes("inlinegold")) throw new Error(`souls row missing inlinegold: ${rowGold}`);
+    const stale = await page.evaluate(() => !!document.querySelector('[data-id="TradeSendAmount"], [data-id="TradeSendPlus10"], [data-id="TradeSendMax"]'));
+    if (stale || (await menuText()).includes("Add to trade")) {
+        throw new Error("money menu still has the amount editor or an Add to trade tag");
+    }
+    await clickMenu("TradeSendTo_0");
+    await waitClosed();
+    await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 100 }] } });
+    await waitClientTrade('"money":100');
+
+    await openMoneyMenu(100);
+    await waitMenu(["Send additional 100", "totalling 200", "Send 100"]);
+    const mergeRow = await rowText("TradeSendTo_0");
+    const freshRow = await rowText("TradeSendTo_2");
+    if (!mergeRow.includes("Send additional 100") || !mergeRow.includes("totalling 200")) throw new Error(`merge row: ${JSON.stringify(mergeRow)}`);
+    if (!freshRow.includes("Send 100")) throw new Error(`fresh row: ${JSON.stringify(freshRow)}`);
+    await page.locator("#stage").screenshot({ path: path.join(SHOTS, "context-menu-money.png") });
+    await clickMenu("TradeSendTo_0");
+    await waitClosed();
+    await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 200 }] } });
+    await waitClientTrade('"money":200');
+
+    await rightClick('[data-id="JailKeycard_trade_0_chance"]');
+    await waitMenu(["Get Out of Jail Free", "Chance card", "Send jail card to"]);
+    await page.locator("#stage").screenshot({ path: path.join(SHOTS, "context-menu-jail.png") });
+    await clickMenu("TradeSendTo_3");
+    await waitClosed();
+    await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 200 }, { type: "jailcard", from: 0, to: 3, deck: "chance" }] } });
+    await waitClientTrade('"deck":"chance"');
+
+    await rightClick('[data-id="JailKeycard_trade_0_chance"]');
+    await waitMenu(["Return to owner", "Remove from the trade"]);
+    await clickMenu("TradeSendReturn");
+    await waitClosed();
+    await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 200 }] } });
+    await waitClientTrade('"offers":[{"type":"money"');
+}

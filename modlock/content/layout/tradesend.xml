@@ -1,0 +1,39 @@
+<root>
+    <styles>
+        <include src="s2r://panorama/styles/citadel_base_styles.vcss" />
+        <include src="file://{resources}/styles/{addon}/contextmenu.css" />
+    </styles>
+    <snippets>
+        <snippet name="TradeSendRow">
+            <Button class="TradeSendRow">
+                <CitadelHeroImage id="TradeSendHero" class="TradeSendHero" heroimagestyle="icon" hittest="false" />
+                <Panel class="TradeSendRowBody" hittest="false">
+                    <Label id="TradeSendName" class="TradeSendName" />
+                    <Label id="TradeSendDetail" class="TradeSendDetail Hidden" />
+                </Panel>
+                <Label id="TradeSendCue" class="TradeSendCue" text="›" hittest="false" />
+            </Button>
+        </snippet>
+    </snippets>
+    <Panel class="TradeSendMenu">
+        <Panel id="TradeSendHeader" class="TradeSendHeader" hittest="false">
+            <Panel id="TradeSendSwatch" class="TradeSendSwatch Hidden">
+                <Panel id="TradeSendSlash" class="TradeSendSlash Hidden" />
+            </Panel>
+            <Panel id="TradeSendJail" class="TradeSendJail Hidden">
+                <Image id="TradeSendJailIcon" />
+            </Panel>
+            <Panel id="TradeSendSoul" class="TradeSendSoul Hidden" />
+            <Panel class="TradeSendHeaderText" hittest="false">
+                <Label id="TradeSendItemName" class="TradeSendItemName" />
+                <Label id="TradeSendItemMeta" class="TradeSendItemMeta" />
+            </Panel>
+        </Panel>
+        <Label id="TradeSendHeading" class="TradeSendHeading" />
+        <Panel id="TradeSendRows" class="TradeSendRows" />
+        <Button id="TradeSendReturn" class="TradeSendReturn Hidden">
+            <Label class="TradeSendReturnTitle" text="Return to owner" hittest="false" />
+            <Label class="TradeSendReturnSub" text="Remove from the trade" hittest="false" />
+        </Button>
+    </Panel>
+</root>

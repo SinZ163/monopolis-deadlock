@@ -4,6 +4,7 @@
         <include src="file://{resources}/scripts/modlock/layout.js" />
         <include src="file://{resources}/scripts/{addon}/common/common.js" />
         <include src="file://{resources}/scripts/{addon}/panorama/trade.js" />
+        <include src="file://{resources}/scripts/{addon}/panorama/contextmenu.js" />
         <include src="file://{resources}/scripts/{addon}/panorama/hud.js" />
     </scripts>
 

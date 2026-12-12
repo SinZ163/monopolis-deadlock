@@ -1,0 +1,337 @@
+/* The menu is moved into ContextMenuManager, outside the HUD stylesheet.
+   #Contents is the context-menu body; that id beats the base menu's padding and border. */
+#Contents.TradeSendMenu {
+    flow-children: down;
+    width: 340px;
+    min-width: 340px;
+    padding: 0px 0px 6px;
+    margin: 0px;
+    border: 1px solid #FFEFD733;
+    border-radius: 4px;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #1d211bf7 ), to( #12150ff9 ) );
+    box-shadow: 0px 24px 48px 0px #000000ee;
+    horizontal-align: left;
+    vertical-align: top;
+}
+
+.Hidden {
+    visibility: collapse;
+}
+
+#Contents.TradeSendMenu Button {
+    background-image: none;
+    border: 1px solid #FFEFD722;
+    box-shadow: none;
+    min-width: 0px;
+    min-height: 0px;
+    brightness: 1;
+    saturation: 1;
+}
+
+#Contents.TradeSendMenu Button Label {
+    wash-color: none;
+}
+
+.TradeSendHeader {
+    flow-children: right;
+    width: 100%;
+    padding: 12px 14px 11px;
+    background-color: #FFEFD70a;
+    border-bottom: 1px solid #FFEFD714;
+}
+
+/* A faint wash of the thing being sent, fading out across the heading. */
+.TradeSendHeader.souls {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #70F8C138 ), color-stop( 0.42, #70F8C114 ), to( #70F8C100 ) );
+}
+.TradeSendHeader.chance {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #E8872E38 ), color-stop( 0.42, #E8872E14 ), to( #E8872E00 ) );
+}
+.TradeSendHeader.communitychest {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #3D7CC438 ), color-stop( 0.42, #3D7CC414 ), to( #3D7CC400 ) );
+}
+.TradeSendHeader.brown {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #A8613A44 ), color-stop( 0.42, #A8613A16 ), to( #A8613A00 ) );
+}
+.TradeSendHeader.teal {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #5FD3E638 ), color-stop( 0.42, #5FD3E614 ), to( #5FD3E600 ) );
+}
+.TradeSendHeader.magenta {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #DB5FC038 ), color-stop( 0.42, #DB5FC014 ), to( #DB5FC000 ) );
+}
+.TradeSendHeader.orange {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #E88B2E38 ), color-stop( 0.42, #E88B2E14 ), to( #E88B2E00 ) );
+}
+.TradeSendHeader.red {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #DE4A3C38 ), color-stop( 0.42, #DE4A3C14 ), to( #DE4A3C00 ) );
+}
+.TradeSendHeader.yellow {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #E8CF4A38 ), color-stop( 0.42, #E8CF4A14 ), to( #E8CF4A00 ) );
+}
+.TradeSendHeader.green {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #4DB35C38 ), color-stop( 0.42, #4DB35C14 ), to( #4DB35C00 ) );
+}
+.TradeSendHeader.blue {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #4A6FDB38 ), color-stop( 0.42, #4A6FDB14 ), to( #4A6FDB00 ) );
+}
+.TradeSendHeader.railroad {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #8796A644 ), color-stop( 0.42, #8796A616 ), to( #8796A600 ) );
+}
+.TradeSendHeader.utility {
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #F0E6CC33 ), color-stop( 0.42, #F0E6CC12 ), to( #F0E6CC00 ) );
+}
+
+.TradeSendSwatch {
+    width: 28px;
+    height: 20px;
+    margin-right: 12px;
+    border-radius: 2px;
+    border-bottom: 3px solid #FFEFD7e6;
+    vertical-align: center;
+}
+
+.TradeSendSwatch.brown { background-color: #A8613A; }
+.TradeSendSwatch.teal { background-color: #5FD3E6; }
+.TradeSendSwatch.magenta { background-color: #DB5FC0; }
+.TradeSendSwatch.orange { background-color: #E88B2E; }
+.TradeSendSwatch.red { background-color: #DE4A3C; }
+.TradeSendSwatch.yellow { background-color: #E8CF4A; }
+.TradeSendSwatch.green { background-color: #4DB35C; }
+.TradeSendSwatch.blue { background-color: #4A6FDB; }
+.TradeSendSwatch.railroad { background-color: #8796A6; }
+.TradeSendSwatch.utility { background-color: #F0E6CC; }
+
+.TradeSendSlash {
+    width: 140%;
+    height: 2px;
+    horizontal-align: center;
+    vertical-align: center;
+    background-color: #EE5945;
+    transform: rotateZ(-36deg);
+}
+
+.TradeSendJail {
+    width: 48px;
+    height: 32px;
+    margin-right: 12px;
+    border-radius: 2px;
+    border: 1px solid #1a1a1a;
+    vertical-align: center;
+}
+
+.TradeSendJail.chance {
+    background-color: #E8872E;
+    border-color: #8A4A10;
+}
+
+.TradeSendJail.communitychest {
+    background-color: #3D7CC4;
+    border-color: #1E3F6E;
+}
+
+.TradeSendJail Image {
+    width: 18px;
+    height: 18px;
+    horizontal-align: center;
+    vertical-align: center;
+    wash-color: #FFEFD7;
+}
+
+.TradeSendSoul {
+    width: 16px;
+    height: 26px;
+    margin-right: 8px;
+    vertical-align: center;
+    background-image: url("s2r://panorama/images/hud/icons/icon_soul.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    wash-color: #70F8C1;
+}
+
+.TradeSendHeaderText {
+    flow-children: down;
+    vertical-align: center;
+}
+
+.TradeSendItemName {
+    font-family: oracle;
+    font-size: 20px;
+    font-weight: bold;
+    color: #FFEFD7;
+}
+
+.TradeSendItemMeta {
+    font-size: 13px;
+    color: #FFEFD7aa;
+    margin-top: 3px;
+}
+
+.TradeSendItemMeta .inlinegold {
+    height: 16px;
+    width: height-percentage(100%);
+    wash-color: #70F8C1;
+    margin-left: 0px;
+    margin-right: 0px;
+    vertical-align: center;
+}
+
+.TradeSendHeading {
+    width: 100%;
+    padding: 10px 14px 2px;
+    font-family: block;
+    font-size: 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD799;
+}
+
+.TradeSendRows {
+    flow-children: down;
+    width: 100%;
+    padding: 2px 8px 4px;
+}
+
+#Contents.TradeSendMenu .TradeSendRow {
+    flow-children: right;
+    width: 100%;
+    height: 52px;
+    margin-top: 4px;
+    padding: 0px 12px 0px 10px;
+    background-color: #232820;
+    border: 1px solid #FFEFD730;
+    border-radius: 3px;
+    transition-property: background-color, border-color, brightness;
+    transition-duration: 0.1s;
+}
+
+#Contents.TradeSendMenu .TradeSendRow:hover {
+    background-color: #343c2c;
+    border: 1px solid #FFED79;
+    brightness: 1.35;
+}
+
+#Contents.TradeSendMenu .TradeSendRow:active {
+    background-color: #3e3824;
+    border: 1px solid #FFED79;
+    brightness: 1.1;
+}
+
+/* The player this property or jail card is already offered to. */
+#Contents.TradeSendMenu .TradeSendRow.Offered,
+#Contents.TradeSendMenu .TradeSendRow.Offered:hover,
+#Contents.TradeSendMenu .TradeSendRow.Offered:active {
+    background-color: #3a3420;
+    border: 2px solid #FFED79;
+    brightness: 1.2;
+}
+
+.TradeSendRow.Offered .TradeSendName,
+.TradeSendRow.Offered .TradeSendDetail,
+.TradeSendRow.Offered .TradeSendCue {
+    color: #FFED79;
+}
+
+/* Everyone else: the item can only be in one offer, so these rows do not send. */
+#Contents.TradeSendMenu .TradeSendRow.Taken,
+#Contents.TradeSendMenu .TradeSendRow.Taken:hover,
+#Contents.TradeSendMenu .TradeSendRow.Taken:active {
+    background-color: #1a1d18;
+    border: 1px solid #FFEFD714;
+    brightness: 0.5;
+    saturation: 0.35;
+}
+
+.TradeSendRow.Taken .TradeSendCue {
+    visibility: collapse;
+}
+
+.TradeSendHero {
+    width: 36px;
+    height: 36px;
+    margin-right: 10px;
+    vertical-align: center;
+    border-radius: 2px;
+}
+
+.TradeSendRowBody {
+    flow-children: down;
+    width: fill-parent-flow(1);
+    vertical-align: center;
+}
+
+.TradeSendName {
+    font-family: oracle;
+    font-size: 18px;
+    font-weight: bold;
+    color: #FFEFD7;
+}
+
+.TradeSendDetail {
+    font-size: 13px;
+    color: #70F8C1;
+    margin-top: 2px;
+}
+
+.TradeSendDetail .inlinegold {
+    height: 16px;
+    width: height-percentage(100%);
+    wash-color: #70F8C1;
+    margin-left: 0px;
+    margin-right: 0px;
+    vertical-align: center;
+}
+
+.TradeSendDetail.poor {
+    color: #ffa1a1;
+}
+
+.TradeSendDetail.poor .inlinegold {
+    wash-color: #ffa1a1;
+}
+
+.TradeSendCue {
+    vertical-align: center;
+    margin-left: 8px;
+    font-size: 22px;
+    font-weight: bold;
+    color: #FFEFD766;
+}
+
+.TradeSendRow:hover .TradeSendCue {
+    color: #FFED79;
+}
+
+#Contents.TradeSendMenu .TradeSendReturn {
+    flow-children: down;
+    width: 100%;
+    margin: 6px 8px 2px;
+    padding: 8px 12px;
+    background-color: #232820;
+    border: 1px solid #FFEFD730;
+    border-radius: 3px;
+    transition-property: background-color, border-color, brightness;
+    transition-duration: 0.1s;
+}
+
+#Contents.TradeSendMenu .TradeSendReturn:hover {
+    background-color: #343c2c;
+    border: 1px solid #FFED79;
+    brightness: 1.35;
+}
+
+#Contents.TradeSendMenu .TradeSendReturn:active {
+    background-color: #3e3824;
+    border: 1px solid #FFED79;
+}
+
+.TradeSendReturnTitle {
+    font-size: 15px;
+    font-weight: bold;
+    color: #FFEFD7;
+}
+
+.TradeSendReturnSub {
+    font-size: 12px;
+    color: #FFEFD780;
+    margin-top: 2px;
+}

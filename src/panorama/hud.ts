@@ -36,6 +36,8 @@
             $.RegisterEventHandler("DragEnd", moneyContainer, OnTradeMoneyDragEnd);
             (moneyContainer.Data() as any).pID = pID;
         }
+        const moneyEntry = existingTradePanel.FindChildTraverse("TransferMoney") as NumberEntryPanel;
+        if (moneyEntry) BindTradeMoneyContextMenu(moneyEntry);
     }
     SyncTradeSlotChrome();
 })();
@@ -189,6 +191,8 @@ Modlock.route("price_definition", (priceDefs) => {
                 (tradeTile.Data() as any).tile = tile;
                 (tradeTile.Data() as any).pID = pID;
             }
+            const tradeTile = existingTradeCategoryContainer.FindChild(`TradeProperty_${pID}_${tile}`);
+            if (tradeTile) BindTradeTileContextMenu(tradeTile);
             (existingTradeCategoryContainer.Data() as any).pID = pID;
             (groupColumn.Data() as any).pID = pID;
         }
@@ -1641,6 +1645,7 @@ function syncJailKeycards(container: Panel | null, cards: readonly Deck[], opts:
             (card.Data() as any).pID = opts.pID;
             $.RegisterEventHandler("DragStart", card, OnTradeJailCardDragStart);
             $.RegisterEventHandler("DragEnd", card, OnTradeJailCardDragEnd);
+            BindTradeJailCardContextMenu(card);
         }
     }
 }
