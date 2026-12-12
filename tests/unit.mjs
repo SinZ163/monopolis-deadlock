@@ -6,7 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { stripTypeScriptTypes } from "node:module";
 import { ROOT } from "./lib/modlock.mjs";
-import { mismatches } from "../modlock/probe/scenarios.ts";
+import { mismatches } from "../modlock/tests/scenarios.ts";
 
 const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
 const context = vm.createContext({ console });

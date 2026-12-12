@@ -20,7 +20,7 @@ const SPEC = {
     autoStart:          { kind: "bool", default: false, help: "Whether to auto start the game on load" },
     autoGameEnd:        { kind: "bool", default: false, help: "Whether to auto end the game after it starts to force the winner screen"},
     heroNotRequired:    { kind: "bool", default: false, help: "Whether to skip the hero checks for a session (Useful for sandbox)"},
-    runProbe:           { kind: "bool", default: false, help: "Run the probe scenarios (modlock/probe) once the match is live, then quit"},
+    runProbe:           { kind: "bool", default: false, help: "Run the probe scenarios (modlock/tests) once the match is live, then quit"},
 } as const satisfies Record<string, BoolSpec | IntSpec>;
 
 // A preset expands to more args. `test` matches `modlock dev --watch modlock -- test`.

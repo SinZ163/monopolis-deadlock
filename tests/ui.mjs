@@ -1,4 +1,4 @@
-// HUD test: drives the sandbox through the shared scenarios (modlock/probe/scenarios.ts) and checks the
+// HUD test: drives the sandbox through the shared scenarios (modlock/tests/scenarios.ts) and checks the
 // Panorama HUD in the UI preview with playwright-core (Edge, headless). One line per scenario; a failure
 // saves one screenshot to tests/.artifacts/ui/. Build the Panorama scripts first (npm run test:ui does).
 //   node tests/ui.mjs [name-filter]
@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { ARTIFACTS, startDev } from "./lib/modlock.mjs";
-import { BUTTONS, mismatches, RESET, scenarios } from "../modlock/probe/scenarios.ts";
+import { BUTTONS, mismatches, RESET, scenarios } from "../modlock/tests/scenarios.ts";
 
 const only = process.argv[2];
 const SHOTS = path.join(ARTIFACTS, "ui");

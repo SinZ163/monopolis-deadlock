@@ -1,4 +1,4 @@
-// Logic probe: runs the mod's built-in probe (modlock/probe) in the sandbox and reports one line per scenario.
+// Logic probe: runs the mod's built-in probe (modlock/tests) in the sandbox and reports one line per scenario.
 //   node tests/probe.mjs [name-filter]
 import { startDev } from "./lib/modlock.mjs";
 

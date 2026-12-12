@@ -2458,7 +2458,7 @@ export class GameMode {
 
 /**
  * The in-match game commands (the HUD's buttons). main.ts registers each as a console command that
- * reaches the sender's live match; the probe (probe/probe.ts) dispatches the same lines directly.
+ * reaches the sender's live match; the probe (tests/probe.ts) dispatches the same lines directly.
  */
 export const gameCommands: Record<string, (game: GameMode, player: Player, args: string) => void> = {
     monopolis_endturn: (game, player, args) => game.EndTurn(player, args),

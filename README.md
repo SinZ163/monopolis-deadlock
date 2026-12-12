@@ -23,7 +23,7 @@ Each test prints one `PASS name` or `FAIL name: reason (expected vs got)` line, 
 
 To run only the scenarios whose names contain some text, pass it after `--`, as in `npm run test:probe -- jail` or `npm run test:ui -- trade`.
 
-The scenarios live in `modlock/probe/scenarios.ts`, which both the probe and the HUD runner read. Each one starts from `monopolis_debug reset`, which puts every title back with the bank and every player on GO with 1500, and makes it player 0's turn. A scenario is a list of console lines plus `expect` checks. An `expect` is a partial `monopolis_debug snapshot` (turn, landing, debt, caps, money, owners and so on) that has to match within a few seconds. A check can also carry a `ui` block: the HUD root classes that must or must not be there, the exact set of visible action buttons, and which of them are disabled. To add a test, add an entry to that table.
+The scenarios live in `modlock/tests/scenarios.ts`, which both the probe and the HUD runner read. Each one starts from `monopolis_debug reset`, which puts every title back with the bank and every player on GO with 1500, and makes it player 0's turn. A scenario is a list of console lines plus `expect` checks. An `expect` is a partial `monopolis_debug snapshot` (turn, landing, debt, caps, money, owners and so on) that has to match within a few seconds. A check can also carry a `ui` block: the HUD root classes that must or must not be there, the exact set of visible action buttons, and which of them are disabled. To add a test, add an entry to that table.
 
 The tests find the modlock CLI in `$MODLOCK_BIN`, or else in the VS Code extension's newest copy, or else on `PATH`. The HUD preview uses port 4329; set `MONOPOLIS_PREVIEW_PORT` to change it.
 

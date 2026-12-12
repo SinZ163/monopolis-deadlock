@@ -5,8 +5,8 @@ import { apply } from 'modlock/console';
 import { drawHud } from "./hud";
 import { GameMode, gameCommands } from './GameMode';
 import { runDebugCommand } from './debug';
-import { MonopolisProbe } from './probe/probe';
-import { FreshMatchRun } from './probe/freshMatch';
+import { MonopolisProbe } from './tests/probe';
+import { FreshMatchRun } from './tests/freshMatch';
 import { session } from './session';
 import { applyArgs, describeFlags, flag, FROM_COMMAND, setFlag, toolsEverEnabled } from './flags';
 

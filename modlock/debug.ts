@@ -45,7 +45,7 @@ export interface DebugHost {
     StopActivePuppet(): void;
 }
 
-/** Everything a test asserts on, in one JSON-able object (see modlock/probe/scenarios.ts). */
+/** Everything a test asserts on, in one JSON-able object (see modlock/tests/scenarios.ts). */
 export interface DebugSnapshot {
     turn: TurnState["type"];
     pID: PlayerID;
