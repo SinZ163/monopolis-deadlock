@@ -11,7 +11,7 @@ import { mismatches } from "../modlock/tests/scenarios.ts";
 const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
 const context = vm.createContext({ console });
 vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), context, { filename: "common.ts" });
-const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked } = context.MonopolisCommon;
+const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, keepFeeShortfall } = context.MonopolisCommon;
 
 // --- fixtures -------------------------------------------------------------------------------------
 const players = (over = {}) => [0, 1, 2, 3].map((pID) => ({
@@ -71,6 +71,28 @@ const cases = [
       debt: { amount: 10, creditor: 2, reason: "birthday" }, caps: { pay: true, endTurn: false } },
 ];
 
+const prop = (property, from, to) => ({ type: "property", property, from, to });
+const souls = (money, from, to) => ({ type: "money", money, from, to });
+/** keepFeeShortfall: 10% of mortgage value, summed per receiver, against post-trade cash. */
+const keepCases = [
+    { name: "keep fee affordable at exact cash", offers: [prop("brown1", 1, 0)], cash: { 0: 3 }, mortgaged: ["brown1"], short: [] },
+    { name: "keep fee unaffordable", offers: [prop("brown1", 1, 0)], cash: { 0: 2 }, mortgaged: ["brown1"], short: [{ pID: 0, postTradeCash: 2, keepFees: 3 }] },
+    { name: "incoming cash makes the keep fee affordable", offers: [prop("brown1", 1, 0), souls(1, 1, 0)], cash: { 0: 2, 1: 1500 }, mortgaged: ["brown1"], short: [] },
+    { name: "incoming cash still one soul short", offers: [prop("brown1", 1, 0), souls(1, 2, 0)], cash: { 0: 1 }, mortgaged: ["brown1"], short: [{ pID: 0, postTradeCash: 2, keepFees: 3 }] },
+    { name: "multiple mortgaged properties sum their fees", offers: [prop("brown1", 1, 0), prop("brown2", 1, 0)], cash: { 0: 5 }, mortgaged: ["brown1", "brown2"], short: [{ pID: 0, postTradeCash: 5, keepFees: 6 }] },
+    { name: "summed keep fees affordable", offers: [prop("brown1", 1, 0), prop("brown2", 1, 0)], cash: { 0: 6 }, mortgaged: ["brown1", "brown2"], short: [] },
+    { name: "unmortgaged title has no keep fee", offers: [prop("brown1", 1, 0), prop("teal2", 1, 0)], cash: { 0: 3 }, mortgaged: ["brown1"], short: [] },
+    { name: "same title is not charged twice", offers: [prop("brown1", 1, 0), prop("brown1", 1, 0)], cash: { 0: 3 }, mortgaged: ["brown1"], short: [] },
+    { name: "souls paid out can make the keep fee unaffordable", offers: [prop("brown1", 1, 0), souls(2, 0, 1)], cash: { 0: 4 }, mortgaged: ["brown1"], short: [{ pID: 0, postTradeCash: 2, keepFees: 3 }] },
+    { name: "another receiver's shortfall is reported", offers: [prop("brown1", 1, 2)], cash: { 0: 1500, 2: 0 }, mortgaged: ["brown1"], short: [{ pID: 2, postTradeCash: 0, keepFees: 3 }] },
+    // Player 3 can pay brown2's fee of 3. Players 0 and 2 cannot, and both are listed.
+    { name: "every short receiver is reported", offers: [prop("brown1", 1, 0), prop("brown2", 1, 3), prop("teal2", 1, 2)], cash: { 0: 1, 3: 100, 2: 0 }, mortgaged: ["brown1", "brown2", "teal2"],
+      short: [{ pID: 0, postTradeCash: 1, keepFees: 3 }, { pID: 2, postTradeCash: 0, keepFees: 5 }] },
+    // blue1 mortgage is 175; 10% is 17.5, rounded to 18. Same Math.round as MortgageChoice.
+    { name: "keep fee rounds half up", offers: [prop("blue1", 1, 0)], cash: { 0: 17 }, mortgaged: ["blue1"], short: [{ pID: 0, postTradeCash: 17, keepFees: 18 }] },
+    { name: "rounded keep fee is affordable", offers: [prop("blue1", 1, 0)], cash: { 0: 18 }, mortgaged: ["blue1"], short: [] },
+];
+
 let failed = 0;
 let total = cases.length;
 for (const c of cases) {
@@ -90,7 +112,6 @@ for (const c of cases) {
     if (problems.length) { failed++; console.log(`FAIL ${c.name}: ${problems.join("; ")}`); }
     else console.log(`PASS ${c.name}`);
 }
-
 function check(name, ok, detail) {
     total++;
     if (ok) console.log(`PASS ${name}`);
@@ -119,5 +140,17 @@ check(
     !tradeGroupLocked(TilesObj.brown1, 1, of) && !tradeGroupLocked(TilesObj.brown2, 1, of) && !tradeGroupLocked(TilesObj.orange1, 0, of),
     "brown or another player was locked",
 );
+for (const c of keepCases) {
+    total++;
+    const problems = [];
+    try {
+        const actual = keepFeeShortfall(c.offers, (id) => c.cash[id] ?? 0, (property) => c.mortgaged.includes(property));
+        problems.push(...mismatches(c.short, actual, "short"));
+    } catch (e) {
+        problems.push(`threw ${e.message}`);
+    }
+    if (problems.length) { failed++; console.log(`FAIL ${c.name}: ${problems.join("; ")}`); }
+    else console.log(`PASS ${c.name}`);
+}
 console.log(`unit: ${total - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

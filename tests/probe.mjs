@@ -3,7 +3,9 @@
 import { startDev } from "./lib/modlock.mjs";
 
 const only = process.argv[2];
-const dev = startDev("probe", ["probe", ...(only ? [`only=${only}`] : [])]);
+const dev = startDev("probe", ["probe", ...(only ? [`only=${only}`] : [])], {
+    previewPort: Number(process.env.MONOPOLIS_PREVIEW_PORT ?? 0),
+});
 let failed = 0;
 let passed = 0;
 dev.onLine((line) => {

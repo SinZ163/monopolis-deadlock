@@ -70,7 +70,7 @@ function localToWorld(origin: Vector, yawDeg: number, local: Vector): Vector {
 }
 
 // The shared file is a Panorama script, not an ES module with named exports.
-const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding } = globalThis.MonopolisCommon;
+const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, keepFeeShortfall } = globalThis.MonopolisCommon;
 
 const TilesReverseLookup: Record<number,Tiles> = Object.fromEntries(Object.entries(TilesObj).map<[number, Tiles]>(val => [val[1].index, val[0] as Tiles]));
 
@@ -315,6 +315,27 @@ export class GameMode {
         if (!placed && money > 0) next.push({ type: "money", from, to, money });
         trade.offers = next;
     }
+    /**
+     * Refuse confirm/accept when a receiver cannot cover the 10% keep fee on mortgaged
+     * titles they are taking (post-trade cash is currentCash - moneyGiven + moneyReceived).
+     * Toasts only the clicking player, in the third person, matching the money-offer shortfall.
+     * Returns true when the action was refused.
+     */
+    private RefuseUnpaidKeepFees(clicker: Player, tradeState: TradeState): boolean {
+        const shorts = keepFeeShortfall(
+            tradeState.offers,
+            pID => this.playerState.GetValue(tostring(pID))?.money ?? 0,
+            property => this.propertyOwnership.GetValue(property)?.houseCount === -1,
+        );
+        if (shorts.length === 0) return false;
+        const parts = shorts.map(short => {
+            const who = this.playerState.GetValue(tostring(short.pID));
+            const name = who?.connection.name || "Someone";
+            return `${name} needs ${short.keepFees} for mortgage keep fees but would have ${short.postTradeCash} after the trade`;
+        });
+        toast(clicker, `Not enough souls: ${parts.join(". ")}.`, 8);
+        return true;
+    }
     TradeEvent(player: Player, args: string): void {
         const event = JSON.parse(args) as MonopolisTradeEvent;
         let uiState = this.net.GetTableValue("misc", "ui_state");
@@ -430,6 +451,7 @@ export class GameMode {
                     toast(currentTrader.connection.player, "#monopolis_trade_noparticipant");
                     return;
                 }
+                if (this.RefuseUnpaidKeepFees(player, tradeState)) return;
                 // TODO(house-rules): If a "tradeMustCoverDebt" house rule is enabled, check
                 // getDebt(current.turnState, players) here (and before applying offers) and reject
                 // trades that leave an in-debt turn player below debt.amount after the money offers.
@@ -443,6 +465,9 @@ export class GameMode {
             console.log(localPlayer?.pID, player.slot)
             if (!localPlayer) return;
             if (!flag("tools") && tradeState.participants.indexOf(localPlayer.pID) === -1) return;
+            // Accept, and tradeAutoConfirm's second confirm (that one accepts for everyone).
+            const lockingIn = event.type === "accept" || (flag("tradeAutoConfirm") && event.type === "confirm");
+            if (lockingIn && this.RefuseUnpaidKeepFees(player, tradeState)) return;
             // Test hack, confirm button (not accept) marks every participant as accepted
             if (flag("tradeAutoConfirm") && event.type === "confirm") {
                 for (let participant of participantSet) {

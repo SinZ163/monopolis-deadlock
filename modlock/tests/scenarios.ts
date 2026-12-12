@@ -71,6 +71,14 @@ export const RESET: Step[] = [
     { expect: { turn: "start", pID: 0, task: null, ui: "n/a", money: { 0: 1500 } }, within: 10 },
 ];
 
+/** Buy teal1 and stop on an end turn, so trade is allowed and nobody is in debt. */
+const TRADE_TURN: Step[] = [
+    "monopolis_debug owe 0 1 50 teal1",
+    "monopolis_debug own -1 teal1",
+    "monopolis_requestpurchase",
+    { expect: { turn: "endturn", caps: { trade: true }, debt: null, owner: { teal1: 0 }, money: { 0: 1400 } } },
+];
+
 const WALK = 20; // seconds a hero walk may take in the sandbox
 
 export const scenarios: Scenario[] = [
@@ -643,6 +651,152 @@ export const scenarios: Scenario[] = [
             'monopolis_trade {"type":"confirm"}',
             // Player 0 pays 1 and receives 40 (ends at 40). Player 1 pays 40 and receives 1 (100 - 40 + 1).
             { expect: { ui: "n/a", trade: null, money: { 0: 40, 1: 61 } }, within: 5 },
+        ],
+    },
+    {
+        // Buy teal1 so the turn is an end turn (trade is allowed, nobody is in debt).
+        // brown1's mortgage is 30; the keep fee is 10% = 3. teal2 is not mortgaged, so it adds nothing.
+        // Exactly 3 souls passes, then the keep decision is queued for brown1 only.
+        name: "trade-keep-fee-affordable",
+        steps: [
+            ...TRADE_TURN,
+            "monopolis_debug own 1 brown1 mortgaged",
+            "monopolis_debug own 1 teal2",
+            "monopolis_debug money 0 3",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
+            'monopolis_trade {"type":"add_property","property":"teal2","from":1,"to":0}',
+            'monopolis_trade {"type":"confirm"}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: {
+                ui: "n/a", trade: null, money: { 0: 3, 1: 1500 },
+                owner: { brown1: 0, teal2: 0 }, houses: { brown1: -1, teal2: 0 },
+                task: "mortgage_decision", debt: { amount: 3, creditor: -1, reason: "mortgage_interest" },
+                queue: [{ type: "mortgage_decision", actor: 0, property: "brown1", source: "trade" }],
+            }, within: 5 },
+        ],
+    },
+    {
+        // 2 souls cannot cover brown1's keep fee of 3, on confirm. A later trade where player 2
+        // is the one who is short is also refused, and the toast names that player to the clicker.
+        name: "trade-keep-fee-blocks-confirm",
+        steps: [
+            ...TRADE_TURN,
+            "monopolis_debug own 1 brown1 mortgaged",
+            "monopolis_debug money 0 2",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "trade", money: { 0: 2 }, owner: { brown1: 1 }, houses: { brown1: -1 }, trade: { status: 0, confirmations: {}, offers: [{ type: "property", from: 1, to: 0, property: "brown1" }] } },
+              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 2 after the trade." } },
+            'monopolis_trade {"type":"cancel"}',
+            { expect: { ui: "n/a", trade: null, owner: { brown1: 1 } } },
+            "monopolis_debug money 0 1500",
+            "monopolis_debug money 2 0",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":2}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "trade", money: { 0: 1500, 2: 0 }, owner: { brown1: 1 }, trade: { status: 0, participants: [1, 2], confirmations: {} } },
+              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 0 after the trade." } },
+        ],
+    },
+    {
+        // Confirm while player 2 can afford the fee, then take their souls away. Accept and the
+        // auto-confirm both stay in confirmation and toast the clicker about player 2.
+        name: "trade-keep-fee-blocks-accept",
+        steps: [
+            ...TRADE_TURN,
+            "monopolis_debug own 1 brown1 mortgaged",
+            "monopolis_debug money 2 10",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":2}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "trade", trade: { status: 1, confirmations: {}, participants: [1, 2] } } },
+            "monopolis_debug money 2 0",
+            'monopolis_trade {"type":"accept"}',
+            { expect: { ui: "trade", money: { 2: 0 }, owner: { brown1: 1 }, trade: { status: 1, confirmations: {} } },
+              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 0 after the trade." } },
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "trade", owner: { brown1: 1 }, trade: { status: 1, confirmations: {} } },
+              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 0 after the trade." } },
+        ],
+    },
+    {
+        // 2 souls cannot cover a fee of 3. One soul coming the other way makes post-trade cash 3.
+        name: "trade-keep-fee-incoming-cash",
+        steps: [
+            ...TRADE_TURN,
+            "monopolis_debug own 1 brown1 mortgaged",
+            "monopolis_debug money 0 2",
+            "monopolis_debug money 1 1500",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":1}',
+            'monopolis_trade {"type":"confirm"}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: {
+                ui: "n/a", trade: null, money: { 0: 3, 1: 1499 },
+                owner: { brown1: 0 }, houses: { brown1: -1 },
+                task: "mortgage_decision",
+                queue: [{ type: "mortgage_decision", actor: 0, property: "brown1", source: "trade" }],
+            }, within: 5 },
+        ],
+    },
+    {
+        // brown1 and brown2 are 3 each. 5 souls covers one fee and not the sum. 6 covers both.
+        name: "trade-keep-fee-sums",
+        steps: [
+            ...TRADE_TURN,
+            "monopolis_debug own 1 brown1 mortgaged",
+            "monopolis_debug own 1 brown2 mortgaged",
+            "monopolis_debug money 0 5",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
+            'monopolis_trade {"type":"add_property","property":"brown2","from":1,"to":0}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "trade", money: { 0: 5 }, owner: { brown1: 1, brown2: 1 }, trade: { status: 0, confirmations: {} } },
+              ui: { toast: "Not enough souls: {} needs 6 for mortgage keep fees but would have 5 after the trade." } },
+            'monopolis_trade {"type":"cancel"}',
+            { expect: { ui: "n/a", trade: null } },
+            "monopolis_debug money 0 6",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
+            'monopolis_trade {"type":"add_property","property":"brown2","from":1,"to":0}',
+            'monopolis_trade {"type":"confirm"}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: {
+                ui: "n/a", trade: null, money: { 0: 6, 1: 1500 },
+                owner: { brown1: 0, brown2: 0 }, houses: { brown1: -1, brown2: -1 },
+                queue: [
+                    { type: "mortgage_decision", actor: 0, property: "brown1", source: "trade" },
+                    { type: "mortgage_decision", actor: 0, property: "brown2", source: "trade" },
+                ],
+            }, within: 5 },
+        ],
+    },
+    {
+        // Two receivers are short and one can pay. The toast names both short players, in offer order.
+        // brown1 keep fee is 3, teal2 is 5. Player 3 can cover brown2's fee of 3.
+        name: "trade-keep-fee-all-short",
+        steps: [
+            ...TRADE_TURN,
+            "monopolis_debug own 1 brown1 mortgaged",
+            "monopolis_debug own 1 brown2 mortgaged",
+            "monopolis_debug own 1 teal2 mortgaged",
+            "monopolis_debug money 0 1",
+            "monopolis_debug money 2 0",
+            "monopolis_debug money 3 100",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
+            'monopolis_trade {"type":"add_property","property":"brown2","from":1,"to":3}',
+            'monopolis_trade {"type":"add_property","property":"teal2","from":1,"to":2}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: {
+                ui: "trade", money: { 0: 1, 2: 0, 3: 100 },
+                owner: { brown1: 1, brown2: 1, teal2: 1 },
+                trade: { status: 0, confirmations: {}, participants: [1, 0, 3, 2] },
+            },
+              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 1 after the trade. {} needs 5 for mortgage keep fees but would have 0 after the trade." } },
         ],
     },
 ];

@@ -720,6 +720,7 @@ function moneyLoseAmount(turn: CardResultState, players: readonly PlayerState[])
     return 0;
 }
 
+/** 10% of the mortgage value. MortgageChoice charges this to keep a title mortgaged. */
 function mortgageInterestOf(property: PurchasableTiles): number {
     const tile = TilesObj[property];
     if (!tile || !("purchasePrice" in tile)) return 0;
@@ -730,6 +731,71 @@ function unmortgageCostOf(property: PurchasableTiles): number {
     const tile = TilesObj[property];
     if (!tile || !("purchasePrice" in tile)) return 0;
     return Math.round((tile.purchasePrice / 2) * 1.10);
+}
+
+interface KeepFeeShortfall {
+    pID: PlayerID;
+    /** currentCash - moneyGiven + moneyReceived. */
+    postTradeCash: number;
+    /** Sum of 10% keep fees on mortgaged titles this player is receiving. */
+    keepFees: number;
+}
+
+/** Cash this player would hold once the trade's money lines are applied. */
+function postTradeCash(currentCash: number, offers: readonly TradeOffers[], player: PlayerID): number {
+    let given = 0;
+    let received = 0;
+    for (const offer of offers) {
+        if (offer.type !== "money") continue;
+        if (offer.from === player) given += offer.money;
+        if (offer.to === player) received += offer.money;
+    }
+    return currentCash - given + received;
+}
+
+/** 10% keep fees for mortgaged titles `player` is receiving. Each title counts once. */
+function incomingKeepFees(
+    offers: readonly TradeOffers[],
+    player: PlayerID,
+    isMortgaged: (property: PurchasableTiles) => boolean,
+): number {
+    let total = 0;
+    const seen: PurchasableTiles[] = [];
+    for (const offer of offers) {
+        if (offer.type !== "property" || offer.to !== player) continue;
+        if (seen.indexOf(offer.property) >= 0) continue;
+        seen.push(offer.property);
+        if (!isMortgaged(offer.property)) continue;
+        total += mortgageInterestOf(offer.property);
+    }
+    return total;
+}
+
+/**
+ * Every receiver whose cash after the trade's money lines is below the 10% keep fees
+ * on mortgaged titles they are taking, in the order those receivers first appear.
+ * The per-title fee is mortgageInterestOf, the same figure MortgageChoice charges to
+ * keep a title mortgaged. Empty when every receiver can cover their total.
+ * `isMortgaged` reads ownership before the trade is applied.
+ */
+function keepFeeShortfall(
+    offers: readonly TradeOffers[],
+    cashOf: (pID: PlayerID) => number,
+    isMortgaged: (property: PurchasableTiles) => boolean,
+): KeepFeeShortfall[] {
+    const checked: PlayerID[] = [];
+    const short: KeepFeeShortfall[] = [];
+    for (const offer of offers) {
+        if (offer.type !== "property" || !isMortgaged(offer.property)) continue;
+        if (checked.indexOf(offer.to) >= 0) continue;
+        checked.push(offer.to);
+        const keepFees = incomingKeepFees(offers, offer.to, isMortgaged);
+        const after = postTradeCash(cashOf(offer.to), offers, offer.to);
+        if (after < keepFees) {
+            short.push({ pID: offer.to, postTradeCash: after, keepFees });
+        }
+    }
+    return short;
 }
 
 function queueActorId(task: QueueTask | undefined, auction?: { current_bidder: PlayerID }): PlayerID | undefined {
@@ -1030,5 +1096,6 @@ declare var MonopolisCommon: {
     tradeGroupLocked: typeof tradeGroupLocked;
     isRepairsCardResult: typeof isRepairsCardResult;
     resolveLanding: typeof resolveLanding;
+    keepFeeShortfall: typeof keepFeeShortfall;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, keepFeeShortfall };
