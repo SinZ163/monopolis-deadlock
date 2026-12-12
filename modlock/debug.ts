@@ -14,9 +14,6 @@ import "../src/common/common";
 const { TilesObj, isRepairsCardResult } = globalThis.MonopolisCommon;
 
 const print = console.log;
-function tostring(num: number) {
-    return num.toFixed(0);
-}
 
 type CurrentPlayerState = ServerPlayerState & { turnState: TurnState };
 
@@ -55,10 +52,10 @@ export interface DebugSnapshot {
     task: QueueTask["type"] | null;
     ui: UIState["type"];
     modifiers: TurnModifiers;
-    money: Record<string, number>;
-    location: Record<string, number>;
-    jailed: Record<string, number>;
-    alive: Record<string, boolean>;
+    money: Record<PlayerID, number>;
+    location: Record<PlayerID, number>;
+    jailed: Record<PlayerID, number>;
+    alive: Record<PlayerID, boolean>;
     owner: Record<string, PlayerID>;
     houses: Record<string, number>;
     /** The open trade, or null when ui_state is not trade. */
@@ -77,12 +74,12 @@ function tradeSnapshot(game: DebugHost): DebugSnapshot["trade"] {
 export function buildSnapshot(game: DebugHost): DebugSnapshot {
     const current = game.GetCurrentPlayerState();
     const { debt, caps, task } = game.GetActionContext(current);
-    const money: Record<string, number> = {};
-    const location: Record<string, number> = {};
-    const jailed: Record<string, number> = {};
-    const alive: Record<string, boolean> = {};
+    const money: Record<PlayerID, number> = {};
+    const location: Record<PlayerID, number> = {};
+    const jailed: Record<PlayerID, number> = {};
+    const alive: Record<PlayerID, boolean> = {};
     for (const ps of Object.values(game.playerState.GetAllValues())) {
-        const key = tostring(ps.pID);
+        const key = ps.pID;
         money[key] = ps.money;
         location[key] = ps.location;
         jailed[key] = ps.jailed;
@@ -116,7 +113,7 @@ export function buildSnapshot(game: DebugHost): DebugSnapshot {
  */
 function debugReset(game: DebugHost, args: string[]): void {
     const pID = args[0] !== undefined && args[0] !== "" ? Number(args[0]) : 0;
-    const target = game.playerState.GetValue(tostring(pID));
+    const target = game.playerState.GetValue(pID);
     if (!Number.isFinite(pID) || !target || !target.alive) {
         print("Usage: monopolis_debug reset [pID] (an alive player)");
         return;
@@ -168,7 +165,7 @@ export function runDebugCommand(game: DebugHost, player: Player, arg: string): v
   if (args[0] === "money") {
     let pID = Number(args[1]);
     let value = Number(args[2]);
-    let playerState = game.playerState.GetValue(tostring(pID));
+    let playerState = game.playerState.GetValue(pID);
     playerState.money = value;
     console.log(`Setting player ${pID} gold to ${value}`)
     game.SavePlayer(playerState);
@@ -257,7 +254,7 @@ export function runDebugCommand(game: DebugHost, player: Player, arg: string): v
       console.log("Jailed current player", pID);
       return;
     }
-    const target = game.playerState.GetValue(tostring(pID));
+    const target = game.playerState.GetValue(pID);
     if (!target || !target.alive) {
       console.log("No alive player", pID);
       return;
@@ -325,7 +322,7 @@ function debugForfeit(game: DebugHost, args: string[]): void {
         print("Usage: monopolis_debug forfeit [pID]");
         return;
     }
-    const target = game.playerState.GetValue(tostring(pID));
+    const target = game.playerState.GetValue(pID);
     if (!target || !target.alive) {
         print("forfeit: no alive player", pID);
         return;
@@ -365,13 +362,13 @@ function debugOwe(game: DebugHost, args: string[]): void {
         print("owe: a player debt needs a title, got", property);
         return;
     }
-    const debtor = game.playerState.GetValue(tostring(debtorID));
+    const debtor = game.playerState.GetValue(debtorID);
     if (!debtor || !debtor.alive) {
         print("owe: no alive debtor", debtorID);
         return;
     }
     if (creditor !== -1) {
-        const creditorState = game.playerState.GetValue(tostring(creditor));
+        const creditorState = game.playerState.GetValue(creditor);
         if (!creditorState?.alive) {
             print("owe: no alive creditor", creditor);
             return;
@@ -429,7 +426,7 @@ function debugTradedMortgage(game: DebugHost, args: string[]): void {
         print("Usage: monopolis_debug tradedmortgage <from> <to> <tile> [tile...]");
         return;
     }
-    const dest = game.playerState.GetValue(tostring(to));
+    const dest = game.playerState.GetValue(to);
     if (!dest || !dest.alive) {
         print("No alive player", to);
         return;
@@ -454,7 +451,7 @@ function debugBankruptBank(game: DebugHost, args: string[]): void {
         print("Usage: monopolis_debug bankruptbank [pID]");
         return;
     }
-    const target = game.playerState.GetValue(tostring(pID));
+    const target = game.playerState.GetValue(pID);
     if (!target || !target.alive) {
         print("No alive player", pID);
         return;
@@ -558,8 +555,8 @@ function debugBankruptPlayer(game: DebugHost, args: string[]): void {
         print("bankruptplayer: debtor and creditor must differ");
         return;
     }
-    const target = game.playerState.GetValue(tostring(debtorId));
-    const creditorState = game.playerState.GetValue(tostring(creditorId));
+    const target = game.playerState.GetValue(debtorId);
+    const creditorState = game.playerState.GetValue(creditorId);
     if (!target || !target.alive) {
         print("No alive debtor", debtorId);
         return;

@@ -1655,7 +1655,7 @@ function syncJailKeycards(container: Panel | null, cards: readonly Deck[], opts:
     }
 }
 
-type PanoramaPlayerState = Record<string, PlayerState & { steamId: string, key: string, connection: {name: string, bot: boolean}} >;
+type PanoramaPlayerState = Record<PlayerID, PlayerState & { steamId: string, key: string, connection: {name: string, bot: boolean}} >;
 
 Modlock.route("player_state", (state: PanoramaPlayerState) => {
     $.Msg("Player state!", state);

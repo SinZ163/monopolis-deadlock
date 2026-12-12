@@ -8,7 +8,7 @@ export interface ServerPlayerState extends PlayerState {
 
 export interface CustomNetTableDeclarations {
     property_ownership: Record<PurchasableTiles, PropertyOwnership>,
-    player_state: Record<string, ServerPlayerState>,
+    player_state: Record<PlayerID, ServerPlayerState>,
     misc: {
         current_turn: TurnState
         housing_market: {

@@ -10,9 +10,6 @@ import "../src/common/common";
 
 const DeepPrintTable = console.log;
 const print = console.log;
-function tostring(num: number) {
-    return num.toFixed(0);
-}
 
 declare global {
     interface CDOTAGameRules {
@@ -264,7 +261,7 @@ export class GameMode {
         if (actorId === current.pID) {
             return current;
         }
-        const playerState = this.playerState.GetValue(tostring(actorId));
+        const playerState = this.playerState.GetValue(actorId);
         if (!playerState) {
             return current;
         }
@@ -274,7 +271,7 @@ export class GameMode {
     private CanActFor(player: Player, turnPlayer: { connection: { player: Player }, pID: PlayerID }): boolean {
         const actorId = this.GetActorId(turnPlayer.pID);
         if (actorId !== turnPlayer.pID) {
-            const actor = this.playerState.GetValue(tostring(actorId));
+            const actor = this.playerState.GetValue(actorId);
             if (actor) {
                 return flag("tools") || player.slot === actor.connection.player.slot;
             }
@@ -346,7 +343,7 @@ export class GameMode {
             print("trade event ignored: from/to is not a player", args);
             return;
         }
-        let currentTrader = this.playerState.GetValue(tradeState.current.toFixed(0));
+        let currentTrader = this.playerState.GetValue(tradeState.current);
         let participantSet = new Set(tradeState.participants);
         if (tradeState.status === TradeStateStatus.ModifyTrade) {
             if (!flag("tools") && player.slot !== currentTrader.connection.player.slot) {return;}
@@ -355,8 +352,8 @@ export class GameMode {
                 // Only allow it going from the intended owner
                 if (event.from !== propertyState.owner) return;
                 if (event.from === event.to) return;
-                let fromPlayer = this.playerState.GetValue(event.from.toFixed(0));
-                let toPlayer = this.playerState.GetValue(event.to.toFixed(0));
+                let fromPlayer = this.playerState.GetValue(event.from);
+                let toPlayer = this.playerState.GetValue(event.to);
                 if (!toPlayer.alive || !fromPlayer.alive) {
                     toast(currentTrader.connection.player, "#monpolis_trade_dead");
                     return;
@@ -385,8 +382,8 @@ export class GameMode {
                 if (event.from === event.to) return;
                 const money = Number(event.money);
                 if (!Number.isFinite(money) || money <= 0) return;
-                const fromPlayer = this.playerState.GetValue(event.from.toFixed(0));
-                const toPlayer = this.playerState.GetValue(event.to.toFixed(0));
+                const fromPlayer = this.playerState.GetValue(event.from);
+                const toPlayer = this.playerState.GetValue(event.to);
                 if (!toPlayer || !fromPlayer || !toPlayer.alive || !fromPlayer.alive) {
                     toast(currentTrader.connection.player, "#monpolis_trade_dead");
                     return;
@@ -413,8 +410,8 @@ export class GameMode {
             } else if (event.type === "add_jailcard") {
                 if (event.from === event.to) return;
                 if (event.deck !== "chance" && event.deck !== "communitychest") return;
-                let fromPlayer = this.playerState.GetValue(event.from.toFixed(0));
-                let toPlayer = this.playerState.GetValue(event.to.toFixed(0));
+                let fromPlayer = this.playerState.GetValue(event.from);
+                let toPlayer = this.playerState.GetValue(event.to);
                 if (!toPlayer || !fromPlayer || !toPlayer.alive || !fromPlayer.alive) {
                     toast(currentTrader.connection.player, "#monpolis_trade_dead");
                     return;
@@ -501,15 +498,15 @@ export class GameMode {
                             propertyState.owner = offer.to;
                             this.propertyOwnership.SetValue(offer.property, propertyState);
                         } else if (offer.type === "money") {
-                            let playerFromState = this.playerState.GetValue(offer.from.toFixed(0));
-                            let playerToState = this.playerState.GetValue(offer.to.toFixed(0));
+                            let playerFromState = this.playerState.GetValue(offer.from);
+                            let playerToState = this.playerState.GetValue(offer.to);
                             playerFromState.money -= offer.money;
                             playerToState.money += offer.money;
                             this.SavePlayer(playerFromState);
                             this.SavePlayer(playerToState);
                         } else if (offer.type === "jailcard") {
-                            let playerFromState = this.playerState.GetValue(offer.from.toFixed(0));
-                            let playerToState = this.playerState.GetValue(offer.to.toFixed(0));
+                            let playerFromState = this.playerState.GetValue(offer.from);
+                            let playerToState = this.playerState.GetValue(offer.to);
                             const fromCards = [...(playerFromState.jailCards ?? [])];
                             const cardIndex = fromCards.indexOf(offer.deck);
                             if (cardIndex < 0) continue;
@@ -553,7 +550,7 @@ export class GameMode {
         let changed = false;
         while (auctionState.historical_bids.length > 0) {
             const top = auctionState.historical_bids[auctionState.historical_bids.length - 1];
-            const topState = this.playerState.GetValue(tostring(top.pID));
+            const topState = this.playerState.GetValue(top.pID);
             if (topState && topState.alive) break;
             const from = auctionState.current_bid;
             auctionState.historical_bids.pop();
@@ -592,7 +589,7 @@ export class GameMode {
             // The match ended, the queue was rebuilt or another table opened in the meantime: nothing to apply.
             if (!liveHead || liveHead.id !== taskId || liveHead.type !== "auction" || !live || !live.result || live.serial !== serial) return;
             if (result.type === "sold") {
-                const bidder = this.playerState.GetValue(tostring(result.pID));
+                const bidder = this.playerState.GetValue(result.pID);
                 if (bidder && bidder.alive) {
                     bidder.money -= result.amount;
                     let property = this.propertyOwnership.GetValue(live.property);
@@ -642,7 +639,7 @@ export class GameMode {
         let auctionState = this.net.GetTableValue("misc", "auction");
         DeepPrintTable(auctionState);
         if (auctionState.result) return;
-        const currentBidder = this.net.GetTableValue("player_state", auctionState.current_bidder.toFixed(0));
+        const currentBidder = this.net.GetTableValue("player_state", auctionState.current_bidder);
         if (!flag("tools") && currentBidder.connection.player.slot !== player.slot) return;
         print("Lets play?");
         let playerState = auctionState.playerStates[auctionState.current_bidder];
@@ -659,7 +656,7 @@ export class GameMode {
         if (!this.IsHeadAuction()) return;
         let auctionState = this.net.GetTableValue("misc", "auction");
         if (auctionState.result) return;
-        let playerState = this.playerState.GetValue(tostring(auctionState.current_bidder));
+        let playerState = this.playerState.GetValue(auctionState.current_bidder);
         if (!flag("tools") && player.slot !== playerState.connection.player.slot) return;
         let amount = Number.parseInt(args, 10);
         if (amount !== 1 && amount !== 10 && amount !== 50 && amount !== 100) return;
@@ -788,7 +785,7 @@ export class GameMode {
         this.SavePlayer(current);
         if (outcome.creditor !== -1) {
             // A tax tile is rent owed to the bank: the money leaves the player and goes nowhere.
-            const owner = this.playerState.GetValue(tostring(outcome.creditor));
+            const owner = this.playerState.GetValue(outcome.creditor);
             owner.money += outcome.amount;
             this.SavePlayer(owner);
         }
@@ -1104,7 +1101,7 @@ export class GameMode {
         let index = pID as number;
         for (let step = 0; step < count; step++) {
             index = (index + 1) % count;
-            const candidate = this.playerState.GetValue(tostring(index));
+            const candidate = this.playerState.GetValue(index);
             if (candidate?.alive) {
                 return candidate.pID;
             }
@@ -1141,15 +1138,15 @@ export class GameMode {
         if (!involved) {
             return false;
         }
-        const playerState = this.playerState.GetValue(tostring(pID));
-        const name = playerState?.connection.name ?? tostring(pID);
+        const playerState = this.playerState.GetValue(pID);
+        const name = playerState?.connection.name ?? String(pID);
         const toastAll = (message: string) => {
             for (let player of this.roster) {
                 toast(player.connection.player, message);
             }
         };
 
-        const updated = this.removeTradeParticipant(trade, pID, (id: PlayerID) => !!this.playerState.GetValue(tostring(id))?.alive);
+        const updated = this.removeTradeParticipant(trade, pID, (id: PlayerID) => !!this.playerState.GetValue(id)?.alive);
         if (updated) {
             trade = updated;
             // trade.current is only ever the initiator, who is still in, so there is no turn to advance.
@@ -1350,7 +1347,7 @@ export class GameMode {
     }
 
     private BankruptToPlayer(debtor: ServerPlayerState & { turnState: TurnState }, creditor: PlayerID): void {
-        const creditorState = this.playerState.GetValue(tostring(creditor));
+        const creditorState = this.playerState.GetValue(creditor);
         if (!creditorState || !creditorState.alive || creditor === debtor.pID) {
             print("BankruptToPlayer: invalid creditor", creditor);
             return;
@@ -1682,7 +1679,7 @@ export class GameMode {
                 print(connection, hero);
             }
 
-            this.playerState.SetValue(tostring(i), {
+            this.playerState.SetValue(i, {
                 connection,
                 key,
                 pID: i,
@@ -1755,7 +1752,7 @@ export class GameMode {
 
     public GetCurrentPlayerState() {
         const turnState = this.net.GetTableValue("misc", "current_turn");
-        const playerState = this.playerState.GetValue(tostring(turnState.pID));
+        const playerState = this.playerState.GetValue(turnState.pID);
         let out = {...playerState, turnState: {...turnState}};
         return out as ServerPlayerState & {turnState: TurnState};
     }
@@ -1767,7 +1764,7 @@ export class GameMode {
     public SavePlayer(player: ServerPlayerState & {turnState?: TurnState}) {
         let newPlayer = {...player};
         delete newPlayer.turnState;
-        this.playerState.SetValue(tostring(player.pID), newPlayer);
+        this.playerState.SetValue(player.pID, newPlayer);
     }
 
     public GotoJail() {
@@ -2145,7 +2142,7 @@ export class GameMode {
 
         for (const task of q.tasks) {
             if (task.type === "pay_debt" && task.actor === debtor && task.creditor >= 0) {
-                const creditorState = this.playerState.GetValue(tostring(task.creditor));
+                const creditorState = this.playerState.GetValue(task.creditor);
                 if (creditorState?.alive) {
                     return task.creditor;
                 }
@@ -2156,7 +2153,7 @@ export class GameMode {
         if (isTurnPayer && official) {
             const turnDebt = getDebt(official, players, this.propertyOwnership.GetAllValues());
             if (turnDebt && turnDebt.creditor >= 0) {
-                const creditorState = this.playerState.GetValue(tostring(turnDebt.creditor));
+                const creditorState = this.playerState.GetValue(turnDebt.creditor);
                 if (creditorState?.alive) {
                     return turnDebt.creditor;
                 }
@@ -2193,7 +2190,7 @@ export class GameMode {
             return;
         }
         if (resume.mode === "restore") {
-            const player = this.playerState.GetValue(tostring(resume.turn.pID));
+            const player = this.playerState.GetValue(resume.turn.pID);
             if (player?.alive) {
                 const turn = resume.turn;
                 // A restored landed turn (a title or a tax tile) needs nothing: its outcome is derived from the current owner.
@@ -2229,7 +2226,7 @@ export class GameMode {
         let pID = this.NextAliveAfter(current.pID);
         const first = pID;
         while (pID !== undefined && pID !== current.pID) {
-            const other = this.playerState.GetValue(tostring(pID));
+            const other = this.playerState.GetValue(pID);
             if (other && other.alive && other.money < amount) {
                 tasks.push({
                     id: newTaskId(),
@@ -2270,7 +2267,7 @@ export class GameMode {
 
     /** Take $10 from every other player still alive and credit the birthday player, then write endturn. */
     private FinishBirthdayCollection(birthdayPlayer: PlayerID, rolls: Array<{dice1: number, dice2: number}>): void {
-        const player = this.playerState.GetValue(tostring(birthdayPlayer));
+        const player = this.playerState.GetValue(birthdayPlayer);
         if (!player || !player.alive) {
             print("FinishBirthdayCollection: birthday player is out, skip collection");
             this.NextTurn();
@@ -2470,7 +2467,7 @@ export class GameMode {
         let nextPlayer: PlayerState;
         do {
             nextIndex = (nextIndex + 1) % Object.keys(this.playerState.GetAllValues()).length;
-            nextPlayer = this.playerState.GetValue(tostring(nextIndex));
+            nextPlayer = this.playerState.GetValue(nextIndex);
             print(nextPlayer.pID, nextPlayer.alive);
         } while (!nextPlayer.alive);
         let savedTurn: TurnState = { pID: nextPlayer.pID, rolls: [], type: "transition"};
