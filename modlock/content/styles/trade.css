@@ -404,9 +404,29 @@
 #TradeSidebarNote {
     width: 100%;
     margin-top: 8px;
-    font-size: 13px;
+    padding-right: 12px;
+    font-size: 14px;
     color: #FFEFD7;
     opacity: 0.45;
+}
+#TradeSidebarNote.DebtShort,
+#TradeSidebarNote.Warn {
+    opacity: 1;
+}
+#TradeSidebarNote .SoulCount {
+    white-space: nowrap;
+}
+#TradeSidebarNote.DebtShort .inlinegold,
+#TradeSidebarNote.Warn .inlinegold {
+    height: 16px;
+    width: height-percentage(100%);
+    margin-left: 0px;
+    margin-right: 0px;
+    vertical-align: top;
+}
+#TradeConfirmButton.DebtShort,
+#TradeAcceptButton.DebtShort {
+    opacity: 0.4;
 }
 
 .TradeSummaryRow {

@@ -1097,7 +1097,10 @@ function refreshTaskChrome() {
 
 function refreshCaps() {
     const root = $.GetContextPanel();
-    if (!latestTurnState || !latestTurnState.type) return;
+    if (!latestTurnState || !latestTurnState.type) {
+        SyncTradeDebtWarning();
+        return;
+    }
     const task = headTask();
     const actorPID = queueActorId(task, latestAuction);
     const capPlayerId = (task && actorPID !== undefined) ? actorPID : latestTurnState.pID;
@@ -1110,6 +1113,7 @@ function refreshCaps() {
         setPayControlState("CardResultButton", false, false);
         setPayControlState("UseJailCardButton", false, false);
         refreshTaskChrome();
+        SyncTradeDebtWarning();
         return;
     }
     const players = Object.values(latestPlayerStates);
@@ -1197,6 +1201,7 @@ function refreshCaps() {
     const isCardPay = latestTurnState.type === "card_result" || (latestTurnState.type === "landed" && debt?.reason === "auxroll");
     setPayControlState("CardResultButton", caps.pay || caps.acknowledge, cantAfford && isCardPay);
     refreshTaskChrome();
+    SyncTradeDebtWarning();
 }
 
 Modlock.route("task_queue", (queue: TaskQueueState | undefined) => {

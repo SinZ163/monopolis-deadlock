@@ -72,7 +72,7 @@ function readHud(page) {
 /** `{}` in a toast expectation is the giver's name. */
 function toastShown(expected, text) {
     const body = expected.split("{}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+");
-    return new RegExp(body).test(text);
+    return new RegExp(body).test(text.replace(/\u2060/g, ""));
 }
 
 function uiMismatches(ui, hud) {
@@ -176,6 +176,16 @@ try {
             if (step.ui) {
                 const ui = await until(async () => uiMismatches(step.ui, await readHud(page)), UI_WITHIN);
                 if (ui.length) problem = `${label} (HUD): ${ui.join("; ")}`;
+                else if (step.ui.breakdown) {
+                    const parts = step.ui.breakdown;
+                    const tip = await until(async () => {
+                        await page.locator("#stage [data-id=TradeSidebarNote]").hover();
+                        await sleep(200);
+                        const text = await page.evaluate(() => (document.body.innerText ?? "").replace(/\u2060/g, ""));
+                        return parts.filter((part) => !text.includes(part)).map((part) => `breakdown missing ${JSON.stringify(part)}; text=${JSON.stringify(text).slice(0, 500)}`);
+                    }, UI_WITHIN);
+                    if (tip.length) problem = `${label} (breakdown): ${tip.join("; ")}`;
+                }
             }
         }
         // Back to the runner baseline: the scenario's flags off, tools on (a failed step may have left it off).

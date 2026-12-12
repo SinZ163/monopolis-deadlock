@@ -24,6 +24,8 @@ export interface UiExpect {
     disabled?: string[];
     /** Notice text that must be on screen. `{}` stands in for the giver's name. */
     toast?: string;
+    /** Hover the debt note and require these strings in the breakdown tooltip. */
+    breakdown?: string[];
     /** Trade seats that show "In trade". Every other seat must show "Drop here to add". The opener is not included unless they are a participant. */
     tradeIn?: number[];
     /** Colour columns (TradePlayerSlot_<pID>_<categoryId>) that must or must not show the group lock, and individual title cells. */
@@ -677,8 +679,8 @@ export const scenarios: Scenario[] = [
         ],
     },
     {
-        // 2 souls cannot cover brown1's keep fee of 3, on confirm. A later trade where player 2
-        // is the one who is short is also refused, and the toast names that player to the clicker.
+        // 2 souls cannot cover brown1's keep fee of 3. Nobody is in debt, so there is no warning
+        // and confirm is allowed. A later trade where player 2 is the receiver is allowed too.
         name: "trade-keep-fee-blocks-confirm",
         steps: [
             ...TRADE_TURN,
@@ -686,23 +688,25 @@ export const scenarios: Scenario[] = [
             "monopolis_debug money 0 2",
             "monopolis_requesttrade",
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
-            'monopolis_trade {"type":"confirm"}',
             { expect: { ui: "trade", money: { 0: 2 }, owner: { brown1: 1 }, houses: { brown1: -1 }, trade: { status: 0, confirmations: {}, offers: [{ type: "property", from: 1, to: 0, property: "brown1" }] } },
-              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 2 after the trade." } },
-            'monopolis_trade {"type":"cancel"}',
-            { expect: { ui: "n/a", trade: null, owner: { brown1: 1 } } },
+              ui: { notClasses: ["TradeDebtShort", "TradeMortgageWarn"] } },
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { trade: { status: 1 } } },
+            'monopolis_trade {"type":"reject"}',
+            { expect: { ui: "n/a", trade: null, owner: { brown1: 1 } }, within: 5 },
             "monopolis_debug money 0 1500",
             "monopolis_debug money 2 0",
             "monopolis_requesttrade",
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":2}',
-            'monopolis_trade {"type":"confirm"}',
             { expect: { ui: "trade", money: { 0: 1500, 2: 0 }, owner: { brown1: 1 }, trade: { status: 0, participants: [1, 2], confirmations: {} } },
-              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 0 after the trade." } },
+              ui: { notClasses: ["TradeMortgageWarn"] } },
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { trade: { status: 1 } } },
         ],
     },
     {
-        // Confirm while player 2 can afford the fee, then take their souls away. Accept and the
-        // auto-confirm both stay in confirmation and toast the clicker about player 2.
+        // Confirm while player 2 can afford the fee, then take their souls away. Nobody is in debt,
+        // so there is no warning and accept is still allowed.
         name: "trade-keep-fee-blocks-accept",
         steps: [
             ...TRADE_TURN,
@@ -713,12 +717,12 @@ export const scenarios: Scenario[] = [
             'monopolis_trade {"type":"confirm"}',
             { expect: { ui: "trade", trade: { status: 1, confirmations: {}, participants: [1, 2] } } },
             "monopolis_debug money 2 0",
+            { expect: { ui: "trade", money: { 2: 0 }, owner: { brown1: 1 }, trade: { status: 1 } },
+              ui: { notClasses: ["TradeMortgageWarn", "TradeDebtShort"] } },
             'monopolis_trade {"type":"accept"}',
-            { expect: { ui: "trade", money: { 2: 0 }, owner: { brown1: 1 }, trade: { status: 1, confirmations: {} } },
-              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 0 after the trade." } },
+            { expect: { trade: { status: 1, confirmations: { 0: true } } } },
             'monopolis_trade {"type":"confirm"}',
-            { expect: { ui: "trade", owner: { brown1: 1 }, trade: { status: 1, confirmations: {} } },
-              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 0 after the trade." } },
+            { expect: { ui: "n/a", trade: null, owner: { brown1: 2 }, money: { 2: 0 }, task: "mortgage_decision", queue: [{ type: "mortgage_decision", actor: 2, property: "brown1", source: "trade" }] }, within: 5 },
         ],
     },
     {
@@ -753,9 +757,8 @@ export const scenarios: Scenario[] = [
             "monopolis_requesttrade",
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
             'monopolis_trade {"type":"add_property","property":"brown2","from":1,"to":0}',
-            'monopolis_trade {"type":"confirm"}',
             { expect: { ui: "trade", money: { 0: 5 }, owner: { brown1: 1, brown2: 1 }, trade: { status: 0, confirmations: {} } },
-              ui: { toast: "Not enough souls: {} needs 6 for mortgage keep fees but would have 5 after the trade." } },
+              ui: { notClasses: ["TradeMortgageWarn"] } },
             'monopolis_trade {"type":"cancel"}',
             { expect: { ui: "n/a", trade: null } },
             "monopolis_debug money 0 6",
@@ -775,8 +778,8 @@ export const scenarios: Scenario[] = [
         ],
     },
     {
-        // Two receivers are short and one can pay. The toast names both short players, in offer order.
-        // brown1 keep fee is 3, teal2 is 5. Player 3 can cover brown2's fee of 3.
+        // Two receivers would be short on keep fees and one can pay. Nobody is in debt, so the
+        // trade is not warned or refused. Confirm still moves it to confirmation.
         name: "trade-keep-fee-all-short",
         steps: [
             ...TRADE_TURN,
@@ -790,13 +793,132 @@ export const scenarios: Scenario[] = [
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
             'monopolis_trade {"type":"add_property","property":"brown2","from":1,"to":3}',
             'monopolis_trade {"type":"add_property","property":"teal2","from":1,"to":2}',
-            'monopolis_trade {"type":"confirm"}',
             { expect: {
                 ui: "trade", money: { 0: 1, 2: 0, 3: 100 },
                 owner: { brown1: 1, brown2: 1, teal2: 1 },
                 trade: { status: 0, confirmations: {}, participants: [1, 0, 3, 2] },
             },
-              ui: { toast: "Not enough souls: {} needs 3 for mortgage keep fees but would have 1 after the trade. {} needs 5 for mortgage keep fees but would have 0 after the trade." } },
+              ui: { notClasses: ["TradeMortgageWarn", "TradeDebtShort"] } },
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { trade: { status: 1 } } },
+        ],
+    },
+    {
+        // Same shortfall as trade-debt-keep-fee, but the rule is off: the note warns, listing the
+        // rent and the keep fee, and confirm is still allowed.
+        freshMatch: true,
+        name: "trade-debt-warn",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug money 0 1",
+            "monopolis_debug own 1 brown1 mortgaged",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":6}',
+            { expect: { ui: "trade", money: { 0: 1 }, trade: { status: 0 } },
+              ui: { classes: ["TradeMortgageWarn"], notClasses: ["TradeDebtShort"], toast: "Warning: {} would have 7 after this trade, but owes 9.", breakdown: ["9", "6", "Rent", "3", "Mediterranean Avenue mortgage"] } },
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { trade: { status: 1 } } },
+        ],
+    },
+    {
+        // House rule tradeMustCoverDebt. Player 0 owes 6 rent on teal1 and holds 1 soul. Receiving 10
+        // leaves 11, which covers the debt, so the trade completes.
+        freshMatch: true,
+        flags: ["tradeMustCoverDebt"],
+        name: "trade-debt-covered",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug money 0 1",
+            "monopolis_debug money 1 100",
+            { expect: { debt: { amount: 6, creditor: 1, reason: "payrent" }, money: { 0: 1, 1: 100 }, caps: { trade: true, pay: false } } },
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":10}',
+            { expect: { trade: { offers: [{ type: "money", from: 1, to: 0, money: 10 }] } },
+              ui: { notClasses: ["TradeDebtShort"] } },
+            'monopolis_trade {"type":"confirm"}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "n/a", trade: null, money: { 0: 11, 1: 90 }, debt: { amount: 6, creditor: 1 }, caps: { pay: true, bankrupt: false } }, within: 5 },
+        ],
+    },
+    {
+        // Same debt. Four souls would leave 5, below 6, so confirm stays in editing and toasts the clicker.
+        // A later line of 5 covers, until the debtor's cash is taken away: accept and the auto-confirm are refused.
+        // The 3s apply window does not re-check the debt, so souls pulled back after lock-in still move.
+        freshMatch: true,
+        flags: ["tradeMustCoverDebt"],
+        name: "trade-debt-short",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug money 0 1",
+            "monopolis_debug money 1 100",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":4}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "trade", money: { 0: 1, 1: 100 }, trade: { status: 0, offers: [{ type: "money", from: 1, to: 0, money: 4 }], participants: [1, 0] } },
+              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 5 after this trade, but owes 6." } },
+            'monopolis_trade {"type":"remove_money","from":1,"to":0}',
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":5}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { trade: { status: 1, offers: [{ type: "money", from: 1, to: 0, money: 5 }], confirmations: {} } } },
+            // 0 + 5 is below 6. Accept must not record, and confirm must not accept for everyone.
+            "monopolis_debug money 0 0",
+            'monopolis_trade {"type":"accept"}',
+            { expect: { ui: "trade", money: { 0: 0, 1: 100 }, trade: { status: 1, offers: [{ type: "money", from: 1, to: 0, money: 5 }], confirmations: {} } },
+              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 5 after this trade, but owes 6." } },
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { trade: { status: 1, confirmations: {} }, money: { 0: 0, 1: 100 } },
+              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 5 after this trade, but owes 6." } },
+            // Covers again, so confirm locks it in. Pulling the soul back does not cancel the apply.
+            "monopolis_debug money 0 1",
+            'monopolis_trade {"type":"confirm"}',
+            "monopolis_debug money 0 0",
+            { expect: { ui: "n/a", trade: null, money: { 0: 5, 1: 95 }, debt: { amount: 6 } }, within: 5,
+              ui: { notClasses: ["TradeDebtShort"], classes: ["UIna", "ShowPay"], buttons: ["PayRentButton", "StartTradeButton", "BankruptButton"], disabled: ["PayRentButton"] } },
+        ],
+    },
+    {
+        // brown1's keep fee is 3. Six souls leave player 0 with 7, short of the 6 rent plus that fee.
+        // Eight souls leave 9, which covers both, and the keep decision is queued.
+        freshMatch: true,
+        flags: ["tradeMustCoverDebt"],
+        name: "trade-debt-keep-fee",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug money 0 1",
+            "monopolis_debug own 1 brown1 mortgaged",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":6}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "trade", money: { 0: 1 }, owner: { brown1: 1 }, houses: { brown1: -1 }, trade: { status: 0 } },
+              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 7 after this trade, but owes 9.", breakdown: ["9", "6", "Rent", "3", "Mediterranean Avenue mortgage"] } },
+            'monopolis_trade {"type":"remove_money","from":1,"to":0}',
+            'monopolis_trade {"type":"add_money","from":1,"to":0,"money":8}',
+            'monopolis_trade {"type":"confirm"}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: {
+                ui: "n/a", trade: null, money: { 0: 9, 1: 1492 },
+                owner: { brown1: 0 }, houses: { brown1: -1 },
+                task: "mortgage_decision",
+                queue: [{ type: "mortgage_decision", actor: 0, property: "brown1", source: "trade" }],
+            }, within: 5 },
+        ],
+    },
+    {
+        // The rule is on, but the debt is already paid (end turn, nothing owed). Giving away every soul stands.
+        freshMatch: true,
+        flags: ["tradeMustCoverDebt"],
+        name: "trade-debt-solvent",
+        steps: [
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_requestpayrent",
+            { expect: { turn: "endturn", debt: null, money: { 0: 1494, 1: 1506 }, caps: { trade: true, pay: false, bankrupt: false } } },
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_money","from":0,"to":1,"money":1494}',
+            'monopolis_trade {"type":"confirm"}',
+            'monopolis_trade {"type":"confirm"}',
+            { expect: { ui: "n/a", trade: null, turn: "endturn", debt: null, money: { 0: 0, 1: 3000 } }, within: 5 },
         ],
     },
 ];

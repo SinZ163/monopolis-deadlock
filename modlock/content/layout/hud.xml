@@ -420,7 +420,7 @@
                             <Panel id="TradeValue" />
                         </Panel>
                         <Panel id="TradeSummary" />
-                        <Label id="TradeSidebarNote" text="Everyone in the trade must accept on the next screen. One rejection cancels it." />
+                        <Label id="TradeSidebarNote" html="true" hittest="false" text="Everyone in the trade must accept on the next screen. One rejection cancels it." />
                         <Panel id="TradeConfirm">
                             <Panel id="TradeConfirmButton" class="ButtonContainer">
                                 <Button class="Choice" onactivate="TradeConfirm()">

@@ -164,8 +164,95 @@ function SyncTradeSlotChrome(tradeState?: TradeState) {
     }
 }
 
+const TRADE_NOTE = "Everyone in the trade must accept on the next screen. One rejection cancels it.";
+
+/** Confirm and Accept stay off, and the sidebar says why, when the house rule would refuse this deal. */
+function SyncTradeDebtWarning() {
+    const root = $.GetContextPanel();
+    const note = $("#TradeSidebarNote") as LabelPanel;
+    const session = ReadRoute("session") as Partial<SessionView>;
+    const trade = ReadRoute("trade") as Partial<TradeState>;
+    const turn = ReadRoute("current_turn") as Partial<TurnState>;
+    const queue = ReadRoute("task_queue") as Partial<TaskQueueState>;
+    const ui = ReadRoute("ui_state") as Partial<UIState>;
+    const playersMap = ReadRoute("player_state") as PanoramaPlayerState;
+    const ownership = ReadRoute("property_ownership") as Record<string, PropertyOwnership>;
+
+    let message: string | undefined;
+    let charges: TradeDebtCharge[] | undefined;
+    let block = false;
+    const task = Array.isArray(queue.tasks) && queue.tasks.length > 0 ? queue.tasks[0] : undefined;
+    const isMortgaged = (property: PurchasableTiles) => ownership[property]?.houseCount === -1;
+    if (ui.type === "trade" && turn.type && typeof turn.pID === "number" && Array.isArray(trade.offers)) {
+        const players = Object.values(playersMap);
+        const actorFromTask = task ? queueActorId(task) : undefined;
+        const actorId = actorFromTask !== undefined ? actorFromTask : turn.pID;
+        const debtor = playersMap[actorId] ?? players.find(p => p.pID === actorId);
+        if (debtor) {
+            const breakdown = tradeDebtBreakdown({
+                debtor: { pID: debtor.pID, money: debtor.money, name: debtor.connection?.name },
+                debt: getDebt(turn as TurnState, players, ownership as OwnershipMap, task),
+                offers: trade.offers,
+                isMortgaged,
+            });
+            if (breakdown) {
+                block = !!session.tradeMustCoverDebt;
+                message = block ? breakdown.message : breakdown.warning;
+                charges = breakdown.charges;
+            }
+        }
+    }
+    root.SetHasClass("TradeDebtShort", block);
+    root.SetHasClass("TradeMortgageWarn", !!message && !block);
+    if (note && note.IsValid()) {
+        const shown = !!message;
+        note.html = shown;
+        // Same glue the send menu uses, so the icon stays centred on the number.
+        const soul = '<img class="inlinegold" src="s2r://panorama/images/hud/icons/icon_soul.vsvg" />';
+        note.text = shown
+            ? message!.replace(/\d+/g, (count) => `<span class="SoulCount">${soul}\u2060${count}</span>`)
+            : TRADE_NOTE;
+        note.SetHasClass("DebtShort", block);
+        note.SetHasClass("poor", block);
+        note.SetHasClass("Warn", shown && !block);
+        note.hittest = shown;
+        bindDebtBreakdownTooltip(note, shown ? charges : undefined);
+    }
+    setTradeActionEnabled("TradeConfirmButton", !block);
+    setTradeActionEnabled("TradeAcceptButton", !block);
+}
+
+/** Hover the shortfall note for the lines that add up to what they owe. */
+function bindDebtBreakdownTooltip(note: Panel, charges: TradeDebtCharge[] | undefined) {
+    note.SetPanelEvent("onmouseover", () => {
+        if (!charges || charges.length === 0) return;
+        const lines = charges.map(charge => `${charge.amount}|${encodeURIComponent(charge.label)}`).join(",");
+        $.DispatchEvent(
+            "UIShowCustomLayoutParametersTooltip",
+            note,
+            "MonopolisDebtBreakdown",
+            "file://{resources}/layout/{addon}/debtbreakdown.xml",
+            `lines=${lines}`,
+        );
+    });
+    note.SetPanelEvent("onmouseout", () => {
+        $.DispatchEvent("UIHideCustomLayoutTooltip", note, "MonopolisDebtBreakdown");
+    });
+}
+
+function setTradeActionEnabled(id: string, allowed: boolean) {
+    const container = $(`#${id}`);
+    if (!container) return;
+    container.enabled = allowed;
+    container.SetHasClass("DebtShort", !allowed);
+    for (const child of container.Children()) {
+        child.enabled = allowed;
+    }
+}
+
 Modlock.route("trade", (tradeState: TradeState) => {
     $.Msg("trade", tradeState);
+    SyncTradeDebtWarning();
     if (!tradeState) return;
     SyncTradeSlotChrome(tradeState);
 
@@ -234,6 +321,7 @@ Modlock.route("trade", (tradeState: TradeState) => {
             (playerPanel.FindChildTraverse("PlayerImage") as CitadelAvatarImagePanel).steamid = playerStates[participant].steamId;
         }
     }
+    SyncTradeDebtWarning();
 });
 
 function TradeConfirm() {

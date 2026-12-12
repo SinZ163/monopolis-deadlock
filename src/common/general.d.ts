@@ -466,6 +466,8 @@ interface SessionView {
     you: { key: string; phase: SessionPhase; ready: boolean; hasHero: boolean; spectating: boolean; matchId: number };
     /** True when the tools flag is on; display-only, the server is still authoritative. */
     tools: boolean;
+    /** House rule tradeMustCoverDebt. Display-only; confirm and accept still check it on the server. */
+    tradeMustCoverDebt: boolean;
     /** The match being played right now, -1 when the board is free. */
     liveMatchId: number;
     /** Seconds until the ready-up start, -1 when no countdown is running. */

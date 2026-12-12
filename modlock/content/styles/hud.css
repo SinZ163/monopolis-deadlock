@@ -1211,6 +1211,7 @@
 .poor #CardResultButtonText,
 .poor #mortgageKeepLabel,
 .poor #mortgageUnmortgageLabel,
+#TradeSidebarNote.poor,
 #AuctionButtons .poor Label {
     color: #ffa1a1;
 }

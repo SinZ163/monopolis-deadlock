@@ -1,0 +1,84 @@
+#Contents {
+    width: fit-children;
+    height: fit-children;
+    overflow: noclip;
+    background-color: none;
+    padding: 0px;
+    border: 0px;
+}
+
+.DebtBreakdown {
+    flow-children: down;
+    width: fit-children;
+    overflow: noclip;
+    margin-right: 14px;
+    padding: 8px 18px 10px 12px;
+    background-color: #10130Df2;
+    border: 1px solid #ffffff22;
+    border-radius: 3px;
+}
+
+.DebtBreakdownHeading {
+    font-size: 11px;
+    color: #FFEFD7;
+    opacity: 0.55;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 2px;
+}
+
+/* Same centering as .TradeSendSoul: the mark is a panel in the row, not an inline image. */
+.DebtBreakdownAmount {
+    flow-children: right;
+    vertical-align: center;
+    width: fit-children;
+    height: 26px;
+}
+
+.DebtBreakdownSoul {
+    width: 16px;
+    height: 26px;
+    margin-right: 4px;
+    vertical-align: center;
+    background-image: url("s2r://panorama/images/hud/icons/icon_soul.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    wash-color: #ffa1a1;
+}
+
+.DebtBreakdownValue {
+    font-size: 15px;
+    font-family: numericOracle;
+    color: #ffa1a1;
+    width: fit-children;
+    vertical-align: center;
+    margin-right: 10px;
+}
+
+#DebtBreakdownLines {
+    flow-children: down;
+    width: fit-children;
+    overflow: noclip;
+    margin-top: 4px;
+    border-top: 1px solid #ffffff18;
+    padding-top: 4px;
+}
+
+.DebtBreakdownRow {
+    flow-children: right;
+    width: fit-children;
+    height: 26px;
+    overflow: noclip;
+    margin-top: 4px;
+}
+
+.DebtBreakdownName {
+    width: fit-children;
+    font-size: 15px;
+    color: #FFEFD7;
+    white-space: nowrap;
+    overflow: noclip;
+    vertical-align: center;
+    padding-right: 4px;
+}

@@ -733,69 +733,97 @@ function unmortgageCostOf(property: PurchasableTiles): number {
     return Math.round((tile.purchasePrice / 2) * 1.10);
 }
 
-interface KeepFeeShortfall {
-    pID: PlayerID;
-    /** currentCash - moneyGiven + moneyReceived. */
-    postTradeCash: number;
-    /** Sum of 10% keep fees on mortgaged titles this player is receiving. */
-    keepFees: number;
-}
-
-/** Cash this player would hold once the trade's money lines are applied. */
-function postTradeCash(currentCash: number, offers: readonly TradeOffers[], player: PlayerID): number {
-    let given = 0;
-    let received = 0;
+/** Souls `pID` holds once the trade's money lines have moved. Properties and jail cards do not move souls. */
+function moneyAfterOffers(pID: PlayerID, money: number, offers: readonly TradeOffers[]): number {
+    let next = money;
     for (const offer of offers) {
         if (offer.type !== "money") continue;
-        if (offer.from === player) given += offer.money;
-        if (offer.to === player) received += offer.money;
+        if (offer.from === pID) next -= offer.money;
+        if (offer.to === pID) next += offer.money;
     }
-    return currentCash - given + received;
+    return next;
 }
 
-/** 10% keep fees for mortgaged titles `player` is receiving. Each title counts once. */
-function incomingKeepFees(
+/** One line of what an in-debt player must still cover after this trade. */
+interface TradeDebtCharge {
+    amount: number;
+    /** "Rent", or "Reading Railroad mortgage". */
+    label: string;
+}
+
+function debtReasonLabel(reason: DebtInfo["reason"] | undefined): string {
+    switch (reason) {
+        case "payrent":
+        case "auxroll": return "Rent";
+        case "tax": return "Tax";
+        case "card_fee": return "Fee";
+        case "jail_fine": return "Jail fine";
+        case "repairs": return "Repairs";
+        case "mortgage_interest": return "Mortgage interest";
+        case "birthday": return "Birthday";
+        default: return "Debt";
+    }
+}
+
+/** Mortgaged titles `player` is receiving, once each, with the 10% keep fee. */
+function incomingKeepFeeCharges(
     offers: readonly TradeOffers[],
     player: PlayerID,
     isMortgaged: (property: PurchasableTiles) => boolean,
-): number {
-    let total = 0;
+): { property: PurchasableTiles; amount: number }[] {
+    const rows: { property: PurchasableTiles; amount: number }[] = [];
     const seen: PurchasableTiles[] = [];
     for (const offer of offers) {
         if (offer.type !== "property" || offer.to !== player) continue;
         if (seen.indexOf(offer.property) >= 0) continue;
         seen.push(offer.property);
         if (!isMortgaged(offer.property)) continue;
-        total += mortgageInterestOf(offer.property);
+        const amount = mortgageInterestOf(offer.property);
+        if (amount > 0) rows.push({ property: offer.property, amount });
     }
-    return total;
+    return rows;
+}
+
+function mortgageCharges(rows: { property: PurchasableTiles; amount: number }[], prefix = ""): TradeDebtCharge[] {
+    return rows.map(row => {
+        const tile = (locale as Record<string, string>)[`tile_${row.property}`] ?? row.property;
+        return { amount: row.amount, label: `${prefix}${tile} mortgage` };
+    });
 }
 
 /**
- * Every receiver whose cash after the trade's money lines is below the 10% keep fees
- * on mortgaged titles they are taking, in the order those receivers first appear.
- * The per-title fee is mortgageInterestOf, the same figure MortgageChoice charges to
- * keep a title mortgaged. Empty when every receiver can cover their total.
- * `isMortgaged` reads ownership before the trade is applied.
+ * What an in-debt player would still owe after this trade: the debt, then the keep fee on each
+ * mortgaged title they are taking. Undefined when they are not in debt or the money lines cover it.
+ * `message` blocks the trade when `tradeMustCoverDebt` is on. `warning` is the same breakdown
+ * with the flag off, and the trade is allowed.
  */
-function keepFeeShortfall(
-    offers: readonly TradeOffers[],
-    cashOf: (pID: PlayerID) => number,
-    isMortgaged: (property: PurchasableTiles) => boolean,
-): KeepFeeShortfall[] {
-    const checked: PlayerID[] = [];
-    const short: KeepFeeShortfall[] = [];
-    for (const offer of offers) {
-        if (offer.type !== "property" || !isMortgaged(offer.property)) continue;
-        if (checked.indexOf(offer.to) >= 0) continue;
-        checked.push(offer.to);
-        const keepFees = incomingKeepFees(offers, offer.to, isMortgaged);
-        const after = postTradeCash(cashOf(offer.to), offers, offer.to);
-        if (after < keepFees) {
-            short.push({ pID: offer.to, postTradeCash: after, keepFees });
-        }
-    }
-    return short;
+function tradeDebtBreakdown(opts: {
+    debtor: { pID: PlayerID; money: number; name?: string };
+    debt: { amount: number; reason?: DebtInfo["reason"] } | undefined;
+    offers: readonly TradeOffers[];
+    /** Mortgaged titles the debtor is taking add their keep fee to what they owe. */
+    isMortgaged?: (property: PurchasableTiles) => boolean;
+}): { message: string; warning: string; after: number; owes: number; charges: TradeDebtCharge[] } | undefined {
+    if (!opts.debt) return undefined;
+    // Able to pay already: not in debt, so neither the block nor the warning applies.
+    if (opts.debtor.money >= opts.debt.amount) return undefined;
+    const after = moneyAfterOffers(opts.debtor.pID, opts.debtor.money, opts.offers);
+    const feeRows = opts.isMortgaged ? incomingKeepFeeCharges(opts.offers, opts.debtor.pID, opts.isMortgaged) : [];
+    const fees = feeRows.reduce((sum, row) => sum + row.amount, 0);
+    const owes = opts.debt.amount + fees;
+    if (after >= owes) return undefined;
+    const charges: TradeDebtCharge[] = [];
+    if (opts.debt.amount > 0) charges.push({ amount: opts.debt.amount, label: debtReasonLabel(opts.debt.reason) });
+    charges.push(...mortgageCharges(feeRows));
+    const name = opts.debtor.name || "Someone";
+    const body = `${name} would have ${after} after this trade, but owes ${owes}.`;
+    return {
+        message: `Not enough souls: ${body}`,
+        warning: `Warning: ${body}`,
+        after,
+        owes,
+        charges,
+    };
 }
 
 function queueActorId(task: QueueTask | undefined, auction?: { current_bidder: PlayerID }): PlayerID | undefined {
@@ -1096,6 +1124,7 @@ declare var MonopolisCommon: {
     tradeGroupLocked: typeof tradeGroupLocked;
     isRepairsCardResult: typeof isRepairsCardResult;
     resolveLanding: typeof resolveLanding;
-    keepFeeShortfall: typeof keepFeeShortfall;
+    moneyAfterOffers: typeof moneyAfterOffers;
+    tradeDebtBreakdown: typeof tradeDebtBreakdown;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, keepFeeShortfall };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, tradeDebtBreakdown };

@@ -8,20 +8,30 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 export const ARTIFACTS = path.join(ROOT, "tests", ".artifacts");
 
 /**
- * The modlock CLI: $MODLOCK_BIN, else the newest copy the VS Code extension keeps (its folder name can
- * lag the binary's real version; `modlock update` replaces the binary in place), else `modlock` on PATH.
+ * The modlock CLI: $MODLOCK_BIN, else whichever installed copy was written most recently.
+ * That includes the VS Code extension's copy (its folder name can lag the binary; `modlock update`
+ * replaces the binary in place) and `modlock` on PATH, which may be a newer build than the extension.
  */
 export function findModlock() {
     if (process.env.MODLOCK_BIN) return process.env.MODLOCK_BIN;
     const appData = process.env.APPDATA;
     const found = [];
+    const seen = new Set();
+    const add = (exe) => {
+        if (!exe || seen.has(exe) || !fs.existsSync(exe)) return;
+        seen.add(exe);
+        found.push({ exe, mtime: fs.statSync(exe).mtimeMs });
+    };
     for (const editor of ["Code - Insiders", "Code"]) {
         const dir = appData && path.join(appData, editor, "User", "globalStorage", "modlock.modlock");
         if (!dir || !fs.existsSync(dir)) continue;
         for (const version of fs.readdirSync(dir)) {
-            const exe = path.join(dir, version, process.platform === "win32" ? "modlock.exe" : "modlock");
-            if (fs.existsSync(exe)) found.push({ exe, mtime: fs.statSync(exe).mtimeMs });
+            add(path.join(dir, version, process.platform === "win32" ? "modlock.exe" : "modlock"));
         }
+    }
+    const pathName = process.platform === "win32" ? "modlock.exe" : "modlock";
+    for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+        if (dir) add(path.join(dir, pathName));
     }
     found.sort((a, b) => b.mtime - a.mtime);
     return found[0]?.exe ?? "modlock";
@@ -38,6 +48,7 @@ export function startDev(name, modArgs, { previewPort = 0 } = {}) {
     const logPath = path.join(ARTIFACTS, `${name}.log`);
     const log = fs.createWriteStream(logPath);
     const bin = findModlock();
+    log.write(`modlock bin: ${bin}\n`);
     const args = ["dev", "--sandbox", "--no-game", "--watch=false", "--preview-port", String(previewPort), "modlock", "--", ...modArgs];
     const proc = spawn(bin, args, {
         cwd: ROOT,

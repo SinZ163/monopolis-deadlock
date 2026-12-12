@@ -1,4 +1,5 @@
-// Fast tests of the shared rules in src/common/common.ts (resolveLanding, getDebt, allowedActions), no game.
+// Fast tests of the shared rules in src/common/common.ts (resolveLanding, getDebt, allowedActions,
+// moneyAfterOffers, tradeDebtBreakdown), no game.
 // common.ts is a global script, so it is type-stripped and run in a fresh VM context.
 //   node tests/unit.mjs
 import fs from "node:fs";
@@ -11,7 +12,7 @@ import { mismatches } from "../modlock/tests/scenarios.ts";
 const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
 const context = vm.createContext({ console });
 vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), context, { filename: "common.ts" });
-const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, keepFeeShortfall } = context.MonopolisCommon;
+const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, moneyAfterOffers, tradeDebtBreakdown } = context.MonopolisCommon;
 
 // --- fixtures -------------------------------------------------------------------------------------
 const players = (over = {}) => [0, 1, 2, 3].map((pID) => ({
@@ -71,28 +72,6 @@ const cases = [
       debt: { amount: 10, creditor: 2, reason: "birthday" }, caps: { pay: true, endTurn: false } },
 ];
 
-const prop = (property, from, to) => ({ type: "property", property, from, to });
-const souls = (money, from, to) => ({ type: "money", money, from, to });
-/** keepFeeShortfall: 10% of mortgage value, summed per receiver, against post-trade cash. */
-const keepCases = [
-    { name: "keep fee affordable at exact cash", offers: [prop("brown1", 1, 0)], cash: { 0: 3 }, mortgaged: ["brown1"], short: [] },
-    { name: "keep fee unaffordable", offers: [prop("brown1", 1, 0)], cash: { 0: 2 }, mortgaged: ["brown1"], short: [{ pID: 0, postTradeCash: 2, keepFees: 3 }] },
-    { name: "incoming cash makes the keep fee affordable", offers: [prop("brown1", 1, 0), souls(1, 1, 0)], cash: { 0: 2, 1: 1500 }, mortgaged: ["brown1"], short: [] },
-    { name: "incoming cash still one soul short", offers: [prop("brown1", 1, 0), souls(1, 2, 0)], cash: { 0: 1 }, mortgaged: ["brown1"], short: [{ pID: 0, postTradeCash: 2, keepFees: 3 }] },
-    { name: "multiple mortgaged properties sum their fees", offers: [prop("brown1", 1, 0), prop("brown2", 1, 0)], cash: { 0: 5 }, mortgaged: ["brown1", "brown2"], short: [{ pID: 0, postTradeCash: 5, keepFees: 6 }] },
-    { name: "summed keep fees affordable", offers: [prop("brown1", 1, 0), prop("brown2", 1, 0)], cash: { 0: 6 }, mortgaged: ["brown1", "brown2"], short: [] },
-    { name: "unmortgaged title has no keep fee", offers: [prop("brown1", 1, 0), prop("teal2", 1, 0)], cash: { 0: 3 }, mortgaged: ["brown1"], short: [] },
-    { name: "same title is not charged twice", offers: [prop("brown1", 1, 0), prop("brown1", 1, 0)], cash: { 0: 3 }, mortgaged: ["brown1"], short: [] },
-    { name: "souls paid out can make the keep fee unaffordable", offers: [prop("brown1", 1, 0), souls(2, 0, 1)], cash: { 0: 4 }, mortgaged: ["brown1"], short: [{ pID: 0, postTradeCash: 2, keepFees: 3 }] },
-    { name: "another receiver's shortfall is reported", offers: [prop("brown1", 1, 2)], cash: { 0: 1500, 2: 0 }, mortgaged: ["brown1"], short: [{ pID: 2, postTradeCash: 0, keepFees: 3 }] },
-    // Player 3 can pay brown2's fee of 3. Players 0 and 2 cannot, and both are listed.
-    { name: "every short receiver is reported", offers: [prop("brown1", 1, 0), prop("brown2", 1, 3), prop("teal2", 1, 2)], cash: { 0: 1, 3: 100, 2: 0 }, mortgaged: ["brown1", "brown2", "teal2"],
-      short: [{ pID: 0, postTradeCash: 1, keepFees: 3 }, { pID: 2, postTradeCash: 0, keepFees: 5 }] },
-    // blue1 mortgage is 175; 10% is 17.5, rounded to 18. Same Math.round as MortgageChoice.
-    { name: "keep fee rounds half up", offers: [prop("blue1", 1, 0)], cash: { 0: 17 }, mortgaged: ["blue1"], short: [{ pID: 0, postTradeCash: 17, keepFees: 18 }] },
-    { name: "rounded keep fee is affordable", offers: [prop("blue1", 1, 0)], cash: { 0: 18 }, mortgaged: ["blue1"], short: [] },
-];
-
 let failed = 0;
 let total = cases.length;
 for (const c of cases) {
@@ -140,17 +119,70 @@ check(
     !tradeGroupLocked(TilesObj.brown1, 1, of) && !tradeGroupLocked(TilesObj.brown2, 1, of) && !tradeGroupLocked(TilesObj.orange1, 0, of),
     "brown or another player was locked",
 );
-for (const c of keepCases) {
-    total++;
+console.log(`unit: ${total - failed} passed, ${failed} failed`);
+
+const debtor = (money, name = "Ada") => ({ pID: 0, money, name });
+const moneyLine = (from, to, money) => ({ type: "money", from, to, money });
+const propertyLine = { type: "property", from: 1, to: 0, property: "teal1" };
+const debtCases = [
+    { name: "in-debt trade that covers",
+      opts: { debtor: debtor(1), debt: { amount: 6 }, offers: [moneyLine(1, 0, 10)] }, want: undefined },
+    { name: "in-debt trade left short",
+      opts: { debtor: debtor(1), debt: { amount: 6 }, offers: [moneyLine(1, 0, 4)] },
+      want: "Not enough souls: Ada would have 5 after this trade, but owes 6." },
+    { name: "exact cover is enough",
+      opts: { debtor: debtor(1), debt: { amount: 6 }, offers: [moneyLine(1, 0, 5)] }, want: undefined },
+    { name: "no debt: trade is unaffected",
+      opts: { debtor: debtor(1500), debt: undefined, offers: [moneyLine(0, 1, 1500)] }, want: undefined },
+    { name: "can already pay: not in debt",
+      opts: { debtor: debtor(100), debt: { amount: 6 }, offers: [moneyLine(0, 1, 100)] }, want: undefined },
+    { name: "property line does not cover a cash debt",
+      opts: { debtor: debtor(1), debt: { amount: 6 }, offers: [propertyLine] },
+      want: "Not enough souls: Ada would have 1 after this trade, but owes 6." },
+    // brown1's keep fee is 3. Cash after the trade is 1 + 6 = 7; owed is the 6 debt plus that fee.
+    { name: "mortgage keep fee is added to the debt",
+      opts: { debtor: debtor(1), debt: { amount: 6, reason: "payrent" }, offers: [moneyLine(1, 0, 6), { type: "property", from: 1, to: 0, property: "brown1" }],
+        isMortgaged: (property) => property === "brown1" },
+      want: "Not enough souls: Ada would have 7 after this trade, but owes 9.",
+      warning: "Warning: Ada would have 7 after this trade, but owes 9.",
+      charges: [{ amount: 6, label: "Rent" }, { amount: 3, label: "Mediterranean Avenue mortgage" }] },
+    { name: "cash that covers the debt and the keep fee",
+      opts: { debtor: debtor(1), debt: { amount: 6 }, offers: [moneyLine(1, 0, 8), { type: "property", from: 1, to: 0, property: "brown1" }],
+        isMortgaged: (property) => property === "brown1" }, want: undefined },
+    { name: "an unmortgaged title adds no keep fee",
+      opts: { debtor: debtor(1), debt: { amount: 6 }, offers: [moneyLine(1, 0, 5), { type: "property", from: 1, to: 0, property: "brown1" }],
+        isMortgaged: () => false }, want: undefined },
+    { name: "rent plus a railroad mortgage is 18",
+      opts: { debtor: debtor(0), debt: { amount: 8, reason: "payrent" },
+        offers: [{ type: "property", from: 1, to: 0, property: "railroad1" }],
+        isMortgaged: (property) => property === "railroad1" },
+      want: "Not enough souls: Ada would have 0 after this trade, but owes 18.",
+      charges: [{ amount: 8, label: "Rent" }, { amount: 10, label: "Reading Railroad mortgage" }] },
+    { name: "someone else's keep fee is not the debtor's",
+      opts: { debtor: debtor(1), debt: { amount: 6 }, offers: [moneyLine(1, 0, 5), { type: "property", from: 1, to: 2, property: "brown1" }],
+        isMortgaged: () => true }, want: undefined },
+    { name: "unnamed debtor",
+      opts: { debtor: { pID: 0, money: 1 }, debt: { amount: 6 }, offers: [] },
+      want: "Not enough souls: Someone would have 1 after this trade, but owes 6." },
+];
+let debtFailed = 0;
+const net = moneyAfterOffers(0, 10, [moneyLine(0, 1, 4), moneyLine(2, 0, 7), propertyLine]);
+if (net !== 13) { debtFailed++; console.log(`FAIL money lines net to 13: got ${net}`); }
+else console.log("PASS money lines net to 13");
+for (const c of debtCases) {
+    let detail;
+    try { detail = tradeDebtBreakdown(c.opts); }
+    catch (e) { debtFailed++; console.log(`FAIL ${c.name}: threw ${e.message}`); continue; }
     const problems = [];
-    try {
-        const actual = keepFeeShortfall(c.offers, (id) => c.cash[id] ?? 0, (property) => c.mortgaged.includes(property));
-        problems.push(...mismatches(c.short, actual, "short"));
-    } catch (e) {
-        problems.push(`threw ${e.message}`);
+    const got = detail?.message;
+    if (got !== c.want) problems.push(`expected ${JSON.stringify(c.want)}, got ${JSON.stringify(got)}`);
+    if (c.charges && JSON.stringify(detail?.charges ?? null) !== JSON.stringify(c.charges)) {
+        problems.push(`charges expected ${JSON.stringify(c.charges)}, got ${JSON.stringify(detail?.charges ?? null)}`);
     }
-    if (problems.length) { failed++; console.log(`FAIL ${c.name}: ${problems.join("; ")}`); }
+    if (c.warning && detail?.warning !== c.warning) problems.push(`warning expected ${JSON.stringify(c.warning)}, got ${JSON.stringify(detail?.warning)}`);
+    if (problems.length) { debtFailed++; console.log(`FAIL ${c.name}: ${problems.join("; ")}`); }
     else console.log(`PASS ${c.name}`);
 }
-console.log(`unit: ${total - failed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+const debtTotal = debtCases.length + 1;
+console.log(`trade-debt: ${debtTotal - debtFailed} passed, ${debtFailed} failed`);
+process.exit(failed || debtFailed ? 1 : 0);

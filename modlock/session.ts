@@ -434,6 +434,7 @@ export class Session {
         return {
             you: { key: rec.key, phase: this.phaseOf(rec), ready: rec.ready, hasHero: this.hasHero(rec), spectating: this.isSpectating(rec), matchId: rec.game?.matchId ?? -1 },
             tools: flag("tools"),
+            tradeMustCoverDebt: flag("tradeMustCoverDebt"),
             liveMatchId: this.live?.matchId ?? -1,
             countdown: this.countdownEndsAt === undefined ? -1 : Math.max(0, Math.ceil(this.countdownEndsAt - this.now)),
             players: roster,
