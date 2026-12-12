@@ -42,8 +42,15 @@ function readHud(page) {
             if (el) buttons[id] = { disabled: el.classList.contains("disabled") };
         }
         const root = document.querySelector("#stage [data-id=MonopolisHud]")?.parentElement;
-        return { classes: root ? [...root.classList] : [], buttons };
+        const text = document.querySelector("#stage")?.innerText ?? "";
+        return { classes: root ? [...root.classList] : [], buttons, text };
     }, BUTTONS);
+}
+
+/** `{}` in a toast expectation is the giver's name. */
+function toastShown(expected, text) {
+    const body = expected.split("{}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+");
+    return new RegExp(body).test(text);
 }
 
 function uiMismatches(ui, hud) {
@@ -55,10 +62,14 @@ function uiMismatches(ui, hud) {
         const want = [...ui.buttons].sort();
         if (want.join() !== shown.join()) out.push(`buttons: expected [${want.join(", ")}], got [${shown.join(", ")}]`);
     }
-    const wantDisabled = new Set(ui.disabled ?? []);
-    for (const id of shown) {
-        if (hud.buttons[id].disabled !== wantDisabled.has(id)) out.push(`${id} ${hud.buttons[id].disabled ? "disabled" : "enabled"}, expected ${wantDisabled.has(id) ? "disabled" : "enabled"}`);
+    // A toast-only check does not say which buttons are enabled. During a trade the pay button is disabled.
+    if (ui.buttons || ui.disabled || !ui.toast) {
+        const wantDisabled = new Set(ui.disabled ?? []);
+        for (const id of shown) {
+            if (hud.buttons[id].disabled !== wantDisabled.has(id)) out.push(`${id} ${hud.buttons[id].disabled ? "disabled" : "enabled"}, expected ${wantDisabled.has(id) ? "disabled" : "enabled"}`);
+        }
     }
+    if (ui.toast && !toastShown(ui.toast, hud.text)) out.push(`toast missing: ${ui.toast}`);
     return out;
 }
 

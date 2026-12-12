@@ -421,7 +421,6 @@ interface TradeState {
     current: PlayerID,
     participants: PlayerID[],
     offers: TradeOffers[],
-    deltaMoney: Partial<Record<PlayerID, number>>,
     confirmations: Partial<Record<PlayerID, boolean>>,
     status: TradeStateStatus
 }
