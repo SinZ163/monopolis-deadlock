@@ -11,7 +11,7 @@ import { mismatches } from "../modlock/tests/scenarios.ts";
 const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
 const context = vm.createContext({ console });
 vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), context, { filename: "common.ts" });
-const { TilesObj, resolveLanding, getDebt, allowedActions } = context.MonopolisCommon;
+const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked } = context.MonopolisCommon;
 
 // --- fixtures -------------------------------------------------------------------------------------
 const players = (over = {}) => [0, 1, 2, 3].map((pID) => ({
@@ -72,6 +72,7 @@ const cases = [
 ];
 
 let failed = 0;
+let total = cases.length;
 for (const c of cases) {
     const ps = players(c.players);
     const own = ownership(c.own);
@@ -89,5 +90,34 @@ for (const c of cases) {
     if (problems.length) { failed++; console.log(`FAIL ${c.name}: ${problems.join("; ")}`); }
     else console.log(`PASS ${c.name}`);
 }
-console.log(`unit: ${cases.length - failed} passed, ${failed} failed`);
+
+function check(name, ok, detail) {
+    total++;
+    if (ok) console.log(`PASS ${name}`);
+    else { failed++; console.log(`FAIL ${name}: ${detail}`); }
+}
+const participants = [1, 2];
+check(
+    "initiator is not a trade participant",
+    !isTradeParticipant(participants, 0) && isTradeParticipant(participants, 1) && isTradeParticipant(participants, 2) && !isTradeParticipant([], 0),
+    `participant list ${participants.join(",")}`,
+);
+const developed = ownership({
+    orange1: { owner: 1, houseCount: 1 },
+    orange2: { owner: 1, houseCount: 0 },
+    orange3: { owner: 1, houseCount: 0 },
+    brown1: { owner: 1, houseCount: 2 },
+});
+const of = (id) => developed[id];
+check(
+    "one building locks every title in the colour group",
+    tradeGroupLocked(TilesObj.orange1, 1, of) && tradeGroupLocked(TilesObj.orange2, 1, of) && tradeGroupLocked(TilesObj.orange3, 1, of),
+    "orange sister stayed unlocked",
+);
+check(
+    "a house outside a monopoly does not lock",
+    !tradeGroupLocked(TilesObj.brown1, 1, of) && !tradeGroupLocked(TilesObj.brown2, 1, of) && !tradeGroupLocked(TilesObj.orange1, 0, of),
+    "brown or another player was locked",
+);
+console.log(`unit: ${total - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -43,7 +43,29 @@ function readHud(page) {
         }
         const root = document.querySelector("#stage [data-id=MonopolisHud]")?.parentElement;
         const text = document.querySelector("#stage")?.innerText ?? "";
-        return { classes: root ? [...root.classList] : [], buttons, text };
+        const slots = {};
+        for (let p = 0; p < 6; p++) {
+            const el = document.querySelector(`#stage [data-id="TradePlayerSlot_${p}"]`);
+            if (el) slots[p] = el.classList.contains("InTrade");
+        }
+        const shown = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+        };
+        const locks = {};
+        for (const el of document.querySelectorAll("#stage [data-id^='TradePlayerSlot_']")) {
+            const id = el.getAttribute("data-id");
+            if (!id || id.split("_").length < 3) continue;
+            const mark = el.querySelector("[data-id^='TradeGroupLock']");
+            locks[id] = { locked: el.classList.contains("GroupLocked"), lockVisible: shown(mark) };
+        }
+        const cells = {};
+        for (const el of document.querySelectorAll("#stage [data-id^='TradeProperty_']")) {
+            cells[el.getAttribute("data-id")] = el.classList.contains("GroupLocked");
+        }
+        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells };
     }, BUTTONS);
 }
 
@@ -70,6 +92,29 @@ function uiMismatches(ui, hud) {
         }
     }
     if (ui.toast && !toastShown(ui.toast, hud.text)) out.push(`toast missing: ${ui.toast}`);
+    if (ui.tradeIn) {
+        const want = new Set(ui.tradeIn);
+        for (let p = 0; p < 6; p++) {
+            if (hud.slots?.[p] === undefined) continue;
+            if (hud.slots[p] !== want.has(p)) out.push(`TradePlayerSlot_${p} InTrade=${hud.slots[p]}, expected ${want.has(p)}`);
+        }
+    }
+    if (ui.tradeLock) {
+        for (const id of ui.tradeLock.locked ?? []) {
+            const info = hud.locks?.[id];
+            if (!info?.locked) out.push(`${id} missing GroupLocked`);
+            if (!info?.lockVisible) out.push(`${id} lock mark not visible`);
+        }
+        for (const id of ui.tradeLock.unlocked ?? []) {
+            if (hud.locks?.[id]?.locked) out.push(`${id} unexpectedly GroupLocked`);
+        }
+        for (const id of ui.tradeLock.cells ?? []) {
+            if (!hud.cells?.[id]) out.push(`${id} missing GroupLocked`);
+        }
+        for (const id of ui.tradeLock.freeCells ?? []) {
+            if (hud.cells?.[id]) out.push(`${id} unexpectedly GroupLocked`);
+        }
+    }
     return out;
 }
 

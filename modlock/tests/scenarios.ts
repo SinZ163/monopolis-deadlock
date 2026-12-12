@@ -24,6 +24,10 @@ export interface UiExpect {
     disabled?: string[];
     /** Notice text that must be on screen. `{}` stands in for the giver's name. */
     toast?: string;
+    /** Trade seats that show "In trade". Every other seat must show "Drop here to add". The opener is not included unless they are a participant. */
+    tradeIn?: number[];
+    /** Colour columns (TradePlayerSlot_<pID>_<categoryId>) that must or must not show the group lock, and individual title cells. */
+    tradeLock?: { locked: string[], unlocked?: string[], cells?: string[], freeCells?: string[] };
 }
 
 export interface CheckStep {
@@ -265,6 +269,33 @@ export const scenarios: Scenario[] = [
             // The title came to the debtor mid-debt: nothing owed, end turn only (no trade back).
             { expect: { ui: "n/a", owner: { teal1: 0 }, landing: { kind: "free", why: "own" }, debt: null, caps: { endTurn: true, trade: false, bankrupt: false } }, within: 5,
               ui: { classes: ["landing_free"], notClasses: ["ShowPay"], buttons: ["EndturnButton"] } },
+        ],
+    },
+    {
+        // Player 0 opens the trade but never offers, so they are not a participant. Player 1 holds a developed
+        // orange monopoly (a house on one title) plus a lone brown; the house locks every orange tile, not the brown.
+        name: "trade-badge-and-group-lock",
+        steps: [
+            "monopolis_debug own 1 orange1 houses 1",
+            "monopolis_debug own 1 orange2",
+            "monopolis_debug own 1 orange3",
+            "monopolis_debug own 1 brown1",
+            "monopolis_debug owe 0 bank 50 tax1",
+            "monopolis_debug money 0 1",
+            "monopolis_requesttrade",
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":2}',
+            { expect: { ui: "trade", trade: { initiator: 0, participants: [1, 2] } },
+              ui: {
+                classes: ["UItrade"],
+                buttons: [],
+                tradeIn: [1, 2],
+                tradeLock: {
+                    locked: ["TradePlayerSlot_1_3"],
+                    unlocked: ["TradePlayerSlot_1_0", "TradePlayerSlot_0_3"],
+                    cells: ["TradeProperty_1_orange1", "TradeProperty_1_orange2", "TradeProperty_1_orange3"],
+                    freeCells: ["TradeProperty_1_brown1", "TradeProperty_0_orange1"],
+                },
+              } },
         ],
     },
     {

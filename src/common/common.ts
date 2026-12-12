@@ -667,6 +667,7 @@ const locale: Record<string,string> = {
     "lobby_picking_hero": "Picking hero",
     "lobby_spectating": "Spectating",
     "spectator_watching": "Spectators can't take actions",
+    "trade_group_locked": "Locked: group has buildings",
 
     "monopolis_money": "<img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:money}",
 
@@ -995,6 +996,26 @@ function getColourGroupInfo(
     return { titles, ownedCount, isMonopoly, hasImprovements, hasMortgaged, minHouseCount, maxHouseCount };
 }
 
+/** True only when `pID` is in the trade's participant list. The player who opened the trade is not a participant until an offer includes them. */
+function isTradeParticipant(participants: readonly PlayerID[] | undefined, pID: PlayerID): boolean {
+    return (participants ?? []).indexOf(pID) !== -1;
+}
+
+/**
+ * A developed monopoly cannot be traded: any house or hotel on the colour group locks every title in it
+ * for that owner. A building on a set the player does not fully own does not lock, and other players' cards
+ * are not locked.
+ */
+function tradeGroupLocked(
+    tile: PropertyDefinition | RailroadDefinition | UtilityDefinition,
+    owner: PlayerID,
+    ownershipOf: (id: PurchasableTiles) => PropertyOwnership,
+): boolean {
+    if (typeof owner !== "number" || owner < 0) return false;
+    const group = getColourGroupInfo(tile, owner, ownershipOf);
+    return group.isMonopoly && group.hasImprovements;
+}
+
 // Keep this file a plain script for Panorama's ordered layout includes.
 // An explicit global also survives module scoping and tree-shaking in modlock.
 declare var MonopolisCommon: {
@@ -1005,7 +1026,9 @@ declare var MonopolisCommon: {
     allowedActions: typeof allowedActions;
     queueActorId: typeof queueActorId;
     getColourGroupInfo: typeof getColourGroupInfo;
+    isTradeParticipant: typeof isTradeParticipant;
+    tradeGroupLocked: typeof tradeGroupLocked;
     isRepairsCardResult: typeof isRepairsCardResult;
     resolveLanding: typeof resolveLanding;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isRepairsCardResult, resolveLanding };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding };

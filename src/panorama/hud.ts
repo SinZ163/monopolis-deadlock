@@ -19,7 +19,8 @@
 
             (existingTradePanel.FindChildTraverse("PlayerImage") as CitadelAvatarImagePanel).steamid = "0";
             (existingTradePanel.FindChildTraverse("PlayerName") as CitadelUserNamePanel).steamid = "0";
-            const propertyContainer = $.CreatePanel("Panel", existingTradePanel, `TradePropertyContainer_${pID}`);
+            const tradeBody = existingTradePanel.FindChildTraverse("TradePlayerBody")!;
+            const propertyContainer = $.CreatePanel("Panel", tradeBody, `TradePropertyContainer_${pID}`);
             propertyContainer.AddClass("TradePropertyContainer");
             $.RegisterEventHandler("DragEnter", propertyContainer, (_p: Panel, d: Panel) => OnTradePropertyDragEnter(propertyContainer, d));
             $.RegisterEventHandler("DragLeave", propertyContainer, (_p: Panel, d: Panel) => OnTradePropertyDragLeave(propertyContainer, d));
@@ -36,6 +37,7 @@
             (moneyContainer.Data() as any).pID = pID;
         }
     }
+    SyncTradeSlotChrome();
 })();
 
 /**
@@ -157,28 +159,41 @@ Modlock.route("price_definition", (priceDefs) => {
             
             const categoryTradeContainerId = `TradePlayerSlot_${pID}_${tileInfo.categoryId}`;
             let tradePropertyContainer = $(`#TradePropertyContainer_${pID}`);
-            let existingTradeCategoryContainer = tradePropertyContainer.FindChildTraverse(categoryTradeContainerId);
-            if (!existingTradeCategoryContainer) {
-                existingTradeCategoryContainer = $.CreatePanel("Panel", tradePropertyContainer, categoryTradeContainerId);
-                existingTradeCategoryContainer.AddClass("TradePlayerSlotCategoryContainer");
+            let groupColumn = tradePropertyContainer.FindChildTraverse(categoryTradeContainerId);
+            if (!groupColumn) {
+                groupColumn = $.CreatePanel("Panel", tradePropertyContainer, categoryTradeContainerId);
+                groupColumn.BLoadLayoutSnippet("TradeGroupColumn");
             }
+            const existingTradeCategoryContainer = groupColumn.FindChild("TradeTiles")!;
             if (!existingTradeCategoryContainer.FindChild(`TradeProperty_${pID}_${tile}`)) {
                 let tradeTile = $.CreatePanel("Panel", existingTradeCategoryContainer, `TradeProperty_${pID}_${tile}`);
-            
-                $.CreatePanel("Panel", tradeTile, "Body");
-                $.CreatePanel("Panel", tradeTile, "MortgageSlash");
+                tradeTile.BLoadLayoutSnippet("TradePropertyTile");
                 tradeTile.SetDraggable(true);
-                tradeTile.AddClass(`TradePropertyCategoryCell`);
                 tradeTile.AddClass(tileInfo.type === "property" ? tileInfo.category : tileInfo.type);
                 $.RegisterEventHandler("DragStart", tradeTile, OnTradePropertyDragStart);
                 $.RegisterEventHandler("DragEnd", tradeTile, OnTradePropertyDragEnd);
+                tradeTile.SetPanelEvent("onmouseover", () => {
+                    if (!tradeTile.BHasClass("Owner")) return;
+                    $.DispatchEvent(
+                        "UIShowCustomLayoutParametersTooltip",
+                        tradeTile,
+                        "MonopolisPropertyTooltip",
+                        "file://{resources}/layout/{addon}/property.xml",
+                        `property=${tile}`,
+                    );
+                });
+                tradeTile.SetPanelEvent("onmouseout", () => {
+                    $.DispatchEvent("UIHideCustomLayoutTooltip", tradeTile, "MonopolisPropertyTooltip");
+                });
                 (tradeTile.Data() as any).category = tileInfo.type === "property" ? tileInfo.category : tileInfo.type;
                 (tradeTile.Data() as any).tile = tile;
                 (tradeTile.Data() as any).pID = pID;
             }
             (existingTradeCategoryContainer.Data() as any).pID = pID;
+            (groupColumn.Data() as any).pID = pID;
         }
     }
+    RefreshTradeGroupLocks();
 });
 
 // Declared before the first route: a route's handler runs as soon as it is registered, and the
@@ -194,6 +209,7 @@ Modlock.route("property_ownership", (ownership: Record<PurchasableTiles, Propert
     for (let [key, property] of Object.entries(ownership)) {
         OnPropertyChanged(key as PurchasableTiles, property, ownership);
     }
+    RefreshTradeGroupLocks();
     // A landing's outcome (buy / rent / roll / nothing owed) follows the owner, so re-render it.
     if (latestTurnState?.type === "landed") {
         renderTurn(latestTurnState);
@@ -682,6 +698,57 @@ function renderAuctionBanner(auction: AuctionState, propertyName: string) {
     }
 }
 
+/** Hover text while a colour group cannot be traded because it has buildings. */
+function setGroupLockTooltip(panel: Panel | null, locked: boolean) {
+    if (!panel) return;
+    if (locked) {
+        const message = locale["trade_group_locked"];
+        panel.SetPanelEvent("onmouseover", () => {
+            $.DispatchEvent("UIShowTextTooltip", panel, message);
+        });
+        panel.SetPanelEvent("onmouseout", () => {
+            $.DispatchEvent("UIHideTextTooltip");
+        });
+    } else {
+        panel.SetPanelEvent("onmouseover", () => {});
+        panel.SetPanelEvent("onmouseout", () => {
+            $.DispatchEvent("UIHideTextTooltip");
+        });
+    }
+}
+
+/**
+ * Any house or hotel on a full colour group locks every title in that group on the owner's card,
+ * and leaves every other card unlocked. Vacant sisters are locked too, so they cannot be dragged.
+ */
+function RefreshTradeGroupLocks() {
+    const ownership = ReadRoute("property_ownership") as Record<PurchasableTiles, PropertyOwnership>;
+    const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
+    const seen: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(ownership)) {
+        const tileDef = TilesObj[key as PurchasableTiles];
+        if (!tileDef || (tileDef.type !== "property" && tileDef.type !== "railroad" && tileDef.type !== "utility")) continue;
+        const groupKey = `${value.owner}:${tileDef.type === "property" ? tileDef.category : tileDef.type}`;
+        if (seen[groupKey]) continue;
+        seen[groupKey] = true;
+        const locked = tradeGroupLocked(tileDef, value.owner, id => ownership[id]);
+        const group = getColourGroupInfo(tileDef, value.owner, id => ownership[id]);
+        for (const title of group.titles) {
+            for (const player of Object.values(playerStates)) {
+                const onOwner = locked && player.pID === value.owner;
+                const cell = $(`#TradeProperty_${player.pID}_${title.id}`);
+                if (cell) cell.SetHasClass("GroupLocked", onOwner);
+                const column = $(`#TradePlayerSlot_${player.pID}_${title.categoryId}`);
+                if (!column) continue;
+                column.SetHasClass("GroupLocked", onOwner);
+                setGroupLockTooltip(column, onOwner);
+                setGroupLockTooltip(column.FindChild("TradeTiles"), onOwner);
+                setGroupLockTooltip(column.FindChild("TradeGroupLock"), onOwner);
+            }
+        }
+    }
+}
+
 function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, ownership: Record<PurchasableTiles, PropertyOwnership>) {
     let existingPanel = $(`#PropertyManagement_${tile}`);
     if (!existingPanel) {
@@ -690,9 +757,6 @@ function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, own
 
     existingPanel.SwitchClass("owner", `Owner_${value.owner}`);
     const playerStates = ReadRoute("player_state") as PanoramaPlayerState;
-    const tileDef = TilesObj[tile] as PropertyDefinition | RailroadDefinition | UtilityDefinition;
-    const group = getColourGroupInfo(tileDef, value.owner, id => ownership[id]);
-    const groupLocked = value.owner > -1 && group.isMonopoly && group.hasImprovements;
     for (let {pID} of Object.values(playerStates)) {
         let playerTile = $(`#MoneyProperty_${pID}_${tile}`);
         playerTile.SetHasClass("Unowned", value.owner === -1);
@@ -704,13 +768,6 @@ function OnPropertyChanged(tile: PurchasableTiles, value: PropertyOwnership, own
         tradeTile.SetHasClass("Owner", value.owner === pID);
         tradeTile.SetHasClass("Mortgaged", value.houseCount === -1);
         tradeTile.SetHasClass("Owned", value.owner > -1 && value.owner !== pID);
-    }
-    // Mark every title in a developed monopoly so vacant sisters cannot be dragged either.
-    for (const title of group.titles) {
-        for (let {pID} of Object.values(playerStates)) {
-            const cell = $(`#TradeProperty_${pID}_${title.id}`);
-            if (cell) cell.SetHasClass("GroupLocked", groupLocked && pID === value.owner);
-        }
     }
     // TODO: Proper naming convention for houses / hotels
     // TODO: Block + and - buttons in correct conditions
@@ -1642,6 +1699,8 @@ Modlock.route("player_state", (state: PanoramaPlayerState) => {
         }
 
     }
+    SyncTradeSlotChrome();
+    RefreshTradeGroupLocks();
     refreshCaps();
 });
 

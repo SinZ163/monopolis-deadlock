@@ -1,256 +1,530 @@
+/* Trade screen: title, player cards in two columns, and the offer list on the right. */
+
 #TradeScreen {
     horizontal-align: center;
-    vertical-align: top;
-    width: 1700px;
-    height: 800px;
-    margin-top: 35px;
-    flow-children: right;
-    background-color: rgba(255,255,255, 0.3);
-    border: 2px solid black;
+    vertical-align: bottom;
+    width: 1860px;
+    height: 1040px;
+    flow-children: down;
+    padding: 14px 22px 12px 22px;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #171a14 ), to( #10130D ) );
+    border: 1px solid #ffffff18;
+    border-radius: 3px;
+    z-index: 4;
 }
+
+#TradeHeader {
+    width: 100%;
+    height: 44px;
+    flow-children: right;
+    margin-bottom: 6px;
+}
+#TradeHeaderTitle {
+    width: fill-parent-flow(1.0);
+    height: 100%;
+    flow-children: right;
+}
+#TradeTitle {
+    font-family: oracle;
+    font-weight: bold;
+    font-size: 32px;
+    color: #FFEFD7;
+    vertical-align: center;
+}
+#TradeSubtitle {
+    font-family: block;
+    font-size: 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.45;
+    vertical-align: center;
+    margin-left: 18px;
+    margin-top: 6px;
+}
+#TradeLegend {
+    flow-children: right;
+    vertical-align: center;
+    height: 100%;
+}
+.TradeLegendItem {
+    flow-children: right;
+    vertical-align: center;
+    margin-left: 16px;
+}
+.TradeLegendItem Label {
+    font-size: 13px;
+    color: #FFEFD7;
+    opacity: 0.55;
+    vertical-align: center;
+}
+.TradeLegendSwatch {
+    width: 18px;
+    height: 13px;
+    border-radius: 2px;
+    margin-right: 7px;
+    vertical-align: center;
+}
+.TradeLegendSwatch.Leaving {
+    background-color: #5FD3E6;
+    border: 1px solid #FFEFD7aa;
+    opacity: 0.55;
+}
+.TradeLegendSwatch.Arriving {
+    background-color: #8796A6;
+    border: 2px solid #FFED79;
+}
+.TradeLegendLock {
+    width: 12px;
+    height: 15px;
+    margin-right: 7px;
+    vertical-align: center;
+    flow-children: down;
+}
+.TradeLegendLockShackle {
+    width: 8px;
+    height: 6px;
+    horizontal-align: center;
+    border: 2px solid #FFEFD7cc;
+    border-bottom: 0px solid #00000000;
+    border-radius: 4px 4px 0px 0px;
+}
+.TradeLegendLockBody {
+    width: 12px;
+    height: 8px;
+    background-color: #FFEFD7cc;
+    border-radius: 1px;
+    margin-top: -1px;
+}
+
+#TradeBody {
+    width: 100%;
+    height: fill-parent-flow(1.0);
+    flow-children: right;
+}
+
+/* Two columns. 632 + 16 margin, twice, is the row. A third card wraps. Hidden seats collapse. */
 #TradePlayerSlots {
-    width: 1000px;
+    width: 1296px;
+    height: 100%;
     flow-children: right-wrap;
+    overflow: noclip;
 }
 .TradePlayerSlot {
+    width: 632px;
+    height: 256px;
+    margin-right: 16px;
+    margin-bottom: 8px;
+    padding: 0px;
     flow-children: down;
-    margin: 10px 20px;
+    border-radius: 3px;
+    overflow: noclip;
 }
-.TradePlayerTopBar {
-    flow-children: right;
+/* .PlayerCardBackground is ignore-parent-flow and only covers the slot's content box.
+   Padding on the slot would leave the hero gradient showing around the card, so the
+   padding is on .TradePlayerBody and the slot itself has no background. */
+#TradePlayerSlots .TradePlayerSlot {
+    background-color: none;
+}
+.TradePlayerBody {
+    width: 100%;
+    height: 100%;
+    flow-children: down;
+    padding: 16px 12px 10px 12px;
+    z-index: 1;
+}
+.TradePlayerSlot .PlayerCardBackground {
+    margin: 0px;
+    border-radius: 3px;
+    z-index: 0;
+}
+.TradePlayerSlot.Idle .PlayerCardBackground {
+    border-top: 3px solid #3A4148;
+    background-color: gradient( linear, 0% 0%, 100% 0%, from( #1b1e1a ), color-stop( 0.35, #141712 ), color-stop( 0.70, #10130D ), to( #10130D ) );
+}
+.TradePlayerSlot.Idle .HeroContainer {
+    saturation: 0.15;
+    brightness: 0.55;
+}
+.TradePlayerSlot.Idle #PlayerName,
+.TradePlayerSlot.Idle .GoldContainer,
+.TradePlayerSlot.Idle .TradePropertyContainer {
+    opacity: 0.55;
 }
 
+.TradePlayerTopBar {
+    z-index: 1;
+    width: 100%;
+    height: 100px;
+    flow-children: right;
+}
+.TradeSlotSpacer {
+    width: 100%;
+    height: fill-parent-flow(1.0);
+}
 .TradePlayerSlot .HeroContainer {
-    width: 60px;
-    height: 105px;
+    width: 62px;
+    height: 96px;
+    margin-left: 0px;
+    margin-right: 12px;
+    vertical-align: center;
 }
 .TradePlayerSlot .HeroImageContainer {
-    height: 100px;
+    width: 100%;
+    height: 96px;
+    border-radius: 4px 4px 31px 31px;
 }
 .TradePlayerSlot #PlayerImage {
-    width: 25px;
-    height: 25px;
+    visibility: collapse;
+}
+.TradePlayerSlot #PlayerContents {
+    width: fill-parent-flow(1.0);
+    height: 100%;
+    flow-children: down;
+    padding-top: 8px;
+}
+.TradePlayerSlot #PlayerName {
+    font-size: 26px;
+}
+.TradePlayerSlot #HeroName,
+.TradePlayerSlot #BotLabel {
+    font-size: 12px;
+    letter-spacing: 1px;
+    opacity: 0.5;
+    margin-top: 3px;
+}
+.TradePlayerSlot .GoldContainer {
+    margin-top: 8px;
+}
+.TradePlayerSlot .GoldIcon {
+    width: 14px;
+    height: 26px;
+    margin-right: 4px;
+}
+.TradePlayerSlot #GoldAmount {
+    font-size: 22px;
+}
+.TradePlayerSlot .JailCards {
+    margin-left: 8px;
 }
 
-
-#TradeSidebar {
+.TradeSlotAside {
+    width: 156px;
+    height: 100%;
     flow-children: down;
+    horizontal-align: right;
+    margin-top: 6px;
 }
-#TradeSummary {
-    height: 700px;
-    flow-children: down;
+.TradeInBadge,
+.TradeDropBadge {
+    visibility: collapse;
+    horizontal-align: right;
+    margin-top: 0px;
 }
-#TradeConfirm {
+.TradeInBadge {
     flow-children: right;
 }
+.TradePlayerSlot.InTrade .TradeInBadge,
+.TradePlayerSlot.Idle .TradeDropBadge {
+    visibility: visible;
+}
+.TradeInDot {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: #FFED79;
+    vertical-align: center;
+    margin-right: 6px;
+    box-shadow: fill #FFED7988 0px 0px 4px 1px;
+}
+.TradeInBadge Label {
+    font-family: block;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFED79;
+    vertical-align: center;
+}
+.TradeDropBadge {
+    font-family: block;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.35;
+}
+.TradePlayerSlot #TransferMoney {
+    width: 130px;
+    margin-top: 8px;
+    horizontal-align: right;
+    border: 1px solid #FFEFD733;
+    border-radius: 2px;
+}
 
+/* Property tiles, aligned to the bottom-right of the card. */
 .TradePropertyContainer {
-    width: 450px;
-    height: 130px;
+    z-index: 1;
+    horizontal-align: right;
+    width: 448px;
+    height: 120px;
     flow-children: right;
-    border-width: 10px;
+    overflow: noclip;
+}
+/* flow-children: up puts the first child at the bottom, so the tiles come before the lock. */
+.TradeGroupColumn {
+    flow-children: up;
+    height: fit-children;
+    margin-left: 8px;
+    vertical-align: bottom;
 }
 .TradePlayerSlotCategoryContainer {
     flow-children: up;
-    height: 110px;
+    height: fit-children;
+    horizontal-align: center;
 }
-/*
+.TradeGroupColumn.GroupLocked .TradePlayerSlotCategoryContainer {
+    border: 1px solid #FFEFD744;
+    border-radius: 4px;
+    padding: 2px;
+}
+.TradeGroupLock {
+    visibility: collapse;
+    horizontal-align: center;
+    margin-bottom: 3px;
+    margin-right: 0px;
+}
+.TradeGroupColumn.GroupLocked .TradeGroupLock {
+    visibility: visible;
+}
+.TradeGroupColumn.GroupLocked .TradePropertyCategoryCell {
+    opacity: 0.62;
+    saturation: 0.7;
+    brightness: 0.8;
+}
 .TradePropertyCategoryCell {
-    width: 30px;
-    margin: 2px 6px;
-    height: 40px;
-    background-color: grey;
-    border-style: solid;
-    border-width: 2px;
-}*/
-
-
-.TradePropertyCategoryCell {
-    width: 30px;
-    margin: 3px 3px;
-    height: 20px;
-    background-color: white;
+    width: 36px;
+    height: 22px;
+    margin: 2px 0px;
+    background-color: #FFEFD7;
     border-radius: 2px;
 }
 .TradePropertyCategoryCell #Body {
     width: 100%;
-    height: 90%;
-    border-bottom-left-radius: 2px;
-    border-bottom-right-radius: 2px;
+    height: 82%;
+    vertical-align: top;
+    border-radius: 2px 2px 0px 0px;
 }
 .TradePropertyCategoryCell #MortgageSlash {
-	visibility: collapse;
-	width: 130%;
-	height: 2px;
-	horizontal-align: center;
-	vertical-align: center;
-	background-color: #EE5945;
-	transform: rotateZ(-36deg);   /* matches a 15x11 block's diagonal; use -45deg for squares */
+    visibility: collapse;
+    width: 130%;
+    height: 2px;
+    horizontal-align: center;
+    vertical-align: center;
+    background-color: #EE5945;
+    transform: rotateZ(-36deg);
 }
 
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Unowned {
+    saturation: 1;
+    brightness: 1;
+    opacity: 1;
+    background-color: #1A1E20;
+}
 .TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Unowned #Body {
     height: 100%;
+    background-color: #1A1E20;
 }
-.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Unowned {
-    saturation: 0;
-    brightness: 0.18;
-    opacity: 0.8;
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Owned {
+    saturation: 1;
+    brightness: 1;
+    background-color: #5B6873;
 }
-
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Owned #Body {
+    background-color: #36424C;
+}
 .TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Mortgaged #MortgageSlash {
     visibility: visible;
 }
 .TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Mortgaged #Body {
-    brightness: 0.5;
-    saturation: 0.5;
+    brightness: 0.55;
+    saturation: 0.65;
 }
-
-.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Owned {
-    saturation: 0.15;
-    brightness: 0.45;
-}
-
 .TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.GroupLocked {
-    saturation: 0.35;
-    brightness: 0.6;
-    opacity: 0.75;
+    opacity: 0.62;
+    saturation: 0.7;
+    brightness: 0.8;
 }
 
-.TradePropertyCategoryCell.brown #Body {
-    background-color: brown;
-}
-.TradePropertyCategoryCell.teal #Body {
-    background-color: cyan;
-}
-.TradePropertyCategoryCell.magenta #Body {
-    background-color: magenta;
-}
-.TradePropertyCategoryCell.orange #Body {
-    background-color: orange;
-}
-.TradePropertyCategoryCell.red #Body {
-    background-color: red;
-}
-.TradePropertyCategoryCell.yellow #Body {
-    background-color: yellow;
-}
-.TradePropertyCategoryCell.green #Body {
-    background-color: green;
-}
-.TradePropertyCategoryCell.blue #Body {
-    background-color: blue;
-}
-.TradePropertyCategoryCell.utility #Body {
-    background-color: white;
-}
-.TradePropertyCategoryCell.railroad #Body {
-    background-color: grey;
-}
+.TradePropertyCategoryCell.brown #Body { background-color: #A8613A; }
+.TradePropertyCategoryCell.teal #Body { background-color: #5FD3E6; }
+.TradePropertyCategoryCell.magenta #Body { background-color: #DB5FC0; }
+.TradePropertyCategoryCell.orange #Body { background-color: #E88B2E; }
+.TradePropertyCategoryCell.red #Body { background-color: #DE4A3C; }
+.TradePropertyCategoryCell.yellow #Body { background-color: #E8CF4A; }
+.TradePropertyCategoryCell.green #Body { background-color: #4DB35C; }
+.TradePropertyCategoryCell.blue #Body { background-color: #4A6FDB; }
+.TradePropertyCategoryCell.utility #Body { background-color: #F0E6CC; }
+.TradePropertyCategoryCell.railroad #Body { background-color: #8796A6; }
 
-/*
-.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Unowned {
-    /*background-color: rgba(255,255,255,0.0);*//*
-    opacity: 0;
+#TradeSidebar {
+    width: 500px;
+    height: 100%;
+    margin-left: 16px;
+    flow-children: down;
+    background-color: #0c0e0a;
+    border: 1px solid #ffffff12;
+    border-radius: 3px;
+    padding: 16px 16px 14px 16px;
 }
-#TradeDragImage,
-.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Owner {
-    background-color: white;
+#TradeSidebarHead {
+    width: 100%;
+    height: 32px;
+    flow-children: right;
+    margin-bottom: 8px;
 }
-.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Hotel {
-    background-color: darkred;
+#TradeSidebarTitle {
+    font-family: oracle;
+    font-weight: bold;
+    font-size: 22px;
+    color: #FFEFD7;
+    vertical-align: center;
 }
-.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.House {
-    background-color: green;
+#TradeValue {
+    horizontal-align: right;
+    vertical-align: center;
+    height: 100%;
+    flow-children: right;
 }
-.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Mortgaged {
-    background-color: gray;
+#TradeSummary {
+    width: 100%;
+    height: fill-parent-flow(1.0);
+    flow-children: down;
+    overflow: squish scroll;
 }
-.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Owned {
-    background-color: black;
+#TradeSidebarNote {
+    width: 100%;
+    margin-top: 8px;
+    font-size: 13px;
+    color: #FFEFD7;
+    opacity: 0.45;
 }
-
-.TradePropertyCategoryCell.brown {
-    border-color: brown;
-}
-.TradePropertyCategoryCell.teal {
-    border-color: cyan;
-}
-.TradePropertyCategoryCell.magenta {
-    border-color: magenta;
-}
-.TradePropertyCategoryCell.orange {
-    border-color: orange;
-}
-.TradePropertyCategoryCell.red {
-    border-color: red;
-}
-.TradePropertyCategoryCell.yellow {
-    border-color: yellow;
-}
-.TradePropertyCategoryCell.green {
-    border-color: green;
-}
-.TradePropertyCategoryCell.blue {
-    border-color: blue;
-}
-.TradePropertyCategoryCell.utility {
-    border-color: white;
-}
-.TradePropertyCategoryCell.railroad {
-    border-color: black;
-}
-*/
 
 .TradeSummaryRow {
-    width: 670px;
-    height: 100px;
+    width: 100%;
+    height: 64px;
     flow-children: right;
+    margin-bottom: 6px;
+    padding: 4px 6px;
+    background-color: #ffffff0c;
+    border-radius: 2px;
 }
 #TradeSummaryContents {
-    width: 210px;
+    width: 110px;
+    vertical-align: center;
 }
 #TradeSummaryFromPlayer {
-    width: 230px;
+    width: 160px;
     flow-children: right;
+    vertical-align: center;
 }
-
 #TradeSummaryToPlayer {
-    width: 230px;
+    width: 160px;
     flow-children: left;
+    vertical-align: center;
 }
-
 #PlayerFromImage,
 #PlayerToImage {
-    height: 60px;
-    width: 60px;
+    height: 40px;
+    width: 40px;
+    vertical-align: center;
 }
-
-
+#PlayerFromName,
+#PlayerToName {
+    width: fill-parent-flow(1.0);
+    font-size: 16px;
+    vertical-align: center;
+    margin-left: 6px;
+    margin-right: 6px;
+}
 #TradeSummaryContents .Hotel,
 #TradeSummaryContents .House,
 #TradeSummaryContents .Mortgaged,
 #TradeSummaryContents .Owner {
     horizontal-align: center;
-    width: 40px;
-    height: 60px;
+    vertical-align: center;
+    width: 36px;
+    height: 48px;
 }
 #TradeSummaryContents .Owner {
     background-color: white;
 }
-
 .TradeMoneyText {
     horizontal-align: center;
-    color: white;
-    font-size: 25px;
+    vertical-align: center;
+    color: #70F8C1;
+    font-size: 20px;
+    font-family: numericOracle;
 }
 .TradeMoneyText .inlinegold {
-    height: 25px;
+    height: 20px;
+}
+
+#TradeConfirm {
+    width: 100%;
+    height: 54px;
+    flow-children: right;
+    margin-top: 12px;
+}
+#TradeConfirm .ButtonContainer {
+    width: fill-parent-flow(1.0);
+    height: 54px;
+    margin-right: 10px;
+}
+#TradeConfirm #TradeCancelButton {
+    margin-right: 0px;
+}
+#TradeConfirm .Choice {
+    width: 100%;
+    height: 50px;
+    padding: 0px;
+    margin: 0px;
+    vertical-align: center;
+    horizontal-align: center;
+    pre-transform-rotate2d: 0deg;
+    pre-transform-scale2d: 1;
+    opacity-mask: none;
+}
+#TradeConfirm .Choice Label {
+    font-family: oracle;
+    font-size: 22px;
+    font-weight: bold;
+    horizontal-align: center;
+    vertical-align: center;
+}
+#TradeConfirmButton .Choice {
+    background-image: none;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #FFF7E8 ), to( #E8D6B6 ) );
+}
+#TradeConfirmButton .Choice Label {
+    color: #10130D;
+}
+#TradeCancelButton .Choice {
+    background-image: none;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #2a2e26 ), to( #181b16 ) );
+    border: 1px solid #ffffff22;
+}
+#TradeCancelButton .Choice Label {
+    color: #C6C6C6;
 }
 
 #TradeConfirmation {
-    margin-left: -1500px;
-    margin-top: 200px;
-    background-color: black;
+    ignore-parent-flow: true;
+    horizontal-align: center;
+    vertical-align: center;
+    background-color: #10130Df2;
+    border: 1px solid #ffffff22;
+    border-radius: 3px;
+    padding: 28px 32px 20px 32px;
     z-index: 5;
     flow-children: down;
 }
@@ -269,9 +543,14 @@
 .TradeConfirmationSlot.Rejected {
     border: 3px solid red;
 }
-
 #TradeAcceptButtons {
     flow-children: right;
     horizontal-align: center;
+    margin-top: 12px;
 }
-
+#TradeAcceptButtons .ButtonContainer {
+    height: 80px;
+}
+#TradeAcceptButtons .Choice Label {
+    font-size: 28px;
+}

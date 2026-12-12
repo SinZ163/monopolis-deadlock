@@ -42,7 +42,9 @@
             </Panel>
         </snippet>
         <snippet name="TradePlayerSlotEntry">
-            <Panel class="TradePlayerSlot">
+            <Panel class="TradePlayerSlot Idle">
+                <Panel class="PlayerCardBackground" hittest="false" />
+                <Panel id="TradePlayerBody" class="TradePlayerBody">
                 <Panel class="TradePlayerTopBar">
                     <Panel class="HeroContainer">
                         <CitadelAvatarImage id="PlayerImage" hittest="false" />
@@ -60,8 +62,33 @@
                             <Panel id="JailCards" class="JailCards Hidden" />
                         </Panel>
                     </Panel>
-                    <NumberEntry id="TransferMoney" draggable="true" />
+                    <Panel class="TradeSlotAside">
+                        <Panel id="TradeInBadge" class="TradeInBadge" hittest="false">
+                            <Panel class="TradeInDot" />
+                            <Label text="In trade" />
+                        </Panel>
+                        <Label id="TradeDropBadge" class="TradeDropBadge" hittest="false" text="Drop here to add" />
+                        <NumberEntry id="TransferMoney" draggable="true" />
+                    </Panel>
                 </Panel>
+                <Panel class="TradeSlotSpacer" />
+                </Panel>
+            </Panel>
+        </snippet>
+        <!-- Tiles are the first child so flow-children: up keeps them under the lock. -->
+        <snippet name="TradeGroupColumn">
+            <Panel class="TradeGroupColumn">
+                <Panel id="TradeTiles" class="TradePlayerSlotCategoryContainer" />
+                <Panel id="TradeGroupLock" class="TradeGroupLock TradeLegendLock">
+                    <Panel class="TradeLegendLockShackle" />
+                    <Panel class="TradeLegendLockBody" />
+                </Panel>
+            </Panel>
+        </snippet>
+        <snippet name="TradePropertyTile">
+            <Panel class="TradePropertyCategoryCell" draggable="true">
+                <Panel id="Body" />
+                <Panel id="MortgageSlash" />
             </Panel>
         </snippet>
         <snippet name="TradeConfirmationSlot">
@@ -361,19 +388,49 @@
                 <Panel id="MortgagePropertyShowcase" />
             </Panel>
             <Panel id="TradeScreen" class="OnUITrade">
-                <Panel id="TradePlayerSlots" />
-                <Panel id="TradeSidebar">
-                    <Panel id="TradeSummary" />
-                    <Panel id="TradeConfirm">
-                        <Panel id="TradeConfirmButton" class="ButtonContainer green">
-                            <Button class="Choice" onactivate="TradeConfirm()">
-                                <Label text="Confirm" />
-                            </Button>    
+                <Panel id="TradeHeader">
+                    <Panel id="TradeHeaderTitle">
+                        <Label id="TradeTitle" text="Trade" />
+                        <Label id="TradeSubtitle" text="Drag an item onto a player" />
+                    </Panel>
+                    <Panel id="TradeLegend">
+                        <Panel class="TradeLegendItem">
+                            <Panel class="TradeLegendSwatch Leaving" />
+                            <Label text="Leaving" />
                         </Panel>
-                        <Panel id="TradeCancelButton" class="ButtonContainer red">
-                            <Button class="Choice" onactivate="TradeCancel()">
-                                <Label text="Cancel" />
-                            </Button>    
+                        <Panel class="TradeLegendItem">
+                            <Panel class="TradeLegendSwatch Arriving" />
+                            <Label text="Arriving" />
+                        </Panel>
+                        <Panel class="TradeLegendItem">
+                            <Panel class="TradeLegendLock">
+                                <Panel class="TradeLegendLockShackle" />
+                                <Panel class="TradeLegendLockBody" />
+                            </Panel>
+                            <Label text="Locked: group has buildings" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+                <Panel id="TradeBody">
+                    <Panel id="TradePlayerSlots" />
+                    <Panel id="TradeSidebar">
+                        <Panel id="TradeSidebarHead">
+                            <Label id="TradeSidebarTitle" text="Offer" />
+                            <Panel id="TradeValue" />
+                        </Panel>
+                        <Panel id="TradeSummary" />
+                        <Label id="TradeSidebarNote" text="Everyone in the trade must accept on the next screen. One rejection cancels it." />
+                        <Panel id="TradeConfirm">
+                            <Panel id="TradeConfirmButton" class="ButtonContainer">
+                                <Button class="Choice" onactivate="TradeConfirm()">
+                                    <Label text="Confirm" />
+                                </Button>
+                            </Panel>
+                            <Panel id="TradeCancelButton" class="ButtonContainer">
+                                <Button class="Choice" onactivate="TradeCancel()">
+                                    <Label text="Cancel" />
+                                </Button>
+                            </Panel>
                         </Panel>
                     </Panel>
                 </Panel>
@@ -383,12 +440,12 @@
                         <Panel id="TradeAcceptButton" class="ButtonContainer green">
                             <Button class="Choice" onactivate="TradeAccept()">
                                 <Label text="Accept" />
-                            </Button>    
+                            </Button>
                         </Panel>
                         <Panel id="TradeRejectButton" class="ButtonContainer red">
                             <Button class="Choice" onactivate="TradeReject()">
                                 <Label text="Reject" />
-                            </Button>    
+                            </Button>
                         </Panel>
                     </Panel>
                 </Panel>

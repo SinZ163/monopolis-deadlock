@@ -125,9 +125,49 @@ function OnTradeMoneyDragEnd(panel: Panel, draggedPanel: Panel) {
     return true;
 }
 
+/**
+ * Subtitle, and which cards say "In trade". Only tradeState.participants count;
+ * the player who opened the trade is not in it until an offer includes them.
+ */
+function SyncTradeSlotChrome(tradeState?: TradeState) {
+    if (!tradeState) {
+        const raw = $.GetContextPanel().GetAttributeString("modlock_route_trade", "");
+        if (raw !== "") {
+            try { tradeState = JSON.parse(raw) as TradeState; } catch (e) { tradeState = undefined; }
+        }
+    }
+    const playerRaw = $.GetContextPanel().GetAttributeString("modlock_route_player_state", "");
+    let playerStates: PanoramaPlayerState = {};
+    if (playerRaw !== "") {
+        try { playerStates = JSON.parse(playerRaw) as PanoramaPlayerState; } catch (e) { playerStates = {}; }
+    }
+
+    const participants = tradeState?.participants ?? [];
+    for (let pID = 0; pID < 6; pID++) {
+        const slot = $(`#TradePlayerSlot_${pID}`);
+        if (!slot || !slot.IsValid()) continue;
+        const member = isTradeParticipant(participants, pID as PlayerID);
+        slot.SetHasClass("InTrade", member);
+        slot.SetHasClass("Idle", !member);
+    }
+
+    const sub = $("#TradeSubtitle");
+    if (sub && sub.IsValid()) {
+        let starterName = "";
+        if (tradeState && typeof tradeState.initiator === "number") {
+            const starter = playerStates[tradeState.initiator] ?? Object.values(playerStates).find(p => p.pID === tradeState!.initiator);
+            starterName = starter?.connection?.name ?? "";
+        }
+        (sub as LabelPanel).text = starterName !== ""
+            ? `Started by ${starterName}. Drag an item onto a player`
+            : "Drag an item onto a player";
+    }
+}
+
 Modlock.route("trade", (tradeState: TradeState) => {
     $.Msg("trade", tradeState);
     if (!tradeState) return;
+    SyncTradeSlotChrome(tradeState);
 
     $("#TradeSummary").RemoveAndDeleteChildren();
     const playerStates = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_player_state", "{}")) as PanoramaPlayerState;
