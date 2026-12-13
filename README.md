@@ -1,11 +1,31 @@
 # monopolis-deadlock
 
-For the game to function, copy/move `content/maps/hl_monopolis.vmap` into a CSDK12 content folder and compile it with [Source2MapCompiler](https://github.com/Angel-foxxo/Source2MapCompiler) using the CSDK12 bin_cs2 and then copy the resulting `hl_monopolis.vpk` to `modlock/maps/`.
+## Maps
+Included in the repo is hl_monopolis and hl_monopolis_offscreen. The former uses world panels, the later uses offscreen panorama binding to a model.
+
+If updating the maps you'll need to copy/move `content/maps/<map>.vmap` into a CSDK12 content folder and compile it with [Source2MapCompiler](https://github.com/Angel-foxxo/Source2MapCompiler) using the CSDK12 bin_cs2 and then copy the resulting `<map>.vpk` to `modlock/maps/`.
 If you use the Change Output functionality, incremental builds will not function as it moves the resulting output.
 
+## Panorama Typescript
 Compile panorama side with `npm run build:panorama` or `npm run dev:panorama` for file watching
 
 Compile the rest of the mod with `modlock build modlock` or `modlock dev --watch modlock`
+
+## Tile card models
+
+Sources live in `content/models/monopolis/` (`tile_card_125x200` / `tile_card_200x200` `.obj` + `.vmdl`). The OBJs are authored for Source2’s Y-up import remap so game local space is corner-pivoted `0..125×200` (edges) / `0..200×200` (corners).
+
+Copy those into your modlock-tools `citadel_addons/monopolis/models/` tree (as `models/tile_card_*.obj` / `.vmdl`), then:
+
+```powershell
+$rc = "$env:USERPROFILE\modlock-tools\game\bin\win64\resourcecompiler.exe"
+$game = "$env:USERPROFILE\modlock-tools\game\citadel"
+$models = "$env:USERPROFILE\modlock-tools\content\citadel_addons\monopolis\models"
+& $rc -game $game -fshallow -fnarrowwide -i "$models\tile_card_125x200.vmdl"
+& $rc -game $game -fshallow -fnarrowwide -i "$models\tile_card_200x200.vmdl"
+```
+
+Copy the built `tile_card_*.vmdl_c` from `modlock-tools/game/citadel_addons/monopolis/models/` into `modlock/content/models/` (runtime loads `models/{addon}/tile_card_*.vmdl`).
 
 ## Tests
 

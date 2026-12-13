@@ -1,4 +1,5 @@
 import { after, Connection, createEntity, createModel, createParticle, entityPosition, findEntitiesByName, findHero, FrameEvent, heroes, killEntity, MovementSample, pawns, Player, readField, toast, Vector, vector, WorldObject } from "modlock";
+import { addonResources } from "./resources";
 import { Puppet } from "modlock/kit";
 import { CustomNetTables, ServerPlayerState } from "./CustomNetTables";
 import LocalNetTables from "./LocalNetTables";
@@ -1913,12 +1914,23 @@ export class GameMode {
             print("We are spawning go??");
             let tile = findEntitiesByName("go")[0];
             const goPos = entityPosition(tile)!;
-            const goWidth = readField(tile, "CPointClientUIWorldPanel", "m_flWidth", "float32") as number;
-            const goHeight = readField(tile, "CPointClientUIWorldPanel", "m_flHeight", "float32") as number;
+            // Corner card is 200×200 in entity local space (prop_dynamic, not world panel).
+            const corner = 200;
+            const corners = [
+                vector.at(0, 0, 0),
+                vector.at(corner, 0, 0),
+                vector.at(corner, corner, 0),
+                vector.at(0, corner, 0),
+            ].map((local) => localToWorld(goPos.position, goPos.facing.yaw, local));
+            this.goBounds = {
+                minX: Math.min(...corners.map((c) => c.x)),
+                maxX: Math.max(...corners.map((c) => c.x)),
+                minY: Math.min(...corners.map((c) => c.y)),
+                maxY: Math.max(...corners.map((c) => c.y)),
+            };
             let pos = GetBoardTileLocation(0);
-            this.goBounds = {minX: goPos.position.x, minY: goPos.position.y, maxX: goPos.position.x + goWidth, maxY: goPos.position.y + goHeight };
             this.goParticle = createParticle({
-                resource: "particles/{addon}/go-square.vpcf",
+                resource: addonResources().goSquare,
                 position: pos,
                 point: {index: 0, position: pos},
             })
@@ -1952,7 +1964,7 @@ export class GameMode {
         this.SavePlayer(current);
         this.destPos = positions[positions.length - 1];
         this.destParticle = createParticle({
-            resource: "particles/{addon}/dest-ring.vpcf",
+            resource: addonResources().destRing,
             position: positions[positions.length - 1],
             point: {index: 11, position: positions[positions.length - 1]},
         });

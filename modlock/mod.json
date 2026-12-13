@@ -4,7 +4,7 @@
   "version": "0.2.3",
   "language": "LANGUAGE_TYPESCRIPT",
   "entry": "src/server/main.ts",
-  "map": "hl_monopolis",
+  "map": "hl_monopolis_offscreen",
   "seating": "GAME_SEATING_LOBBY",
   "heroes": "GAME_HEROES_PICKER"
 }

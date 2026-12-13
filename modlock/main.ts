@@ -1,5 +1,5 @@
-import { command, onFrame, findEntities, onStart, addBot, players, entityName, entityPosition, writeField, after, onWorld, precache, createEntity, Player, Vector, vector, handoff, handedOff } from 'modlock'
-import { CPointClientUIWorldPanel } from "modlock/entities";
+import { command, onFrame, findEntities, onStart, addBot, players, entityName, entityPosition, writeField, writeFieldList, fireInput, after, onWorld, precache, createEntity, Player, Vector, vector, handoff, handedOff, readField } from 'modlock'
+import { CInfoOffscreenPanoramaTexture, CPointClientUIWorldPanel } from "modlock/entities";
 import { heroes } from 'modlock';
 import { apply } from 'modlock/console';
 import { drawHud } from "./hud";
@@ -9,15 +9,23 @@ import { MonopolisProbe } from './tests/probe';
 import { FreshMatchRun } from './tests/freshMatch';
 import { session } from './session';
 import { applyArgs, describeFlags, flag, FROM_COMMAND, setFlag, toolsEverEnabled } from './flags';
+import {
+  addonResources,
+  addonResourcesUnresolved,
+  loadAddonResources,
+  rememberAddonFromPath,
+  type AddonResources,
+} from './resources';
 
 import "../src/common/common";
 const { TilesObj } = globalThis.MonopolisCommon;
 
-// Flags come from args after `--`, e.g. `modlock dev --watch modlock -- test` (see flags.ts).
-// /flag overrides made at runtime are carried across hot reloads with handoff().
+const WORLDPANEL_LAYOUT = "file://{resources}/layout/{addon}/sinz_worldpanel.xml";
+
+// Flags + first-load addon resource paths survive hot reload via handoff().
 let flagOverrides: string[] = [];
 function saveHandoff() {
-  handoff(JSON.stringify({ flags: flagOverrides }));
+  handoff(JSON.stringify({ flags: flagOverrides, resources: addonResources() }));
 }
 let probe: MonopolisProbe | undefined;
 onStart((args) => {
@@ -30,38 +38,159 @@ onStart((args) => {
   if (flag("runProbe")) probe = new MonopolisProbe(only);
   const handed = handedOff();
   if (handed) {
-    const parsed = JSON.parse(handed) as { flags: string[], session?: string };
-    flagOverrides = parsed.flags;
+    const parsed = JSON.parse(handed) as { flags?: string[]; resources?: Partial<AddonResources>; session?: string };
+    flagOverrides = parsed.flags ?? [];
     for (const a of flagOverrides) setFlag(a, FROM_COMMAND); // same rules as /flag
+    if (loadAddonResources(parsed.resources)) {
+      console.log(`addon resources after reload: ${addonResources().tileCard125}`);
+    }
     console.log(`flags after reload overrides: ${describeFlags()}`);
   }
 });
 
 
 onStart(() => {
+    const res = addonResources();
     precache({
         resources: [
-            "particles/{addon}/dest-ring.vpcf",
-            "particles/{addon}/go-square.vpcf",
+            res.destRing,
+            res.goSquare,
             "models/buildings_background/background_building01a.vmdl",
-            "models/backdrop/buildings/backdrop_building_dock_hotel.vmdl"
+            "models/backdrop/buildings/backdrop_building_dock_hotel.vmdl",
+            res.tileCard125,
+            res.tileCard200,
         ]
     })
 })
 
+const CORNER_TILES = new Set<Tiles>(["go", "jail", "freeparking", "gotojail"]);
 
-onWorld(() => {
-  let entities = findEntities("point_clientui_world_panel")
-  for (let entity of entities) {
-    let name = entityName(entity) as Tiles;
-    if (!name) continue;
-    let worldpanel = new CPointClientUIWorldPanel(entity)
-    let pos = entityPosition(entity)
-    writeField(entity, "CBaseClientUIEntity", "m_DialogXMLName", "string", "file://{resources}/layout/{addon}/sinz_worldpanel.xml");
-    if (TilesObj[name].type === "property") {
-      worldpanel.inputAddCSSClass(TilesObj[name].category)
+/**
+ * Spawn tile card props from pano_* corner pivots 
+ * Card meshes are corner-pivoted (0,0→125×200 / 0,0→200×200) in the same
+ * local space as the old world panels, so GameMode localToWorld offsets work
+ */
+function replaceTileCardProps(): Map<Tiles, number> {
+  const pending: { name: Tiles; position: Vector; facing: { pitch: number; yaw: number; roll: number } }[] = [];
+  for (const entity of findEntities("info_offscreen_panorama_texture")) {
+    const raw = entityName(entity);
+    if (!raw || !raw.startsWith("pano_")) continue;
+    const name = raw.slice("pano_".length) as Tiles;
+    if (!TilesObj[name]) continue;
+    const place = entityPosition(entity);
+    if (!place) continue;
+    pending.push({ name, position: place.position, facing: place.facing });
+  }
+
+  const res = addonResources();
+  const created = new Map<Tiles, number>();
+  for (const tile of pending) {
+    const corner = CORNER_TILES.has(tile.name);
+    const model = corner ? res.tileCard200 : res.tileCard125;
+    const handle = createEntity({
+      designerName: "prop_dynamic",
+      subclass: "",
+      team: 0,
+      position: {
+        x: tile.position.x,
+        y: tile.position.y,
+        z: Math.max(tile.position.z, 0) + 0.5,
+      },
+      facing: { ...tile.facing, yaw: tile.facing.yaw, roll: 0 },
+      keyValues: [
+        { key: "targetname", value: { text: tile.name } },
+        { key: "model", value: { text: model } },
+        { key: "solid", value: { integer: 0 } },
+      ],
+    });
+    if (handle !== undefined) created.set(tile.name, handle);
+  }
+
+  // First map load: capture the expanded addon id so hot reloads keep using
+  // the paths that were actually precached.
+  if (addonResourcesUnresolved() && created.size > 0) {
+    const sample = created.values().next().value as number;
+    const modelName = readField(sample, "CModelState", "m_ModelName", "string");
+    if (typeof modelName === "string" && rememberAddonFromPath(modelName)) {
+      console.log(`addon resources captured: ${addonResources().tileCard125}`);
+      saveHandoff();
+    } else {
+      console.log(`addon resources capture failed (model=${String(modelName)})`);
     }
   }
+  return created;
+}
+
+/** Offscreen RT map: pano_<tile> drives prop_dynamic named <tile>. */
+function wireOffscreenTiles(tileProps: Map<Tiles, number>): number {
+  let n = 0;
+  for (const entity of findEntities("info_offscreen_panorama_texture")) {
+    const name = entityName(entity);
+    if (!name || !name.startsWith("pano_")) continue;
+    const tile = name.slice("pano_".length) as Tiles;
+    if (!TilesObj[tile]) continue;
+    writeField(entity, "CInfoOffscreenPanoramaTexture", "m_szLayoutFileName", "string", WORLDPANEL_LAYOUT);
+    const target = tileProps.get(tile);
+    if (target !== undefined) {
+      writeFieldList(entity, "CInfoOffscreenPanoramaTexture", "m_TargetEntities", "handle", [target]);
+    }
+    const pano = new CInfoOffscreenPanoramaTexture(entity);
+    pano.inputAddCSSClass(`Entity_${tile}`);
+    if (TilesObj[tile].type === "property") {
+      pano.inputAddCSSClass(TilesObj[tile].category);
+    }
+    n += 1;
+  }
+  return n;
+}
+
+/** Legacy world-panel map. */
+function wireWorldPanels(): number {
+  let n = 0;
+  for (const entity of findEntities("point_clientui_world_panel")) {
+    const name = entityName(entity) as Tiles;
+    if (!name || !TilesObj[name]) continue;
+    const worldpanel = new CPointClientUIWorldPanel(entity);
+    writeField(entity, "CBaseClientUIEntity", "m_DialogXMLName", "string", WORLDPANEL_LAYOUT);
+    if (TilesObj[name].type === "property") {
+      worldpanel.inputAddCSSClass(TilesObj[name].category);
+    }
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * Expand layout/{addon}/… through a string_t write/read, then remember the addon id.
+ * Tries offscreen panos first, then legacy world panels (m_DialogXMLName).
+ */
+function captureAddonResources(): boolean {
+  if (!addonResourcesUnresolved()) return true;
+  const tryExpand = (entity: number, className: string, field: string): boolean => {
+    writeField(entity, className, field, "string", WORLDPANEL_LAYOUT);
+    const expanded = readField(entity, className, field, "string");
+    if (typeof expanded === "string" && rememberAddonFromPath(expanded)) {
+      console.log(`addon resources captured: ${addonResources().tileCard125}`);
+      saveHandoff();
+      return true;
+    }
+    return false;
+  };
+  for (const entity of findEntities("info_offscreen_panorama_texture")) {
+    if (tryExpand(entity, "CInfoOffscreenPanoramaTexture", "m_szLayoutFileName")) return true;
+  }
+  for (const entity of findEntities("point_clientui_world_panel")) {
+    if (tryExpand(entity, "CBaseClientUIEntity", "m_DialogXMLName")) return true;
+  }
+  return false;
+}
+
+onWorld(() => {
+  captureAddonResources();
+  const tileProps = replaceTileCardProps();
+  const offscreen = wireOffscreenTiles(tileProps);
+  const worldPanels = wireWorldPanels();
+  console.log(`tile UI: models=${tileProps.size} offscreen=${offscreen} worldpanels=${worldPanels}`);
 
   const botCount = flag("bots");
   function ensureBots(attempt = 0) {
