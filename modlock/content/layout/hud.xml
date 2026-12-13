@@ -130,7 +130,7 @@
                 <CitadelAvatarImage id="PlayerImage" />
             </Panel>
         </snippet>
-        <!-- One section per player in the trade. Gives and Gets are filled from that player's offers. -->
+        <!-- One section per player in the trade. Gives and Gets chips, then the priced value of that side. -->
         <snippet name="TradeOfferPlayer">
             <Panel class="TradeOfferPlayer">
                 <Panel class="TradeOfferPlayerHead">
@@ -140,6 +140,13 @@
                         </Panel>
                     </Panel>
                     <Label id="TradeOfferName" />
+                    <!-- Souls they hold now, and after the money lines move. -->
+                    <Panel id="TradeOfferBalance" class="TradeOfferBalance" hittest="false">
+                        <Panel class="TradeValueSoul" />
+                        <Label id="TradeOfferBalanceNow" class="TradeOfferBalanceNow" hittest="false" />
+                        <Label class="TradeOfferBalanceArrow" text="→" hittest="false" />
+                        <Label id="TradeOfferBalanceAfter" class="TradeOfferBalanceAfter" hittest="false" />
+                    </Panel>
                 </Panel>
                 <Panel id="TradeOfferGives" class="TradeOfferLane">
                     <Label class="TradeOfferLaneLabel" text="Gives" />
@@ -148,6 +155,31 @@
                 <Panel id="TradeOfferGets" class="TradeOfferLane">
                     <Label class="TradeOfferLaneLabel" text="Gets" />
                     <Panel id="TradeOfferGetsChips" class="TradeOfferChips" />
+                </Panel>
+                <Panel id="TradeOfferValue" class="TradeOfferValue" hittest="false">
+                    <Label class="TradeOfferValueLabel" text="Value" />
+                    <Panel class="TradeOfferValueItem">
+                        <Label class="TradeOfferValueKey" text="Gives" />
+                        <Panel class="TradeValueAmount">
+                            <Panel class="TradeValueSoul" />
+                            <Label id="TradeOfferGivesFigure" class="TradeValueFigure" text="0" />
+                        </Panel>
+                    </Panel>
+                    <Panel class="TradeOfferValueItem">
+                        <Label class="TradeOfferValueKey" text="Gets" />
+                        <Panel class="TradeValueAmount">
+                            <Panel class="TradeValueSoul" />
+                            <Label id="TradeOfferGetsFigure" class="TradeValueFigure" text="0" />
+                        </Panel>
+                    </Panel>
+                    <Panel class="TradeOfferValueSpacer" />
+                    <Panel id="TradeOfferNet" class="TradeOfferValueItem TradeOfferNet">
+                        <Label class="TradeOfferValueKey" text="Net" />
+                        <Panel class="TradeValueAmount">
+                            <Panel class="TradeValueSoul" />
+                            <Label id="TradeOfferNetFigure" class="TradeValueFigure" text="±0" />
+                        </Panel>
+                    </Panel>
                 </Panel>
             </Panel>
         </snippet>
@@ -482,9 +514,17 @@
                     <Panel id="TradeSidebar">
                         <Panel id="TradeSidebarHead">
                             <Label id="TradeSidebarTitle" text="Offer" />
-                            <Panel id="TradeValue" />
+                            <Panel id="TradeSidebarHeadSpacer" />
+                            <Panel id="TradeValue">
+                                <Label id="TradeValueLabel" text="Trade value" />
+                                <Panel class="TradeValueAmount">
+                                    <Panel class="TradeValueSoul" />
+                                    <Label id="TradeValueFigure" class="TradeValueFigure" text="0" />
+                                </Panel>
+                            </Panel>
                         </Panel>
                         <Panel id="TradeSummary" />
+                        <Label id="TradeValueLegend" hittest="false" text="Value = souls + purchase price. A mortgaged title counts at its mortgage value. Jail cards count as 50." />
                         <Label id="TradeSidebarNote" html="true" hittest="false" text="Everyone in the trade must accept on the next screen. One rejection cancels it." />
                         <Panel id="TradeConfirm">
                             <Panel id="TradeConfirmButton" class="ButtonContainer">

@@ -595,11 +595,35 @@
     color: #FFEFD7;
     vertical-align: center;
 }
+#TradeSidebarHeadSpacer {
+    width: fill-parent-flow(1.0);
+    height: 1px;
+}
 #TradeValue {
-    horizontal-align: right;
+    width: fit-children;
     vertical-align: center;
     height: 100%;
     flow-children: right;
+}
+#TradeValueLabel {
+    font-family: block;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.55;
+    margin-right: 8px;
+    vertical-align: center;
+}
+#TradeValue .TradeValueFigure {
+    font-size: 18px;
+}
+#TradeValueLegend {
+    width: 100%;
+    margin-top: 6px;
+    font-size: 13px;
+    color: #FFEFD7;
+    opacity: 0.45;
 }
 #TradeSummary {
     width: 100%;
@@ -662,11 +686,47 @@
     border-radius: 3px 3px 14px 14px;
 }
 .TradeOfferPlayerHead #TradeOfferName {
+    width: fill-parent-flow(1.0);
     font-family: oracle;
     font-size: 20px;
     font-weight: bold;
     color: #FFEFD7;
     vertical-align: center;
+    white-space: nowrap;
+    text-overflow: shrink;
+}
+/* Souls now, then souls once the money lines have moved. The icon matches the cash on the player card. */
+.TradeOfferBalance {
+    width: fit-children;
+    height: 100%;
+    flow-children: right;
+    vertical-align: center;
+    margin-left: 8px;
+}
+.TradeOfferBalance .TradeValueSoul {
+    wash-color: shardColor;
+}
+.TradeOfferBalanceNow,
+.TradeOfferBalanceAfter,
+.TradeOfferBalanceArrow {
+    font-family: numericOracle;
+    font-size: 15px;
+    vertical-align: center;
+}
+.TradeOfferBalanceNow {
+    color: #FFEFD7;
+    opacity: 0.7;
+}
+.TradeOfferBalanceArrow {
+    margin-left: 5px;
+    margin-right: 5px;
+    color: #FFEFD7;
+    opacity: 0.45;
+}
+.TradeOfferBalanceAfter {
+    font-size: 16px;
+    font-weight: bold;
+    color: #FFEFD7;
 }
 .TradeOfferLane {
     width: 100%;
@@ -693,6 +753,84 @@
     opacity: 0.3;
     margin-top: 6px;
     vertical-align: center;
+}
+/* Gives, gets, and net under the chips. Net sits on the right and takes the sign colour. */
+.TradeOfferValue {
+    width: 100%;
+    flow-children: right;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #FFEFD712;
+}
+.TradeOfferValueLabel {
+    width: 56px;
+    font-family: block;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.42;
+    vertical-align: center;
+}
+.TradeOfferValueItem {
+    width: fit-children;
+    flow-children: right;
+    margin-right: 14px;
+    vertical-align: center;
+}
+.TradeOfferValueSpacer {
+    width: fill-parent-flow(1.0);
+    height: 1px;
+}
+.TradeOfferNet {
+    margin-right: 0px;
+}
+.TradeOfferValueKey {
+    font-family: block;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.42;
+    margin-right: 6px;
+    vertical-align: center;
+}
+.TradeValueAmount {
+    width: fit-children;
+    flow-children: right;
+    vertical-align: center;
+}
+.TradeValueSoul {
+    width: 12px;
+    height: 16px;
+    margin-right: 3px;
+    vertical-align: center;
+    background-image: url("s2r://panorama/images/hud/icons/icon_soul.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    wash-color: #FFEFD7;
+}
+.TradeValueFigure {
+    font-family: numericOracle;
+    font-size: 15px;
+    color: #FFEFD7;
+    vertical-align: center;
+}
+.TradeOfferNet.Pos .TradeValueSoul {
+    wash-color: #70F8C1;
+}
+.TradeOfferNet.Pos .TradeValueFigure {
+    color: #70F8C1;
+}
+.TradeOfferNet.Neg .TradeValueSoul {
+    wash-color: #FF8A73;
+}
+.TradeOfferNet.Neg .TradeValueFigure {
+    color: #FF8A73;
+}
+.TradeOfferNet.Zero .TradeValueAmount {
+    opacity: 0.45;
 }
 .TradeOfferChip {
     height: 28px;
@@ -831,13 +969,6 @@
 .TradeOfferPrice.Mortgaged Label {
     color: #FF8A73;
     opacity: 1;
-}
-.TradeOfferMtg {
-    font-family: block;
-    font-size: 9px;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    margin-left: 4px;
 }
 
 .TradeOfferJail {

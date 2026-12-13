@@ -712,6 +712,8 @@ export const scenarios: Scenario[] = [
             "monopolis_requesttrade",
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
             'monopolis_trade {"type":"add_property","property":"teal2","from":1,"to":0}',
+            { expect: { trade: { status: 0, offers: [{ type: "property", from: 1, to: 0, property: "brown1" }, { type: "property", from: 1, to: 0, property: "teal2" }] }, money: { 0: 3 } },
+              ui: { notClasses: ["TradeMortgageWarn", "TradeDebtShort"] } },
             'monopolis_trade {"type":"confirm"}',
             'monopolis_trade {"type":"confirm"}',
             { expect: {
@@ -723,8 +725,8 @@ export const scenarios: Scenario[] = [
         ],
     },
     {
-        // 2 souls cannot cover brown1's keep fee of 3. Nobody is in debt, so there is no warning
-        // and confirm is allowed. A later trade where player 2 is the receiver is allowed too.
+        // 2 souls cannot cover brown1's keep fee of 3. Nobody is in debt, so the note warns
+        // and confirm is still allowed. A later trade where player 2 is the receiver warns too.
         name: "trade-keep-fee-blocks-confirm",
         steps: [
             ...TRADE_TURN,
@@ -733,7 +735,7 @@ export const scenarios: Scenario[] = [
             "monopolis_requesttrade",
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
             { expect: { ui: "trade", money: { 0: 2 }, owner: { brown1: 1 }, houses: { brown1: -1 }, trade: { status: 0, confirmations: {}, offers: [{ type: "property", from: 1, to: 0, property: "brown1" }] } },
-              ui: { notClasses: ["TradeDebtShort", "TradeMortgageWarn"] } },
+              ui: { classes: ["TradeMortgageWarn"], notClasses: ["TradeDebtShort"], toast: "Warning: {} would have 2 after this trade, but the keep fee is 3." } },
             'monopolis_trade {"type":"confirm"}',
             { expect: { trade: { status: 1 } } },
             'monopolis_trade {"type":"reject"}',
@@ -743,14 +745,14 @@ export const scenarios: Scenario[] = [
             "monopolis_requesttrade",
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":2}',
             { expect: { ui: "trade", money: { 0: 1500, 2: 0 }, owner: { brown1: 1 }, trade: { status: 0, participants: [1, 2], confirmations: {} } },
-              ui: { notClasses: ["TradeMortgageWarn"] } },
+              ui: { classes: ["TradeMortgageWarn"], notClasses: ["TradeDebtShort"], toast: "Warning: {} would have 0 after this trade, but the keep fee is 3." } },
             'monopolis_trade {"type":"confirm"}',
             { expect: { trade: { status: 1 } } },
         ],
     },
     {
         // Confirm while player 2 can afford the fee, then take their souls away. Nobody is in debt,
-        // so there is no warning and accept is still allowed.
+        // so the note warns and accept is still allowed.
         name: "trade-keep-fee-blocks-accept",
         steps: [
             ...TRADE_TURN,
@@ -762,7 +764,7 @@ export const scenarios: Scenario[] = [
             { expect: { ui: "trade", trade: { status: 1, confirmations: {}, participants: [1, 2] } } },
             "monopolis_debug money 2 0",
             { expect: { ui: "trade", money: { 2: 0 }, owner: { brown1: 1 }, trade: { status: 1 } },
-              ui: { notClasses: ["TradeMortgageWarn", "TradeDebtShort"] } },
+              ui: { classes: ["TradeMortgageWarn"], notClasses: ["TradeDebtShort"], toast: "Warning: {} would have 0 after this trade, but the keep fee is 3." } },
             'monopolis_trade {"type":"accept"}',
             { expect: { trade: { status: 1, confirmations: { 0: true } } } },
             'monopolis_trade {"type":"confirm"}',
@@ -780,6 +782,8 @@ export const scenarios: Scenario[] = [
             "monopolis_requesttrade",
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
             'monopolis_trade {"type":"add_money","from":1,"to":0,"money":1}',
+            { expect: { trade: { offers: [{ type: "property", from: 1, to: 0, property: "brown1" }, { type: "money", from: 1, to: 0, money: 1 }] }, money: { 0: 2 } },
+              ui: { notClasses: ["TradeMortgageWarn", "TradeDebtShort"] } },
             'monopolis_trade {"type":"confirm"}',
             'monopolis_trade {"type":"confirm"}',
             { expect: {
@@ -791,7 +795,8 @@ export const scenarios: Scenario[] = [
         ],
     },
     {
-        // brown1 and brown2 are 3 each. 5 souls covers one fee and not the sum. 6 covers both.
+        // brown1 and brown2 are 3 each. 5 souls covers one fee and not the sum, so the note warns.
+        // 6 covers both, and the warning goes away.
         name: "trade-keep-fee-sums",
         steps: [
             ...TRADE_TURN,
@@ -802,13 +807,15 @@ export const scenarios: Scenario[] = [
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
             'monopolis_trade {"type":"add_property","property":"brown2","from":1,"to":0}',
             { expect: { ui: "trade", money: { 0: 5 }, owner: { brown1: 1, brown2: 1 }, trade: { status: 0, confirmations: {} } },
-              ui: { notClasses: ["TradeMortgageWarn"] } },
+              ui: { classes: ["TradeMortgageWarn"], notClasses: ["TradeDebtShort"], toast: "Warning: {} would have 5 after this trade, but the keep fee is 6." } },
             'monopolis_trade {"type":"cancel"}',
             { expect: { ui: "n/a", trade: null } },
             "monopolis_debug money 0 6",
             "monopolis_requesttrade",
             'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}',
             'monopolis_trade {"type":"add_property","property":"brown2","from":1,"to":0}',
+            { expect: { trade: { status: 0, offers: [{ type: "property", from: 1, to: 0, property: "brown1" }, { type: "property", from: 1, to: 0, property: "brown2" }] }, money: { 0: 6 } },
+              ui: { notClasses: ["TradeMortgageWarn", "TradeDebtShort"] } },
             'monopolis_trade {"type":"confirm"}',
             'monopolis_trade {"type":"confirm"}',
             { expect: {
@@ -823,7 +830,7 @@ export const scenarios: Scenario[] = [
     },
     {
         // Two receivers would be short on keep fees and one can pay. Nobody is in debt, so the
-        // trade is not warned or refused. Confirm still moves it to confirmation.
+        // note warns and confirm is still allowed.
         name: "trade-keep-fee-all-short",
         steps: [
             ...TRADE_TURN,
@@ -842,7 +849,7 @@ export const scenarios: Scenario[] = [
                 owner: { brown1: 1, brown2: 1, teal2: 1 },
                 trade: { status: 0, confirmations: {}, participants: [1, 0, 3, 2] },
             },
-              ui: { notClasses: ["TradeMortgageWarn", "TradeDebtShort"] } },
+              ui: { classes: ["TradeMortgageWarn"], notClasses: ["TradeDebtShort"], toast: "Warning: {} would have 1 after this trade, but the keep fee is 3. {} would have 0 after this trade, but the keep fee is 5." } },
             'monopolis_trade {"type":"confirm"}',
             { expect: { trade: { status: 1 } } },
         ],

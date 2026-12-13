@@ -616,6 +616,7 @@ async function runContextMenuTest(page, dev) {
 
 /**
  * Offer sidebar: one section per player, Gives and Gets chips, and the x on a chip removes that offer.
+ * Each section also prices that side (gives, gets, net) and the souls balance after the money lines.
  */
 async function runOfferChipsTest(page, dev) {
     const waitSnap = async (expect, ms = 8000) => {
@@ -656,8 +657,50 @@ async function runOfferChipsTest(page, dev) {
         };
         const slotName = (document.querySelector(`[data-id="TradePlayerSlot_${id}"] [data-id="PlayerName"]`)?.textContent ?? "").trim();
         const name = (section.querySelector('[data-id="TradeOfferName"]')?.textContent ?? "").trim();
-        return { name, slotName, gives: lane("TradeOfferGives", "TradeOfferGivesChips"), gets: lane("TradeOfferGets", "TradeOfferGetsChips") };
+        const figure = (figureId) => (section.querySelector(`[data-id="${figureId}"]`)?.textContent ?? "").replace(/\s+/g, " ").trim();
+        const netPanel = section.querySelector('[data-id="TradeOfferNet"]');
+        const netFigure = section.querySelector('[data-id="TradeOfferNetFigure"]');
+        return {
+            name,
+            slotName,
+            gives: lane("TradeOfferGives", "TradeOfferGivesChips"),
+            gets: lane("TradeOfferGets", "TradeOfferGetsChips"),
+            givesValue: figure("TradeOfferGivesFigure"),
+            getsValue: figure("TradeOfferGetsFigure"),
+            net: figure("TradeOfferNetFigure"),
+            netClasses: netPanel ? [...netPanel.classList] : [],
+            netColor: netFigure ? getComputedStyle(netFigure).color.replace(/\s+/g, "") : "",
+            balanceNow: figure("TradeOfferBalanceNow"),
+            balanceAfter: figure("TradeOfferBalanceAfter"),
+            arrow: (section.querySelector(".TradeOfferBalanceArrow")?.textContent ?? "").trim(),
+            valueSouls: section.querySelectorAll("[data-id=TradeOfferValue] .TradeValueSoul").length,
+        };
     }, pID);
+    const readHeader = () => page.evaluate(() => {
+        const root = document.querySelector("#stage [data-id=TradeValue]");
+        const legend = document.querySelector("#stage [data-id=TradeValueLegend]");
+        const note = document.querySelector("#stage [data-id=TradeSidebarNote]");
+        return {
+            label: (root?.querySelector("[data-id=TradeValueLabel]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+            figure: (root?.querySelector("[data-id=TradeValueFigure]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+            legend: (legend?.textContent ?? "").replace(/\s+/g, " ").trim(),
+            note: (note?.textContent ?? "").replace(/\u2060/g, ""),
+        };
+    });
+    const expectSide = (row, id, want) => {
+        const problems = [];
+        if (!row) return [`player ${id} section missing`];
+        if (row.givesValue !== want.gives) problems.push(`p${id} gives value ${JSON.stringify(row.givesValue)} != ${want.gives}`);
+        if (row.getsValue !== want.gets) problems.push(`p${id} gets value ${JSON.stringify(row.getsValue)} != ${want.gets}`);
+        if (row.net !== want.net) problems.push(`p${id} net ${JSON.stringify(row.net)} != ${want.net}`);
+        if (!row.netClasses.includes(want.sign)) problems.push(`p${id} net class ${row.netClasses.join(" ")} missing ${want.sign}`);
+        if (row.balanceNow !== want.now) problems.push(`p${id} balance now ${JSON.stringify(row.balanceNow)} != ${want.now}`);
+        if (row.balanceAfter !== want.after) problems.push(`p${id} balance after ${JSON.stringify(row.balanceAfter)} != ${want.after}`);
+        if (row.arrow !== "\u2192") problems.push(`p${id} balance arrow ${JSON.stringify(row.arrow)}`);
+        if (row.valueSouls !== 3) problems.push(`p${id} value row has ${row.valueSouls} soul icons`);
+        if (want.color && !row.netColor.includes(want.color)) problems.push(`p${id} net color ${row.netColor}`);
+        return problems;
+    };
     const chip = (offer, id) => {
         const found = [...offer.gives.chips, ...offer.gets.chips].find((row) => row.id === id);
         if (!found) throw new Error(`missing ${id} in ${JSON.stringify(offer)}`);
@@ -718,16 +761,13 @@ async function runOfferChipsTest(page, dev) {
         }
         const stray = await page.evaluate(() => !!document.querySelector('[data-id="TradeOfferPlayer_4"], [data-id="TradeOfferPlayer_5"]'));
         if (stray) problems.push("a seat outside the trade has a section");
-        const hook = await page.evaluate(() => {
-            const value = document.querySelector("#stage [data-id=TradeValue]");
-            const note = document.querySelector("#stage [data-id=TradeSidebarNote]");
-            return {
-                value: value ? (value.textContent ?? "").trim() : null,
-                note: (note?.textContent ?? "").replace(/\u2060/g, ""),
-            };
-        });
-        if (hook.value === null) problems.push("#TradeValue missing");
-        else if (hook.value !== "") problems.push(`#TradeValue should stay empty, got ${JSON.stringify(hook.value)}`);
+        const hook = await readHeader();
+        if (hook.label !== "Trade value") problems.push(`#TradeValue label: ${JSON.stringify(hook.label)}`);
+        // brown 60 + railroad 200 + mortgaged teal 50 + 120 souls + two jail cards at 50.
+        if (hook.figure !== "530") problems.push(`trade value ${JSON.stringify(hook.figure)} != 530`);
+        if (!hook.legend.includes("purchase price") || !hook.legend.includes("mortgage value") || !hook.legend.includes("Jail cards count as 50")) {
+            problems.push(`value legend: ${JSON.stringify(hook.legend)}`);
+        }
         if (!hook.note.includes("Everyone in the trade must accept")) problems.push(`sidebar note: ${JSON.stringify(hook.note)}`);
         return problems;
     }, 5000);
@@ -767,7 +807,7 @@ async function runOfferChipsTest(page, dev) {
     if (!teal.classes.includes("Mortgaged") || !teal.slash || !teal.swatch.includes("Mortgaged") || !teal.swatch.includes("teal")) {
         throw new Error(`mortgaged teal: slash=${teal.slash} classes=${teal.classes.join(" ")} swatch=${teal.swatch.join(" ")}`);
     }
-    if (!rgb(teal.swatchBg).includes("rgb(48,96,100)") || !teal.text.includes("Oriental") || !teal.text.includes("50") || !teal.text.includes("mtg")) {
+    if (!rgb(teal.swatchBg).includes("rgb(48,96,100)") || !teal.text.includes("Oriental") || !teal.text.includes("50")) {
         throw new Error(`teal chip: ${teal.swatchBg} ${teal.text}`);
     }
 
@@ -791,19 +831,28 @@ async function runOfferChipsTest(page, dev) {
             throw new Error(`chance classes: ${row.classes.join(" ")} ${row.jail.join(" ")}`);
         }
         if (!rgb(row.jailBg).includes("rgb(232,135,46)")) throw new Error(`chance tint: ${row.jailBg}`);
-        if (!row.text.includes("Get Out of Jail Free") || !row.icon.includes("icon_info")) throw new Error(`chance chip: ${row.text} ${row.icon}`);
+        if (!row.text.includes("Get Out of Jail Free") || !row.text.includes("50") || !row.icon.includes("icon_info")) throw new Error(`chance chip: ${row.text} ${row.icon}`);
     }
     if (!chance.text.includes("\u2192") || !chance.text.includes(seat[3].name)) throw new Error(`chance who: ${chance.text}`);
     const chest = chip(seat[0], "TradeOfferChip_gives_0_jail_communitychest");
     if (!chest.jail.includes("communitychest") || !rgb(chest.jailBg).includes("rgb(61,124,196)")) {
         throw new Error(`community chest tint: ${chest.jailBg} ${chest.jail.join(" ")}`);
     }
-    if (!chest.text.includes("Get Out of Jail Free") || !chest.icon.includes("icon_treasure") || !chest.text.includes(seat[1].name)) {
+    if (!chest.text.includes("Get Out of Jail Free") || !chest.text.includes("50") || !chest.icon.includes("icon_treasure") || !chest.text.includes(seat[1].name)) {
         throw new Error(`community chest chip: ${chest.text} ${chest.icon}`);
     }
     if (seat[3].gives.chips.length !== 0 || !seat[3].gives.nothing) {
         throw new Error(`player 3 Gives should say Nothing: ${JSON.stringify(seat[3].gives)}`);
     }
+
+    // Player 0 gives only jail cards, 50 each. Player 1 pays 120 souls. Teal is mortgaged, so it counts at 50.
+    const priced = [
+        ...expectSide(seat[0], 0, { gives: "100", gets: "320", net: "+220", sign: "Pos", now: "1500", after: "1620", color: "rgb(112,248,193)" }),
+        ...expectSide(seat[1], 1, { gives: "380", gets: "100", net: "\u2212280", sign: "Neg", now: "500", after: "380", color: "rgb(255,138,115)" }),
+        ...expectSide(seat[2], 2, { gives: "50", gets: "60", net: "+10", sign: "Pos", now: "1500", after: "1500", color: "rgb(112,248,193)" }),
+        ...expectSide(seat[3], 3, { gives: "0", gets: "50", net: "+50", sign: "Pos", now: "1500", after: "1500", color: "rgb(112,248,193)" }),
+    ];
+    if (priced.length) throw new Error(priced.join("; "));
 
     const clickRemove = async (id) => {
         const loc = page.locator(`[data-id="${id}"] .TradeOfferRemove`);
@@ -858,5 +907,18 @@ async function runOfferChipsTest(page, dev) {
         throw new Error("removing other chips also dropped the railroad");
     }
     if (kept.gives.chips.some((row) => row.classes.includes("souls"))) throw new Error("souls chip still in player 1 Gives");
+    // Railroad 200 remains, mortgaged teal is 50, and the leftover jail card is 50.
+    // The server snapshot can land a frame before the sidebar repaints.
+    const afterRemovals = await until(async () => {
+        const header = await readHeader();
+        return header.figure === "300" ? [] : [`trade value after removals ${JSON.stringify(header.figure)} != 300`];
+    }, 5000);
+    if (afterRemovals.length) throw new Error(afterRemovals.join("; "));
+    const repriced = [
+        ...expectSide(await readOffer(0), 0, { gives: "50", gets: "200", net: "+150", sign: "Pos", now: "1500", after: "1500", color: "rgb(112,248,193)" }),
+        ...expectSide(kept, 1, { gives: "200", gets: "100", net: "\u2212100", sign: "Neg", now: "500", after: "500", color: "rgb(255,138,115)" }),
+        ...expectSide(await readOffer(2), 2, { gives: "50", gets: "0", net: "\u221250", sign: "Neg", now: "1500", after: "1500", color: "rgb(255,138,115)" }),
+    ];
+    if (repriced.length) throw new Error(repriced.join("; "));
     await page.locator("#stage").screenshot({ path: path.join(SHOTS, "offer-chips.png") });
 }

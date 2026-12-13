@@ -1,5 +1,5 @@
 // Fast tests of the shared rules in src/common/common.ts (resolveLanding, getDebt, allowedActions,
-// moneyAfterOffers, tradeDebtBreakdown), no game.
+// moneyAfterOffers, trade value, tradeDebtBreakdown), no game.
 // common.ts is a global script, so it is type-stripped and run in a fresh VM context.
 //   node tests/unit.mjs
 import fs from "node:fs";
@@ -12,7 +12,7 @@ import { mismatches } from "../modlock/tests/scenarios.ts";
 const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
 const context = vm.createContext({ console });
 vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), context, { filename: "common.ts" });
-const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, moneyAfterOffers, tradeDebtBreakdown } = context.MonopolisCommon;
+const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning } = context.MonopolisCommon;
 
 // --- fixtures -------------------------------------------------------------------------------------
 const players = (over = {}) => [0, 1, 2, 3].map((pID) => ({
@@ -185,4 +185,123 @@ for (const c of debtCases) {
 }
 const debtTotal = debtCases.length + 1;
 console.log(`trade-debt: ${debtTotal - debtFailed} passed, ${debtFailed} failed`);
-process.exit(failed || debtFailed ? 1 : 0);
+
+// Priced like a three-way deal: mortgaged Short Line (100), Oriental (100), Reading (200),
+// souls 300 + 150 + 100, and a jail card (50). Total 1000, each offer once.
+const priced = [
+    { type: "property", from: 1, to: 0, property: "railroad4" },
+    { type: "property", from: 0, to: 1, property: "teal1" },
+    { type: "property", from: 0, to: 2, property: "railroad1" },
+    moneyLine(2, 0, 300),
+    moneyLine(0, 1, 150),
+    moneyLine(1, 2, 100),
+    { type: "jailcard", from: 2, to: 1, deck: "chance" },
+];
+const mortgagedTitle = (property) => property === "railroad4";
+const sideOf = (pID) => tradePlayerValue(pID, priced, mortgagedTitle);
+let valueFailed = 0;
+let valueTotal = 0;
+function checkValue(name, ok, detail) {
+    valueTotal++;
+    if (ok) console.log(`PASS ${name}`);
+    else { valueFailed++; console.log(`FAIL ${name}: ${detail}`); }
+}
+checkValue(
+    "mortgaged title counts at half the purchase price",
+    titleTradeValue("railroad4", true) === 100 && titleTradeValue("railroad4", false) === 200 && titleTradeValue("brown1", true) === 30,
+    `railroad4 ${titleTradeValue("railroad4", true)}/${titleTradeValue("railroad4", false)} brown1 ${titleTradeValue("brown1", true)}`,
+);
+checkValue(
+    "a jail card counts as 50 and souls count in full",
+    tradeOfferValue(priced[6], mortgagedTitle) === 50 && tradeOfferValue(priced[3], mortgagedTitle) === 300,
+    `jail ${tradeOfferValue(priced[6], mortgagedTitle)} souls ${tradeOfferValue(priced[3], mortgagedTitle)}`,
+);
+const pricedTotal = tradeTotalValue(priced, mortgagedTitle);
+const sinz = sideOf(0);
+const ivy = sideOf(1);
+const warden = sideOf(2);
+checkValue("trade value counts each offer once", pricedTotal === 1000, `got ${pricedTotal}`);
+checkValue(
+    "gives across players equal the trade value",
+    sinz.gives + ivy.gives + warden.gives === pricedTotal,
+    `${sinz.gives}+${ivy.gives}+${warden.gives}`,
+);
+checkValue("first player gives 450 gets 400 net -50", sinz.gives === 450 && sinz.gets === 400 && sinz.net === -50, JSON.stringify(sinz));
+checkValue("second player gives 200 gets 300 net +100", ivy.gives === 200 && ivy.gets === 300 && ivy.net === 100, JSON.stringify(ivy));
+checkValue("third player gives 350 gets 300 net -50", warden.gives === 350 && warden.gets === 300 && warden.net === -50, JSON.stringify(warden));
+checkValue(
+    "balance after follows souls, not the priced net",
+    moneyAfterOffers(0, 1240, priced) === 1390 && sinz.net === -50
+        && moneyAfterOffers(1, 980, priced) === 1030 && ivy.net === 100
+        && moneyAfterOffers(2, 1615, priced) === 1415 && warden.net === -50,
+    `souls ${moneyAfterOffers(0, 1240, priced)}/${moneyAfterOffers(1, 980, priced)}/${moneyAfterOffers(2, 1615, priced)}`,
+);
+checkValue(
+    "an unmortgaged copy of the same title is the full price",
+    tradeOfferValue({ type: "property", from: 1, to: 0, property: "railroad4" }, () => false) === 200,
+    `got ${tradeOfferValue({ type: "property", from: 1, to: 0, property: "railroad4" }, () => false)}`,
+);
+console.log(`trade-value: ${valueTotal - valueFailed} passed, ${valueFailed} failed`);
+
+const seat = (pID, money, name) => ({ pID, money, name });
+const mortgagedTo = (property, from, to) => ({ type: "property", from, to, property });
+const keepPlayers = [seat(0, 1500, "Mirage"), seat(1, 1500, "Holliday"), seat(2, 1500, "Grey Talon")];
+const brokeOnMortgages = [
+    moneyLine(2, 1, 1500),
+    mortgagedTo("railroad1", 1, 2),
+    mortgagedTo("utility1", 0, 2),
+];
+const keepOn = () => true;
+let keepFailed = 0;
+let keepTotal = 0;
+function checkKeep(name, ok, detail) {
+    keepTotal++;
+    if (ok) console.log(`PASS ${name}`);
+    else { keepFailed++; console.log(`FAIL ${name}: ${detail}`); }
+}
+const noDebtBlock = tradeDebtBreakdown({
+    debtor: seat(2, 1500, "Grey Talon"),
+    debt: undefined,
+    offers: brokeOnMortgages,
+    isMortgaged: keepOn,
+});
+checkKeep("a keep-fee shortfall is not a debt block", noDebtBlock === undefined, JSON.stringify(noDebtBlock));
+const short = tradeKeepFeeWarning({ players: keepPlayers, offers: brokeOnMortgages, isMortgaged: keepOn });
+checkKeep(
+    "giving away every soul warns for both keep fees",
+    short?.warning === "Warning: Grey Talon would have 0 after this trade, but the keep fee is 18."
+        && JSON.stringify(short?.charges) === JSON.stringify([
+            { amount: 10, label: "Reading Railroad mortgage" },
+            { amount: 8, label: "Electric Company mortgage" },
+        ]),
+    JSON.stringify(short),
+);
+checkKeep(
+    "exact keep fee is enough",
+    tradeKeepFeeWarning({ players: [seat(0, 3, "Ada")], offers: [mortgagedTo("brown1", 1, 0)], isMortgaged: keepOn }) === undefined,
+    "warned on an exact cover",
+);
+checkKeep(
+    "an unmortgaged title has no keep fee",
+    tradeKeepFeeWarning({ players: [seat(0, 0, "Ada")], offers: [mortgagedTo("brown1", 1, 0)], isMortgaged: () => false }) === undefined,
+    "warned on an unmortgaged title",
+);
+const twoShort = tradeKeepFeeWarning({
+    players: [seat(2, 0, "Bea"), seat(0, 1, "Ada"), seat(3, 100, "Cal")],
+    offers: [mortgagedTo("brown1", 1, 0), mortgagedTo("teal2", 1, 2), mortgagedTo("brown2", 1, 3)],
+    isMortgaged: keepOn,
+});
+checkKeep(
+    "only the players who cannot cover are warned, in seat order",
+    twoShort?.warning === "Warning: Ada would have 1 after this trade, but the keep fee is 3. Bea would have 0 after this trade, but the keep fee is 5."
+        && twoShort?.charges?.[0]?.label === "Ada: Mediterranean Avenue mortgage"
+        && twoShort?.charges?.[1]?.label === "Bea: Vermont Avenue mortgage",
+    JSON.stringify(twoShort),
+);
+checkKeep(
+    "a debtor already listed in the debt breakdown is not warned twice",
+    tradeKeepFeeWarning({ players: keepPlayers, offers: brokeOnMortgages, isMortgaged: keepOn, except: 2 }) === undefined,
+    "except did not skip them",
+);
+console.log(`trade-keep-fee: ${keepTotal - keepFailed} passed, ${keepFailed} failed`);
+process.exit(failed || debtFailed || valueFailed || keepFailed ? 1 : 0);

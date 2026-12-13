@@ -208,17 +208,46 @@ function SyncTradeSlotChrome(tradeState?: TradeState) {
 
 const TRADE_NOTE = "Everyone in the trade must accept on the next screen. One rejection cancels it.";
 
-/** Confirm and Accept stay off, and the sidebar says why, when the house rule would refuse this deal. */
+/**
+ * A route's JSON, or {} when the attribute is empty. This file is included before hud.ts, and the
+ * trade route fires while the script is still loading, so it cannot call ReadRoute.
+ */
+function ReadTradeRoute(name: string): any {
+    const raw = $.GetContextPanel().GetAttributeString(`modlock_route_${name}`, "");
+    if (raw === "") return {};
+    try {
+        return JSON.parse(raw);
+    } catch (e) {
+        return {};
+    }
+}
+
+/** Whether a title in the current ownership route is mortgaged. contextmenu.ts has not loaded yet on the first route. */
+function TradeTileMortgaged(tile: PurchasableTiles): boolean {
+    const ownership = ReadTradeRoute("property_ownership") as Record<string, PropertyOwnership>;
+    const state = ownership[tile];
+    return !!state && state.houseCount === -1;
+}
+
+/** The debt note, then any keep-fee warning for players that note does not already cover. */
+function mergeTradeNote(current: string | undefined, keepWarning: string): string {
+    if (!current) return keepWarning;
+    const extra = keepWarning.replace(/^Warning: /, "");
+    if (current.startsWith("Warning:")) return `${current} ${extra}`;
+    return `${current} ${keepWarning}`;
+}
+
+/** Confirm and Accept stay off for an in-debt player the house rule would refuse. A keep-fee shortfall only warns. */
 function SyncTradeDebtWarning() {
     const root = $.GetContextPanel();
     const note = $("#TradeSidebarNote") as LabelPanel;
-    const session = ReadRoute("session") as Partial<SessionView>;
-    const trade = ReadRoute("trade") as Partial<TradeState>;
-    const turn = ReadRoute("current_turn") as Partial<TurnState>;
-    const queue = ReadRoute("task_queue") as Partial<TaskQueueState>;
-    const ui = ReadRoute("ui_state") as Partial<UIState>;
-    const playersMap = ReadRoute("player_state") as PanoramaPlayerState;
-    const ownership = ReadRoute("property_ownership") as Record<string, PropertyOwnership>;
+    const session = ReadTradeRoute("session") as Partial<SessionView>;
+    const trade = ReadTradeRoute("trade") as Partial<TradeState>;
+    const turn = ReadTradeRoute("current_turn") as Partial<TurnState>;
+    const queue = ReadTradeRoute("task_queue") as Partial<TaskQueueState>;
+    const ui = ReadTradeRoute("ui_state") as Partial<UIState>;
+    const playersMap = ReadTradeRoute("player_state") as PanoramaPlayerState;
+    const ownership = ReadTradeRoute("property_ownership") as Record<string, PropertyOwnership>;
 
     let message: string | undefined;
     let charges: TradeDebtCharge[] | undefined;
@@ -230,6 +259,8 @@ function SyncTradeDebtWarning() {
         const actorFromTask = task ? queueActorId(task) : undefined;
         const actorId = actorFromTask !== undefined ? actorFromTask : turn.pID;
         const debtor = playersMap[actorId] ?? players.find(p => p.pID === actorId);
+        // The block is only this actor, and only while they are already in debt.
+        let coveredByDebt: PlayerID | undefined;
         if (debtor) {
             const breakdown = tradeDebtBreakdown({
                 debtor: { pID: debtor.pID, money: debtor.money, name: debtor.connection?.name },
@@ -241,7 +272,22 @@ function SyncTradeDebtWarning() {
                 block = !!session.tradeMustCoverDebt;
                 message = block ? breakdown.message : breakdown.warning;
                 charges = breakdown.charges;
+                coveredByDebt = debtor.pID;
             }
+        }
+        // Anyone taking a mortgaged title is warned when the money lines leave the keep fee unpaid.
+        const roster = players
+            .filter(player => typeof player.pID === "number")
+            .map(player => ({ pID: player.pID, money: player.money, name: player.connection?.name }));
+        const keep = tradeKeepFeeWarning({
+            players: roster,
+            offers: trade.offers,
+            isMortgaged,
+            except: coveredByDebt,
+        });
+        if (keep) {
+            message = mergeTradeNote(message, keep.warning);
+            charges = [...(charges ?? []), ...keep.charges];
         }
     }
     root.SetHasClass("TradeDebtShort", block);
@@ -367,12 +413,6 @@ function addOfferPrice(chip: Panel, id: string, before: Panel | undefined, amoun
     const value = $.CreatePanel("Label", price, id + "_PriceValue");
     value.text = amount.toFixed(0);
     value.hittest = false;
-    if (mortgaged) {
-        const tag = $.CreatePanel("Label", price, id + "_Mtg");
-        tag.AddClass("TradeOfferMtg");
-        tag.text = "mtg";
-        tag.hittest = false;
-    }
     if (before) chip.MoveChildBefore(price, before);
 }
 
@@ -389,21 +429,21 @@ function FillOfferChip(parent: Panel, id: string, offer: TradeOffers, side: "giv
         mark.AddClass("TradeOfferSwatch");
         mark.AddClass(colour);
         $.CreatePanel("Panel", mark, id + "_Lip").AddClass("TradeOfferLip");
-        const mortgaged = TileMortgaged(offer.property);
+        const mortgaged = TradeTileMortgaged(offer.property);
         if (mortgaged) {
             chip.AddClass("Mortgaged");
             mark.AddClass("Mortgaged");
             $.CreatePanel("Panel", mark, id + "_Slash").AddClass("TradeOfferSlash");
         }
         label.text = offerShortName(offer.property);
-        const purchase = TilePrice(offer.property);
-        addOfferPrice(chip, id, remove, mortgaged ? Math.floor(purchase / 2) : purchase, mortgaged);
+        addOfferPrice(chip, id, remove, titleTradeValue(offer.property, mortgaged), mortgaged);
     } else if (offer.type === "jailcard" && mark && label) {
         mark.AddClass("TradeOfferJail");
         mark.AddClass(offer.deck);
         const icon = $.CreatePanel("Image", mark, id + "_Icon") as ImagePanel;
         icon.SetImage(JailIcon(offer.deck));
         label.text = "Get Out of Jail Free";
+        addOfferPrice(chip, id, remove, tradeOfferValue(offer, TradeTileMortgaged), false);
     } else if (offer.type === "money" && mark && label) {
         mark.AddClass("TradeOfferSoul");
         label.text = offer.money.toFixed(0);
@@ -429,13 +469,58 @@ function fillOfferLane(lane: Panel | null, pID: PlayerID, side: "gives" | "gets"
     }
 }
 
+/** Signed net. Zero reads as neither a gain nor a loss. */
+function formatTradeNet(net: number): string {
+    if (net > 0) return "+" + net.toFixed(0);
+    if (net < 0) return "\u2212" + Math.abs(net).toFixed(0);
+    return "\u00B10";
+}
+
 /**
- * The offer sidebar: one section per player, Gives and Gets beside the label.
- * Colour, price, mortgage, and the jail icon come from the send menu. The x
- * sends the same remove. Trade value stays in #TradeValue for later.
+ * One player's value row, and the souls they hold now and after the money lines move.
+ * Gives and gets price every offer on that side. Net is gets minus gives.
+ * The balance is souls only, the same figure the debt warning calls "after this trade".
+ * Property and jail cards do not move it.
+ */
+function fillOfferValue(section: Panel, pID: PlayerID, offers: readonly TradeOffers[]) {
+    const side = tradePlayerValue(pID, offers, TradeTileMortgaged);
+    const gives = section.FindChildTraverse("TradeOfferGivesFigure") as LabelPanel | null;
+    const gets = section.FindChildTraverse("TradeOfferGetsFigure") as LabelPanel | null;
+    const net = section.FindChildTraverse("TradeOfferNetFigure") as LabelPanel | null;
+    const sign = section.FindChildTraverse("TradeOfferNet");
+    if (gives) gives.text = side.gives.toFixed(0);
+    if (gets) gets.text = side.gets.toFixed(0);
+    if (net) net.text = formatTradeNet(side.net);
+    if (sign) {
+        sign.SetHasClass("Pos", side.net > 0);
+        sign.SetHasClass("Neg", side.net < 0);
+        sign.SetHasClass("Zero", side.net === 0);
+    }
+
+    const now = TradeMenuPlayer(pID)?.money ?? 0;
+    const after = moneyAfterOffers(pID, now, offers);
+    const nowLabel = section.FindChildTraverse("TradeOfferBalanceNow") as LabelPanel | null;
+    const afterLabel = section.FindChildTraverse("TradeOfferBalanceAfter") as LabelPanel | null;
+    if (nowLabel) nowLabel.text = now.toFixed(0);
+    if (afterLabel) afterLabel.text = after.toFixed(0);
+}
+
+/** Header total. Each offer is counted once, not again for the player who receives it. */
+function fillTradeValueHeader(offers: readonly TradeOffers[]) {
+    const figure = $("#TradeValueFigure") as LabelPanel | null;
+    if (!figure) return;
+    figure.text = tradeTotalValue(offers, TradeTileMortgaged).toFixed(0);
+}
+
+/**
+ * The offer sidebar: one section per player, Gives and Gets beside the label,
+ * then what that side is worth. Colour, price, mortgage, and the jail icon come
+ * from the send menu. The x sends the same remove. The header total is the
+ * whole trade, each offer once.
  */
 function FillTradeOffers(summary: Panel, tradeState: TradeState) {
     const offers = tradeState.offers ?? [];
+    fillTradeValueHeader(offers);
     for (const pID of tradeOfferPlayers(tradeState)) {
         const section = $.CreatePanel("Panel", summary, `TradeOfferPlayer_${pID}`);
         if (!section.BLoadLayoutSnippet("TradeOfferPlayer")) continue;
@@ -448,6 +533,7 @@ function FillTradeOffers(summary: Panel, tradeState: TradeState) {
         if (name) name.text = offerPlayerName(pID);
         fillOfferLane(section.FindChildTraverse("TradeOfferGivesChips"), pID, "gives", offers);
         fillOfferLane(section.FindChildTraverse("TradeOfferGetsChips"), pID, "gets", offers);
+        fillOfferValue(section, pID, offers);
     }
 }
 

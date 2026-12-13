@@ -772,6 +772,57 @@ function moneyAfterOffers(pID: PlayerID, money: number, offers: readonly TradeOf
     return next;
 }
 
+/** Purchase price of a title, or half of it (rounded down) while that title is mortgaged. */
+function titleTradeValue(property: PurchasableTiles, mortgaged: boolean): number {
+    const tile = TilesObj[property];
+    if (!tile || !("purchasePrice" in tile)) return 0;
+    if (mortgaged) return Math.floor(tile.purchasePrice / 2);
+    return tile.purchasePrice;
+}
+
+/** A Get Out of Jail Free card counts as the 50-soul fine it replaces. */
+const JAIL_CARD_VALUE = 50;
+
+/**
+ * What one offer counts as in the trade. Souls count in full. A title counts at titleTradeValue.
+ * A jail card counts as JAIL_CARD_VALUE.
+ */
+function tradeOfferValue(offer: TradeOffers, isMortgaged: (property: PurchasableTiles) => boolean): number {
+    if (offer.type === "money") return offer.money;
+    if (offer.type === "jailcard") return JAIL_CARD_VALUE;
+    return titleTradeValue(offer.property, isMortgaged(offer.property));
+}
+
+/** One player's side of the trade. Net is gets minus gives. */
+interface TradePlayerValue {
+    gives: number;
+    gets: number;
+    net: number;
+}
+
+/** Gives, gets, and net for `pID`. An offer is valued on each side it touches. */
+function tradePlayerValue(
+    pID: PlayerID,
+    offers: readonly TradeOffers[],
+    isMortgaged: (property: PurchasableTiles) => boolean,
+): TradePlayerValue {
+    let gives = 0;
+    let gets = 0;
+    for (const offer of offers) {
+        const value = tradeOfferValue(offer, isMortgaged);
+        if (offer.from === pID) gives += value;
+        if (offer.to === pID) gets += value;
+    }
+    return { gives, gets, net: gets - gives };
+}
+
+/** The whole trade, each offer counted once. The receiver's copy is the same offer. */
+function tradeTotalValue(offers: readonly TradeOffers[], isMortgaged: (property: PurchasableTiles) => boolean): number {
+    let total = 0;
+    for (const offer of offers) total += tradeOfferValue(offer, isMortgaged);
+    return total;
+}
+
 /** One line of what an in-debt player must still cover after this trade. */
 interface TradeDebtCharge {
     amount: number;
@@ -852,6 +903,66 @@ function tradeDebtBreakdown(opts: {
         owes,
         charges,
     };
+}
+
+interface TradeCashPlayer {
+    pID: PlayerID;
+    money: number;
+    name?: string;
+}
+
+/**
+ * A player taking mortgaged titles who would not have the 10% keep fee afterwards.
+ * Undefined when they are taking none, or the money lines leave them enough.
+ */
+function keepFeeShortfall(
+    player: TradeCashPlayer,
+    offers: readonly TradeOffers[],
+    isMortgaged: (property: PurchasableTiles) => boolean,
+): { name: string; after: number; owes: number; charges: TradeDebtCharge[] } | undefined {
+    const feeRows = incomingKeepFeeCharges(offers, player.pID, isMortgaged);
+    if (feeRows.length === 0) return undefined;
+    const owes = feeRows.reduce((sum, row) => sum + row.amount, 0);
+    const after = moneyAfterOffers(player.pID, player.money, offers);
+    if (after >= owes) return undefined;
+    return {
+        name: player.name || "Someone",
+        after,
+        owes,
+        charges: mortgageCharges(feeRows),
+    };
+}
+
+/**
+ * Warning for every player who cannot cover the keep fee on mortgaged titles they are taking.
+ * A player who is not in debt is included. This does not refuse the trade: the debt block stays
+ * in tradeDebtBreakdown. `except` is a debtor whose fee is already listed in that breakdown.
+ */
+function tradeKeepFeeWarning(opts: {
+    players: readonly TradeCashPlayer[];
+    offers: readonly TradeOffers[];
+    isMortgaged: (property: PurchasableTiles) => boolean;
+    except?: PlayerID;
+}): { warning: string; charges: TradeDebtCharge[] } | undefined {
+    const ordered = [...opts.players].filter(player => typeof player.pID === "number" && player.pID !== opts.except);
+    ordered.sort((a, b) => a.pID - b.pID);
+    const rows: { name: string; after: number; owes: number; charges: TradeDebtCharge[] }[] = [];
+    const seen: PlayerID[] = [];
+    for (const player of ordered) {
+        if (seen.indexOf(player.pID) >= 0) continue;
+        seen.push(player.pID);
+        const short = keepFeeShortfall(player, opts.offers, opts.isMortgaged);
+        if (short) rows.push(short);
+    }
+    if (rows.length === 0) return undefined;
+    // Several short players: the tooltip names whose fee each line is.
+    const charges: TradeDebtCharge[] = [];
+    for (const row of rows) {
+        const prefix = rows.length > 1 ? `${row.name}: ` : "";
+        charges.push(...row.charges.map(charge => ({ amount: charge.amount, label: `${prefix}${charge.label}` })));
+    }
+    const bodies = rows.map(row => `${row.name} would have ${row.after} after this trade, but the keep fee is ${row.owes}.`);
+    return { warning: `Warning: ${bodies.join(" ")}`, charges };
 }
 
 function queueActorId(task: QueueTask | undefined, auction?: { current_bidder: PlayerID }): PlayerID | undefined {
@@ -1153,6 +1264,11 @@ declare var MonopolisCommon: {
     isRepairsCardResult: typeof isRepairsCardResult;
     resolveLanding: typeof resolveLanding;
     moneyAfterOffers: typeof moneyAfterOffers;
+    titleTradeValue: typeof titleTradeValue;
+    tradeOfferValue: typeof tradeOfferValue;
+    tradePlayerValue: typeof tradePlayerValue;
+    tradeTotalValue: typeof tradeTotalValue;
     tradeDebtBreakdown: typeof tradeDebtBreakdown;
+    tradeKeepFeeWarning: typeof tradeKeepFeeWarning;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, tradeDebtBreakdown };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning };
