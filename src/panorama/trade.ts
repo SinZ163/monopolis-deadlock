@@ -52,26 +52,20 @@ function OnTradePropertyDragDrop(panel: Panel, draggedPanel: Panel) {
         let tile: PurchasableTiles = (draggedPanel.Data() as any).tile;
         $.Msg(tile, oldPID, newPID);
         if (newPID !== oldPID) {
-            $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_property", property: tile, from: oldPID, to: newPID})}`);
+            SendTrade({ type: "add_property", property: tile, from: oldPID, to: newPID });
         }
     } else if (draggedPanel.BHasClass("TradeMoneyCell")) {
         // The amount was read from the source entry when the drag started.
         const value = Number((draggedPanel.Data() as any).money);
         if (newPID !== oldPID && Number.isFinite(value) && value > 0) {
-            $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_money", money: value, from: oldPID, to: newPID})}`);
+            SendTrade({ type: "add_money", money: value, from: oldPID, to: newPID });
         }
     } else if (draggedPanel.BHasClass("TradeJailCardCell")) {
         let deck: Deck = (draggedPanel.Data() as any).deck;
         if (newPID !== oldPID) {
-            $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "add_jailcard", deck, from: oldPID, to: newPID})}`);
+            SendTrade({ type: "add_jailcard", deck, from: oldPID, to: newPID });
         }
     }
-}
-
-function jailCardIcon(deck: Deck): string {
-    return deck === "chance"
-        ? "s2r://panorama/images/icons/icon_info.vsvg"
-        : "s2r://panorama/images/icons/icon_treasure.vsvg";
 }
 
 function OnTradeJailCardDragStart(panel: Panel, callback: any) {
@@ -83,7 +77,7 @@ function OnTradeJailCardDragStart(panel: Panel, callback: any) {
     displayPanel.AddClass(deck);
     displayPanel.AddClass("TradeJailCardCell");
     const icon = $.CreatePanel("Image", displayPanel, "JailKeycardIcon") as ImagePanel;
-    icon.SetImage(jailCardIcon(deck));
+    icon.SetImage(JailIcon(deck));
     callback.displayPanel = displayPanel;
     callback.offsetX = 0;
     callback.offsetY = 0;
@@ -298,6 +292,165 @@ function setTradeActionEnabled(id: string, allowed: boolean) {
     }
 }
 
+/** Seat order. Participants first, then anyone an offer still names. */
+function tradeOfferPlayers(tradeState: TradeState): PlayerID[] {
+    const ids = new Set<number>();
+    for (const id of tradeState.participants ?? []) {
+        if (typeof id === "number") ids.add(id);
+    }
+    for (const offer of tradeState.offers ?? []) {
+        if (typeof offer.from === "number") ids.add(offer.from);
+        if (typeof offer.to === "number") ids.add(offer.to);
+    }
+    return ([...ids] as PlayerID[]).sort((a, b) => a - b);
+}
+
+/** Chip label. The full deed name stays on the board and the send menu. */
+function offerShortName(tile: PurchasableTiles): string {
+    return locale["tile_short_" + tile] ?? locale["tile_" + tile] ?? tile;
+}
+
+function offerPlayerName(pID: PlayerID): string {
+    const person = TradeMenuPlayer(pID);
+    return person && person.name !== "" ? person.name : "Player " + pID;
+}
+
+function offerColour(offer: TradeOffers): string {
+    if (offer.type === "property") return TileSwatch(offer.property);
+    if (offer.type === "jailcard") return offer.deck;
+    return "souls";
+}
+
+/** One money line per pair, so the other seat is enough to tell souls chips apart. */
+function offerChipId(side: "gives" | "gets", pID: PlayerID, offer: TradeOffers): string {
+    if (offer.type === "property") return `TradeOfferChip_${side}_${pID}_property_${offer.property}`;
+    if (offer.type === "jailcard") return `TradeOfferChip_${side}_${pID}_jail_${offer.deck}`;
+    const other = side === "gives" ? offer.to : offer.from;
+    return `TradeOfferChip_${side}_${pID}_money_${other}`;
+}
+
+function bindOfferRemove(button: Panel, offer: TradeOffers) {
+    if (offer.type === "property") {
+        const property = offer.property;
+        button.SetPanelEvent("onactivate", () => SendTrade({ type: "remove_property", property }));
+        return;
+    }
+    if (offer.type === "money") {
+        const money = offer.money;
+        const from = offer.from;
+        const to = offer.to;
+        button.SetPanelEvent("onactivate", () => SendTrade({ type: "remove_money", money, from, to }));
+        return;
+    }
+    const deck = offer.deck;
+    button.SetPanelEvent("onactivate", () => SendTrade({ type: "remove_jailcard", deck }));
+}
+
+/** Gives points at the recipient, Gets points back at the giver. The name takes that hero's title colour. */
+function addOfferWho(chip: Panel, id: string, before: Panel | undefined, other: PlayerID, arrow: string) {
+    const wrap = $.CreatePanel("Panel", chip, id + "_Who");
+    wrap.AddClass("TradeOfferWho");
+    const person = TradeMenuPlayer(other);
+    if (person && person.heroId > 0) wrap.SwitchClass("hero", "hero_" + person.heroId);
+    // #PlayerName is how the hero sheets colour a name. This label is not inside a player card.
+    const label = $.CreatePanel("Label", wrap, "PlayerName");
+    label.text = arrow + " " + offerPlayerName(other);
+    label.hittest = false;
+    if (before) chip.MoveChildBefore(wrap, before);
+}
+
+function addOfferPrice(chip: Panel, id: string, before: Panel | undefined, amount: number, mortgaged: boolean) {
+    const price = $.CreatePanel("Panel", chip, id + "_Price");
+    price.AddClass("TradeOfferPrice");
+    price.SetHasClass("Mortgaged", mortgaged);
+    $.CreatePanel("Panel", price, id + "_PriceSoul").AddClass("TradeOfferPriceSoul");
+    const value = $.CreatePanel("Label", price, id + "_PriceValue");
+    value.text = amount.toFixed(0);
+    value.hittest = false;
+    if (mortgaged) {
+        const tag = $.CreatePanel("Label", price, id + "_Mtg");
+        tag.AddClass("TradeOfferMtg");
+        tag.text = "mtg";
+        tag.hittest = false;
+    }
+    if (before) chip.MoveChildBefore(price, before);
+}
+
+function FillOfferChip(parent: Panel, id: string, offer: TradeOffers, side: "gives" | "gets") {
+    const chip = $.CreatePanel("Panel", parent, id);
+    if (!chip.BLoadLayoutSnippet("TradeOfferChip")) return;
+    const colour = offerColour(offer);
+    chip.AddClass(offer.type === "money" ? "souls" : offer.type);
+    chip.AddClass(colour);
+    const mark = chip.FindChildTraverse("TradeOfferMark");
+    const label = chip.FindChildTraverse("TradeOfferLabel") as LabelPanel | null;
+    const remove = chip.Children().find(child => child.BHasClass("TradeOfferRemove"));
+    if (offer.type === "property" && mark && label) {
+        mark.AddClass("TradeOfferSwatch");
+        mark.AddClass(colour);
+        $.CreatePanel("Panel", mark, id + "_Lip").AddClass("TradeOfferLip");
+        const mortgaged = TileMortgaged(offer.property);
+        if (mortgaged) {
+            chip.AddClass("Mortgaged");
+            mark.AddClass("Mortgaged");
+            $.CreatePanel("Panel", mark, id + "_Slash").AddClass("TradeOfferSlash");
+        }
+        label.text = offerShortName(offer.property);
+        const purchase = TilePrice(offer.property);
+        addOfferPrice(chip, id, remove, mortgaged ? Math.floor(purchase / 2) : purchase, mortgaged);
+    } else if (offer.type === "jailcard" && mark && label) {
+        mark.AddClass("TradeOfferJail");
+        mark.AddClass(offer.deck);
+        const icon = $.CreatePanel("Image", mark, id + "_Icon") as ImagePanel;
+        icon.SetImage(JailIcon(offer.deck));
+        label.text = "Get Out of Jail Free";
+    } else if (offer.type === "money" && mark && label) {
+        mark.AddClass("TradeOfferSoul");
+        label.text = offer.money.toFixed(0);
+    }
+    const other = side === "gives" ? offer.to : offer.from;
+    addOfferWho(chip, id, remove, other, side === "gives" ? "\u2192" : "\u2190");
+    if (remove) bindOfferRemove(remove, offer);
+}
+
+function fillOfferLane(lane: Panel | null, pID: PlayerID, side: "gives" | "gets", offers: readonly TradeOffers[]) {
+    if (!lane) return;
+    let count = 0;
+    for (const offer of offers) {
+        const mine = side === "gives" ? offer.from === pID : offer.to === pID;
+        if (!mine) continue;
+        FillOfferChip(lane, offerChipId(side, pID, offer), offer, side);
+        count++;
+    }
+    if (count === 0) {
+        const none = $.CreatePanel("Label", lane, "TradeOfferNone_" + side + "_" + pID);
+        none.AddClass("TradeOfferNone");
+        none.text = "Nothing";
+    }
+}
+
+/**
+ * The offer sidebar: one section per player, Gives and Gets beside the label.
+ * Colour, price, mortgage, and the jail icon come from the send menu. The x
+ * sends the same remove. Trade value stays in #TradeValue for later.
+ */
+function FillTradeOffers(summary: Panel, tradeState: TradeState) {
+    const offers = tradeState.offers ?? [];
+    for (const pID of tradeOfferPlayers(tradeState)) {
+        const section = $.CreatePanel("Panel", summary, `TradeOfferPlayer_${pID}`);
+        if (!section.BLoadLayoutSnippet("TradeOfferPlayer")) continue;
+        const person = TradeMenuPlayer(pID);
+        const coin = section.FindChildTraverse("TradeOfferCoin");
+        if (coin && person && person.heroId > 0) coin.SwitchClass("hero", "hero_" + person.heroId);
+        const hero = section.FindChildTraverse("TradeOfferHero") as CitadelHeroImagePanel | null;
+        if (hero && person) hero.SetHeroID(person.heroId);
+        const name = section.FindChildTraverse("TradeOfferName") as LabelPanel | null;
+        if (name) name.text = offerPlayerName(pID);
+        fillOfferLane(section.FindChildTraverse("TradeOfferGivesChips"), pID, "gives", offers);
+        fillOfferLane(section.FindChildTraverse("TradeOfferGetsChips"), pID, "gets", offers);
+    }
+}
+
 Modlock.route("trade", (tradeState: TradeState) => {
     $.Msg("trade", tradeState);
     SyncTradeDebtWarning();
@@ -309,60 +462,12 @@ Modlock.route("trade", (tradeState: TradeState) => {
     }
     SyncTradeSlotChrome(tradeState);
 
-    $("#TradeSummary").RemoveAndDeleteChildren();
     const playerStates = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_player_state", "{}")) as PanoramaPlayerState;
-    const propertyOwnerships = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_property_ownership", "{}")) as Record<PurchasableTiles, PropertyOwnership>;
 
-    for (let [i, offer] of Object.entries(tradeState.offers)) {
-        let panel = $.CreatePanel("Panel", $("#TradeSummary"), "TradeSummary_" + i);
-        panel.BLoadLayoutSnippet("TradeOfferRow");
-        (panel.FindChildTraverse("PlayerFromImage") as CitadelAvatarImagePanel).steamid = playerStates[offer.from].steamId;
-        (panel.FindChildTraverse("PlayerFromName") as CitadelUserNamePanel).steamid = playerStates[offer.from].steamId;
-        (panel.FindChildTraverse("PlayerToImage") as CitadelAvatarImagePanel).steamid = playerStates[offer.to].steamId;
-        (panel.FindChildTraverse("PlayerToName") as CitadelUserNamePanel).steamid = playerStates[offer.to].steamId;
-
-        let contentsPanel = panel.FindChildTraverse("TradeSummaryContents");
-        if (!contentsPanel) {
-            if (typeof RefreshTradeStripOffers === "function") RefreshTradeStripOffers();
-            SyncAllTradeMoneyPills();
-            return;
-        }
-        
-        if (offer.type === "property") {
-            let propertyInfo = TilesObj[offer.property];
-            let propertyPanel = $.CreatePanel("Panel", contentsPanel, "TradePropertyContainer_"+i);
-
-            propertyPanel.AddClass(propertyInfo.type === "property" ? propertyInfo.category : propertyInfo.type);
-            let ownership = propertyOwnerships[offer.property];
-            if (ownership.houseCount === 0) {
-                propertyPanel.AddClass("Owner");
-            } else {
-                propertyPanel.AddClass("Mortgaged");
-            }
-            propertyPanel.AddClass("TradePropertyCategoryCell");
-            contentsPanel.SetPanelEvent("onactivate", () => {
-                $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "remove_property", property: (offer as PropertyTradeOffer).property})}`);
-            });
-        } else if (offer.type === "money") {
-            let moneyContainer = $.CreatePanel("Label", panel.FindChildTraverse("TradeSummaryContents")!, "TradeMoneyContainer_"+i);
-            moneyContainer.html = true;
-            moneyContainer.SetDialogVariableInt("money", offer.money);
-            moneyContainer.AddClass("TradeMoneyText");
-            moneyContainer.text = locale["monopolis_money"].replaceAll("{d:money}", offer.money.toFixed(0));
-            contentsPanel.SetPanelEvent("onactivate", () => {
-                let moneyOffer = offer as MoneyTradeOffer;
-                $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "remove_money", money: moneyOffer.money, from: moneyOffer.from, to: moneyOffer.to})}`);
-            });
-        } else if (offer.type === "jailcard") {
-            let cardPanel = $.CreatePanel("Panel", contentsPanel, "TradeJailCardContainer_"+i);
-            cardPanel.AddClass("JailKeycard");
-            cardPanel.AddClass(offer.deck);
-            const icon = $.CreatePanel("Image", cardPanel, "JailKeycardIcon") as ImagePanel;
-            icon.SetImage(jailCardIcon(offer.deck));
-            contentsPanel.SetPanelEvent("onactivate", () => {
-                $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "remove_jailcard", deck: (offer as JailCardTradeOffer).deck})}`);
-            });
-        }
+    const summary = $("#TradeSummary");
+    if (summary && summary.IsValid()) {
+        summary.RemoveAndDeleteChildren();
+        FillTradeOffers(summary, tradeState);
     }
     let tradeConfirmContainer = $("#TradeConfirmation");
     tradeConfirmContainer.SetHasClass("Hidden", tradeState.status === TradeStateStatus.ModifyTrade);

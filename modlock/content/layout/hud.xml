@@ -130,17 +130,34 @@
                 <CitadelAvatarImage id="PlayerImage" />
             </Panel>
         </snippet>
-        <snippet name="TradeOfferRow">
-            <Panel class="TradeSummaryRow">
-                <Panel id="TradeSummaryFromPlayer">
-                    <CitadelAvatarImage id="PlayerFromImage" />
-                    <CitadelUserName id="PlayerFromName" />
+        <!-- One section per player in the trade. Gives and Gets are filled from that player's offers. -->
+        <snippet name="TradeOfferPlayer">
+            <Panel class="TradeOfferPlayer">
+                <Panel class="TradeOfferPlayerHead">
+                    <Panel id="TradeOfferCoin" class="TradeOfferCoin">
+                        <Panel class="HeroImageContainer">
+                            <CitadelHeroImage id="TradeOfferHero" heroid="81" heroimagestyle="vertical" />
+                        </Panel>
+                    </Panel>
+                    <Label id="TradeOfferName" />
                 </Panel>
-                <Panel id="TradeSummaryContents" />
-                <Panel id="TradeSummaryToPlayer">
-                    <CitadelAvatarImage id="PlayerToImage" />
-                    <CitadelUserName id="PlayerToName" />
+                <Panel id="TradeOfferGives" class="TradeOfferLane">
+                    <Label class="TradeOfferLaneLabel" text="Gives" />
+                    <Panel id="TradeOfferGivesChips" class="TradeOfferChips" />
                 </Panel>
+                <Panel id="TradeOfferGets" class="TradeOfferLane">
+                    <Label class="TradeOfferLaneLabel" text="Gets" />
+                    <Panel id="TradeOfferGetsChips" class="TradeOfferChips" />
+                </Panel>
+            </Panel>
+        </snippet>
+        <snippet name="TradeOfferChip">
+            <Panel class="TradeOfferChip">
+                <Panel id="TradeOfferMark" />
+                <Label id="TradeOfferLabel" />
+                <Button class="TradeOfferRemove">
+                    <Label text="×" hittest="false" />
+                </Button>
             </Panel>
         </snippet>
         <snippet name="PropertyManagementRow">
@@ -273,7 +290,7 @@
                         <Label id="cancelBankruptLabel" text="Cancel" />
                     </Button>
                 </Panel>
-                <!-- Auction controls (v3: moved out of #AuctionScreen). Order matters: the four bids, then Withdraw (refreshAuctionBidButtons). -->
+                <!-- Auction controls. Order matters: the four bids, then Withdraw (refreshAuctionBidButtons). -->
                 <Panel id="AuctionButtons" class="OnAuction">
                     <Panel class="AuctionBtnWrap AuctionBidButton">
                         <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(1)">
@@ -365,7 +382,7 @@
                     </Button>
                 </Panel>
             </Panel>
-            <!-- Auction v3: slanted lot card | podium (one column per seat).
+            <!-- Auction: slanted lot card | podium (one column per seat).
                  Finalized (AuctionState.result) shows a banner under the podium for ~3s, like the trade confirm screen. -->
             <Panel id="AuctionScreen" class="OnAuction">
                 <Panel id="AuctionLot">

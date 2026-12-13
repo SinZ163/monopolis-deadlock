@@ -1,4 +1,4 @@
-/* Trade screen: title, player cards in two columns, and the offer list on the right. */
+/* Trade screen: title, player cards in two columns, and the offer sidebar on the right. */
 
 #TradeScreen {
     horizontal-align: center;
@@ -635,64 +635,256 @@
     opacity: 0.4;
 }
 
-.TradeSummaryRow {
+/* One block per player. Gives and Gets sit beside the chips. */
+.TradeOfferPlayer {
     width: 100%;
-    height: 64px;
-    flow-children: right;
-    margin-bottom: 6px;
-    padding: 4px 6px;
-    background-color: #ffffff0c;
+    flow-children: down;
+    margin-bottom: 10px;
+    padding: 11px 12px 8px 12px;
+    background-color: #FFEFD708;
     border-radius: 2px;
 }
-#TradeSummaryContents {
-    width: 110px;
-    vertical-align: center;
-}
-#TradeSummaryFromPlayer {
-    width: 160px;
+.TradeOfferPlayerHead {
+    width: 100%;
+    height: 44px;
     flow-children: right;
+    margin-bottom: 2px;
+}
+.TradeOfferCoin {
+    width: 28px;
+    height: 42px;
+    margin-right: 10px;
     vertical-align: center;
 }
-#TradeSummaryToPlayer {
-    width: 160px;
-    flow-children: left;
-    vertical-align: center;
+.TradeOfferCoin .HeroImageContainer {
+    width: 100%;
+    height: 42px;
+    border-radius: 3px 3px 14px 14px;
 }
-#PlayerFromImage,
-#PlayerToImage {
-    height: 40px;
-    width: 40px;
-    vertical-align: center;
-}
-#PlayerFromName,
-#PlayerToName {
-    width: fill-parent-flow(1.0);
-    font-size: 16px;
-    vertical-align: center;
-    margin-left: 6px;
-    margin-right: 6px;
-}
-#TradeSummaryContents .Hotel,
-#TradeSummaryContents .House,
-#TradeSummaryContents .Mortgaged,
-#TradeSummaryContents .Owner {
-    horizontal-align: center;
-    vertical-align: center;
-    width: 36px;
-    height: 48px;
-}
-#TradeSummaryContents .Owner {
-    background-color: white;
-}
-.TradeMoneyText {
-    horizontal-align: center;
-    vertical-align: center;
-    color: #70F8C1;
+.TradeOfferPlayerHead #TradeOfferName {
+    font-family: oracle;
     font-size: 20px;
-    font-family: numericOracle;
+    font-weight: bold;
+    color: #FFEFD7;
+    vertical-align: center;
 }
-.TradeMoneyText .inlinegold {
-    height: 20px;
+.TradeOfferLane {
+    width: 100%;
+    flow-children: right;
+    margin-top: 6px;
+}
+.TradeOfferLaneLabel {
+    width: 56px;
+    margin-top: 8px;
+    font-family: block;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.42;
+}
+.TradeOfferChips {
+    width: fill-parent-flow(1.0);
+    flow-children: right-wrap;
+}
+.TradeOfferNone {
+    font-size: 13px;
+    color: #FFEFD7;
+    opacity: 0.3;
+    margin-top: 6px;
+    vertical-align: center;
+}
+.TradeOfferChip {
+    height: 28px;
+    width: fit-children;
+    flow-children: right;
+    margin-right: 5px;
+    margin-bottom: 5px;
+    padding-right: 4px;
+    border-radius: 2px;
+    background-color: #FFEFD712;
+}
+.TradeOfferChip #TradeOfferLabel {
+    font-size: 14px;
+    font-weight: bold;
+    color: #FFEFD7;
+    vertical-align: center;
+    white-space: nowrap;
+}
+/* .red Button and .green Button in the bottom bar would paint the nav image on this x. */
+.TradeOfferChip .TradeOfferRemove {
+    width: 17px;
+    height: 17px;
+    margin-left: 8px;
+    margin-right: 2px;
+    vertical-align: center;
+    background-image: none;
+    background-color: #FFEFD71c;
+    border: 0px solid #00000000;
+    border-radius: 9px;
+    box-shadow: none;
+    padding: 0px;
+    min-width: 0px;
+    min-height: 0px;
+}
+.TradeOfferRemove:hover {
+    background-color: #FFEFD733;
+}
+.TradeOfferRemove Label {
+    font-size: 12px;
+    font-weight: bold;
+    color: #FFEFD7aa;
+    horizontal-align: center;
+    vertical-align: center;
+}
+.TradeOfferWho {
+    width: fit-children;
+    flow-children: right;
+    margin-left: 6px;
+    vertical-align: center;
+}
+/* #PlayerName is 30px on the player cards. This label only borrows that id for the hero colour. */
+.TradeOfferWho #PlayerName {
+    font-family: oracle;
+    font-size: 12px;
+    font-weight: bold;
+    text-shadow: none;
+    vertical-align: center;
+    opacity: 0.75;
+    white-space: nowrap;
+}
+
+/* Mini deed: group colour, a cream lip along the bottom, a red slash when mortgaged. */
+.TradeOfferSwatch {
+    width: 15px;
+    height: 11px;
+    margin-left: 9px;
+    margin-right: 8px;
+    border-radius: 2px;
+    vertical-align: center;
+    overflow: noclip;
+}
+.TradeOfferSwatch.brown { background-color: #A8613A; }
+.TradeOfferSwatch.teal { background-color: #5FD3E6; }
+.TradeOfferSwatch.magenta { background-color: #DB5FC0; }
+.TradeOfferSwatch.orange { background-color: #E88B2E; }
+.TradeOfferSwatch.red { background-color: #DE4A3C; }
+.TradeOfferSwatch.yellow { background-color: #E8CF4A; }
+.TradeOfferSwatch.green { background-color: #4DB35C; }
+.TradeOfferSwatch.blue { background-color: #4A6FDB; }
+.TradeOfferSwatch.railroad { background-color: #8796A6; }
+.TradeOfferSwatch.utility { background-color: #F0E6CC; }
+.TradeOfferSwatch.Mortgaged.brown { background-color: #4D321F; }
+.TradeOfferSwatch.Mortgaged.teal { background-color: #306064; }
+.TradeOfferSwatch.Mortgaged.magenta { background-color: #613155; }
+.TradeOfferSwatch.Mortgaged.orange { background-color: #66431A; }
+.TradeOfferSwatch.Mortgaged.red { background-color: #622920; }
+.TradeOfferSwatch.Mortgaged.yellow { background-color: #665E25; }
+.TradeOfferSwatch.Mortgaged.green { background-color: #28532D; }
+.TradeOfferSwatch.Mortgaged.blue { background-color: #27385F; }
+.TradeOfferSwatch.Mortgaged.railroad { background-color: #40474A; }
+.TradeOfferSwatch.Mortgaged.utility { background-color: #6A6759; }
+.TradeOfferLip {
+    width: 100%;
+    height: 2px;
+    vertical-align: bottom;
+    background-color: #FFEFD7e6;
+}
+.TradeOfferSlash {
+    width: 140%;
+    height: 2px;
+    horizontal-align: center;
+    vertical-align: center;
+    background-color: #EE5945;
+    transform: rotateZ(-36deg);
+}
+.TradeOfferPrice {
+    width: fit-children;
+    height: 22px;
+    flow-children: right;
+    margin-left: 8px;
+    vertical-align: center;
+    overflow: noclip;
+}
+.TradeOfferPriceSoul {
+    width: 12px;
+    height: 18px;
+    margin-right: 2px;
+    vertical-align: center;
+    transform: translateY(-1px);
+    background-image: url("s2r://panorama/images/hud/icons/icon_soul.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    wash-color: #FFEFD7;
+}
+.TradeOfferPrice Label {
+    font-family: numericOracle;
+    font-size: 14px;
+    color: #FFEFD7;
+    opacity: 0.8;
+    vertical-align: center;
+}
+.TradeOfferPrice.Mortgaged .TradeOfferPriceSoul {
+    wash-color: #FF8A73;
+}
+.TradeOfferPrice.Mortgaged Label {
+    color: #FF8A73;
+    opacity: 1;
+}
+.TradeOfferMtg {
+    font-family: block;
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-left: 4px;
+}
+
+.TradeOfferJail {
+    width: 26px;
+    height: 18px;
+    margin-left: 9px;
+    margin-right: 8px;
+    border-radius: 2px;
+    border: 1px solid #1a1a1a;
+    vertical-align: center;
+}
+.TradeOfferJail.chance {
+    background-color: #E8872E;
+    border-color: #8A4A10;
+}
+.TradeOfferJail.communitychest {
+    background-color: #3D7CC4;
+    border-color: #1E3F6E;
+}
+.TradeOfferJail Image {
+    width: 12px;
+    height: 12px;
+    horizontal-align: center;
+    vertical-align: center;
+    wash-color: #FFEFD7;
+}
+
+.TradeOfferSoul {
+    width: 12px;
+    height: 18px;
+    margin-left: 8px;
+    margin-right: 2px;
+    vertical-align: center;
+    background-image: url("s2r://panorama/images/hud/icons/icon_soul.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    wash-color: #70F8C1;
+}
+.TradeOfferChip.souls {
+    background-color: #70F8C114;
+}
+.TradeOfferChip.souls #TradeOfferLabel {
+    color: #70F8C1;
+    font-family: numericOracle;
+    font-size: 15px;
+    vertical-align: center;
 }
 
 #TradeConfirm {

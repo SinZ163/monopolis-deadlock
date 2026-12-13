@@ -260,6 +260,19 @@ try {
             failed.push("context-menu-send");
         }
     }
+    if (!only || only.includes("offer-chips")) {
+        const errorsBefore = pageErrors.length;
+        try {
+            await runOfferChipsTest(page, dev);
+            if (pageErrors.length > errorsBefore) throw new Error(`page errors: ${pageErrors.slice(errorsBefore).join(" | ")}`);
+            console.log("PASS offer-chips");
+            passed++;
+        } catch (e) {
+            await page.locator("#stage").screenshot({ path: path.join(SHOTS, "offer-chips.png") }).catch(() => {});
+            console.log(`FAIL offer-chips: ${e.message}`);
+            failed.push("offer-chips");
+        }
+    }
 } catch (e) {
     console.log(`FAIL ui run: ${e.message}`);
     console.log(dev.tail());
@@ -527,7 +540,9 @@ async function runContextMenuTest(page, dev) {
     await sleep(400);
     await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 40 }] } });
 
-    await page.locator('[data-id="TradeSummaryContents"]').click();
+    const removeSouls = page.locator('[data-id="TradeOfferChip_gives_1_money_0"] .TradeOfferRemove');
+    await removeSouls.waitFor({ state: "visible", timeout: 5000 });
+    await removeSouls.click();
     await waitSnap({ trade: { offers: [] } });
     await waitClientTrade('"offers":[]');
 
@@ -597,4 +612,251 @@ async function runContextMenuTest(page, dev) {
     await waitClientTrade('"offers":[{"type":"money"');
     await waitMark("JailKeycard_trade_0_chance", "Leaving", false);
     await waitMark("JailKeycard_arrive_3_chance", "Arriving", false);
+}
+
+/**
+ * Offer sidebar: one section per player, Gives and Gets chips, and the x on a chip removes that offer.
+ */
+async function runOfferChipsTest(page, dev) {
+    const waitSnap = async (expect, ms = 8000) => {
+        const problems = await until(async () => mismatches(expect, await snapshot()), ms);
+        if (problems.length) throw new Error(problems.join("; "));
+    };
+    const tradeCmd = (event) => dev.send("/monopolis_trade " + JSON.stringify(event));
+    const readOffer = (pID) => page.evaluate((id) => {
+        const section = document.querySelector(`[data-id="TradeOfferPlayer_${id}"]`);
+        if (!section) return null;
+        const lane = (laneId, chipsId) => {
+            const row = section.querySelector(`[data-id="${laneId}"]`);
+            const chipsRoot = section.querySelector(`[data-id="${chipsId}"]`);
+            const chips = [...(chipsRoot ? chipsRoot.children : [])].filter((el) => (el.getAttribute("data-id") ?? "").startsWith("TradeOfferChip_")).map((el) => {
+                const swatch = el.querySelector(".TradeOfferSwatch");
+                const jail = el.querySelector(".TradeOfferJail");
+                const soul = el.querySelector(".TradeOfferSoul");
+                const icon = el.querySelector(".p-Image");
+                return {
+                    id: el.getAttribute("data-id"),
+                    classes: [...el.classList],
+                    text: (el.textContent ?? "").replace(/\u2060/g, "").replace(/\s+/g, " ").trim(),
+                    swatch: swatch ? [...swatch.classList] : [],
+                    swatchBg: swatch ? getComputedStyle(swatch).backgroundColor : "",
+                    jail: jail ? [...jail.classList] : [],
+                    jailBg: jail ? getComputedStyle(jail).backgroundColor : "",
+                    soul: !!soul,
+                    slash: !!el.querySelector(".TradeOfferSlash"),
+                    remove: !!el.querySelector(".TradeOfferRemove"),
+                    icon: icon ? (icon.style.backgroundImage || "") : "",
+                };
+            });
+            return {
+                label: (row?.querySelector(".TradeOfferLaneLabel")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+                nothing: (chipsRoot?.textContent ?? "").includes("Nothing"),
+                chips,
+            };
+        };
+        const slotName = (document.querySelector(`[data-id="TradePlayerSlot_${id}"] [data-id="PlayerName"]`)?.textContent ?? "").trim();
+        const name = (section.querySelector('[data-id="TradeOfferName"]')?.textContent ?? "").trim();
+        return { name, slotName, gives: lane("TradeOfferGives", "TradeOfferGivesChips"), gets: lane("TradeOfferGets", "TradeOfferGetsChips") };
+    }, pID);
+    const chip = (offer, id) => {
+        const found = [...offer.gives.chips, ...offer.gets.chips].find((row) => row.id === id);
+        if (!found) throw new Error(`missing ${id} in ${JSON.stringify(offer)}`);
+        return found;
+    };
+    const rgb = (color) => color.replace(/\s+/g, "");
+
+    dev.send("/monopolis_debug reset 0");
+    await waitSnap({ turn: "start", pID: 0, ui: "n/a", money: { 0: 1500 } }, 12000);
+    dev.send("/monopolis_debug draw chance fuckjail");
+    await waitSnap({ turn: "card_result" });
+    dev.send("/monopolis_acknowledgecard");
+    await waitSnap({ turn: "endturn" });
+    dev.send("/monopolis_debug draw communitychest fuckjail");
+    await waitSnap({ turn: "card_result" });
+    dev.send("/monopolis_acknowledgecard");
+    await waitSnap({ turn: "endturn" });
+    dev.send("/monopolis_debug own 1 brown1");
+    dev.send("/monopolis_debug own 1 railroad1");
+    dev.send("/monopolis_debug own 2 teal1 mortgaged");
+    dev.send("/monopolis_debug money 1 500");
+    dev.send("/monopolis_requesttrade");
+    await waitSnap({ ui: "trade", trade: { offers: [], status: 0 } });
+
+    tradeCmd({ type: "add_property", property: "brown1", from: 1, to: 2 });
+    tradeCmd({ type: "add_property", property: "railroad1", from: 1, to: 0 });
+    tradeCmd({ type: "add_property", property: "teal1", from: 2, to: 1 });
+    tradeCmd({ type: "add_money", money: 120, from: 1, to: 0 });
+    tradeCmd({ type: "add_jailcard", deck: "chance", from: 0, to: 3 });
+    tradeCmd({ type: "add_jailcard", deck: "communitychest", from: 0, to: 1 });
+    const offers = [
+        { type: "property", from: 1, to: 2, property: "brown1" },
+        { type: "property", from: 1, to: 0, property: "railroad1" },
+        { type: "property", from: 2, to: 1, property: "teal1" },
+        { type: "money", from: 1, to: 0, money: 120 },
+        { type: "jailcard", from: 0, to: 3, deck: "chance" },
+        { type: "jailcard", from: 0, to: 1, deck: "communitychest" },
+    ];
+    await waitSnap({ trade: { offers } });
+
+    const shown = await until(async () => {
+        const problems = [];
+        const want = [
+            "TradeOfferChip_gives_1_property_brown1",
+            "TradeOfferChip_gives_1_property_railroad1",
+            "TradeOfferChip_gives_1_money_0",
+            "TradeOfferChip_gives_2_property_teal1",
+            "TradeOfferChip_gives_0_jail_chance",
+            "TradeOfferChip_gives_0_jail_communitychest",
+            "TradeOfferChip_gets_3_jail_chance",
+            "TradeOfferChip_gets_1_jail_communitychest",
+        ];
+        const ids = await page.evaluate(() => [...document.querySelectorAll("#stage [data-id^='TradeOfferChip_']")].map((el) => el.getAttribute("data-id")));
+        for (const id of want) if (!ids.includes(id)) problems.push(`missing ${id}`);
+        for (const id of [0, 1, 2, 3]) {
+            const section = await readOffer(id);
+            if (!section) problems.push(`TradeOfferPlayer_${id} missing`);
+        }
+        const stray = await page.evaluate(() => !!document.querySelector('[data-id="TradeOfferPlayer_4"], [data-id="TradeOfferPlayer_5"]'));
+        if (stray) problems.push("a seat outside the trade has a section");
+        const hook = await page.evaluate(() => {
+            const value = document.querySelector("#stage [data-id=TradeValue]");
+            const note = document.querySelector("#stage [data-id=TradeSidebarNote]");
+            return {
+                value: value ? (value.textContent ?? "").trim() : null,
+                note: (note?.textContent ?? "").replace(/\u2060/g, ""),
+            };
+        });
+        if (hook.value === null) problems.push("#TradeValue missing");
+        else if (hook.value !== "") problems.push(`#TradeValue should stay empty, got ${JSON.stringify(hook.value)}`);
+        if (!hook.note.includes("Everyone in the trade must accept")) problems.push(`sidebar note: ${JSON.stringify(hook.note)}`);
+        return problems;
+    }, 5000);
+    if (shown.length) throw new Error(shown.join("; "));
+
+    const seat = {};
+    for (const id of [0, 1, 2, 3]) seat[id] = await readOffer(id);
+    for (const id of [0, 1, 2, 3]) {
+        if (!seat[id].gives.label.includes("Gives") || !seat[id].gets.label.includes("Gets")) {
+            throw new Error(`player ${id} lanes: gives=${JSON.stringify(seat[id].gives.label)} gets=${JSON.stringify(seat[id].gets.label)}`);
+        }
+        if (!seat[id].name || seat[id].name !== seat[id].slotName) {
+            throw new Error(`player ${id} name ${JSON.stringify(seat[id].name)} != slot ${JSON.stringify(seat[id].slotName)}`);
+        }
+    }
+
+    const brown = chip(seat[1], "TradeOfferChip_gives_1_property_brown1");
+    const brownGot = chip(seat[2], "TradeOfferChip_gets_2_property_brown1");
+    for (const row of [brown, brownGot]) {
+        if (!row.classes.includes("property") || !row.classes.includes("brown")) throw new Error(`brown classes: ${row.classes.join(" ")}`);
+        if (!row.swatch.includes("brown")) throw new Error(`brown swatch: ${row.swatch.join(" ")}`);
+        if (!rgb(row.swatchBg).includes("rgb(168,97,58)")) throw new Error(`brown tint: ${row.swatchBg}`);
+        if (!row.text.includes("Mediterranean") || row.text.includes("Mediterranean Avenue") || !row.text.includes("60") || !row.remove) {
+            throw new Error(`brown chip: ${row.text}`);
+        }
+    }
+    if (!brown.text.includes("\u2192") || !brown.text.includes(seat[2].name)) throw new Error(`brown gives who: ${brown.text}`);
+    if (!brownGot.text.includes("\u2190") || !brownGot.text.includes(seat[1].name)) throw new Error(`brown gets who: ${brownGot.text}`);
+    const rail = chip(seat[1], "TradeOfferChip_gives_1_property_railroad1");
+    if (!rail.classes.includes("railroad") || !rgb(rail.swatchBg).includes("rgb(135,150,166)")) {
+        throw new Error(`railroad chip: ${rail.classes.join(" ")} ${rail.swatchBg}`);
+    }
+    if (!rail.text.includes("Reading RR") || !rail.text.includes("200") || !rail.text.includes(seat[0].name)) {
+        throw new Error(`railroad name: ${rail.text}`);
+    }
+    const teal = chip(seat[2], "TradeOfferChip_gives_2_property_teal1");
+    if (!teal.classes.includes("Mortgaged") || !teal.slash || !teal.swatch.includes("Mortgaged") || !teal.swatch.includes("teal")) {
+        throw new Error(`mortgaged teal: slash=${teal.slash} classes=${teal.classes.join(" ")} swatch=${teal.swatch.join(" ")}`);
+    }
+    if (!rgb(teal.swatchBg).includes("rgb(48,96,100)") || !teal.text.includes("Oriental") || !teal.text.includes("50") || !teal.text.includes("mtg")) {
+        throw new Error(`teal chip: ${teal.swatchBg} ${teal.text}`);
+    }
+
+    const souls = chip(seat[1], "TradeOfferChip_gives_1_money_0");
+    const soulsGot = chip(seat[0], "TradeOfferChip_gets_0_money_1");
+    for (const row of [souls, soulsGot]) {
+        if (!row.classes.includes("souls") || !row.soul || !row.text.includes("120") || !row.remove) {
+            throw new Error(`souls chip: ${JSON.stringify(row)}`);
+        }
+    }
+    if (seat[1].gives.chips.filter((row) => row.classes.includes("souls")).length !== 1) {
+        throw new Error("player 1 should have one souls chip toward player 0");
+    }
+    if (!souls.text.includes("\u2192") || !souls.text.includes(seat[0].name)) throw new Error(`souls gives who: ${souls.text}`);
+    if (!soulsGot.text.includes("\u2190") || !soulsGot.text.includes(seat[1].name)) throw new Error(`souls gets who: ${soulsGot.text}`);
+
+    const chance = chip(seat[0], "TradeOfferChip_gives_0_jail_chance");
+    const chanceGot = chip(seat[3], "TradeOfferChip_gets_3_jail_chance");
+    for (const row of [chance, chanceGot]) {
+        if (!row.classes.includes("jailcard") || !row.classes.includes("chance") || !row.jail.includes("chance")) {
+            throw new Error(`chance classes: ${row.classes.join(" ")} ${row.jail.join(" ")}`);
+        }
+        if (!rgb(row.jailBg).includes("rgb(232,135,46)")) throw new Error(`chance tint: ${row.jailBg}`);
+        if (!row.text.includes("Get Out of Jail Free") || !row.icon.includes("icon_info")) throw new Error(`chance chip: ${row.text} ${row.icon}`);
+    }
+    if (!chance.text.includes("\u2192") || !chance.text.includes(seat[3].name)) throw new Error(`chance who: ${chance.text}`);
+    const chest = chip(seat[0], "TradeOfferChip_gives_0_jail_communitychest");
+    if (!chest.jail.includes("communitychest") || !rgb(chest.jailBg).includes("rgb(61,124,196)")) {
+        throw new Error(`community chest tint: ${chest.jailBg} ${chest.jail.join(" ")}`);
+    }
+    if (!chest.text.includes("Get Out of Jail Free") || !chest.icon.includes("icon_treasure") || !chest.text.includes(seat[1].name)) {
+        throw new Error(`community chest chip: ${chest.text} ${chest.icon}`);
+    }
+    if (seat[3].gives.chips.length !== 0 || !seat[3].gives.nothing) {
+        throw new Error(`player 3 Gives should say Nothing: ${JSON.stringify(seat[3].gives)}`);
+    }
+
+    const clickRemove = async (id) => {
+        const loc = page.locator(`[data-id="${id}"] .TradeOfferRemove`);
+        await loc.waitFor({ state: "visible", timeout: 5000 });
+        const box = await loc.boundingBox();
+        if (!box || box.width < 8 || box.height < 8) throw new Error(`${id} remove button has no size`);
+        await loc.click();
+    };
+
+    await clickRemove("TradeOfferChip_gives_1_property_brown1");
+    await waitSnap({
+        trade: {
+            offers: [
+                { type: "property", from: 1, to: 0, property: "railroad1" },
+                { type: "property", from: 2, to: 1, property: "teal1" },
+                { type: "money", from: 1, to: 0, money: 120 },
+                { type: "jailcard", from: 0, to: 3, deck: "chance" },
+                { type: "jailcard", from: 0, to: 1, deck: "communitychest" },
+            ],
+        },
+    });
+    const brownGone = await until(async () => {
+        const left = await page.evaluate(() => document.querySelectorAll('[data-id="TradeOfferChip_gives_1_property_brown1"], [data-id="TradeOfferChip_gets_2_property_brown1"]').length);
+        return left === 0 ? [] : [`brown chips still shown (${left})`];
+    }, 5000);
+    if (brownGone.length) throw new Error(brownGone.join("; "));
+
+    await clickRemove("TradeOfferChip_gets_0_money_1");
+    await waitSnap({
+        trade: {
+            offers: [
+                { type: "property", from: 1, to: 0, property: "railroad1" },
+                { type: "property", from: 2, to: 1, property: "teal1" },
+                { type: "jailcard", from: 0, to: 3, deck: "chance" },
+                { type: "jailcard", from: 0, to: 1, deck: "communitychest" },
+            ],
+        },
+    });
+
+    await clickRemove("TradeOfferChip_gets_3_jail_chance");
+    await waitSnap({
+        trade: {
+            offers: [
+                { type: "property", from: 1, to: 0, property: "railroad1" },
+                { type: "property", from: 2, to: 1, property: "teal1" },
+                { type: "jailcard", from: 0, to: 1, deck: "communitychest" },
+            ],
+        },
+    });
+    const kept = await readOffer(1);
+    if (!kept.gives.chips.some((row) => row.id === "TradeOfferChip_gives_1_property_railroad1")) {
+        throw new Error("removing other chips also dropped the railroad");
+    }
+    if (kept.gives.chips.some((row) => row.classes.includes("souls"))) throw new Error("souls chip still in player 1 Gives");
+    await page.locator("#stage").screenshot({ path: path.join(SHOTS, "offer-chips.png") });
 }

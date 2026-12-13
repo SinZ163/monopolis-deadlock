@@ -34,6 +34,7 @@ type TradeSendEvent =
     | { type: "add_property"; property: PurchasableTiles; from: PlayerID; to: PlayerID }
     | { type: "remove_property"; property: PurchasableTiles }
     | { type: "add_money"; money: number; from: PlayerID; to: PlayerID }
+    | { type: "remove_money"; money: number; from: PlayerID; to: PlayerID }
     | { type: "add_jailcard"; deck: Deck; from: PlayerID; to: PlayerID }
     | { type: "remove_jailcard"; deck: Deck };
 

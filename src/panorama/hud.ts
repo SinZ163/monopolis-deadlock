@@ -323,9 +323,9 @@ function auctionSeatTops(auction: AuctionState): Record<number, number> {
     return tops;
 }
 
-/** Axis-broken scale (from the v3 mockup): once the ask passes ~2x the floor the axis starts at ~55% of it. */
+/** Axis-broken scale: once the ask passes ~2x the floor the axis starts at ~55% of it. */
 function auctionScale(ask: number, listPrice: number, lowestBid?: number): { base: number, top: number } {
-    // Axis-broken scale from the v3 mockup, but the floor must sit clearly below the lowest
+    // The floor must sit clearly below the lowest
     // standing bid. A base equal to the lowest bid (e.g. ask 110 -> base 60, bid 60) left
     // that bar at 0px of the scale and clipped its value label.
     let base = ask <= AUCTION_FLOOR ? 0 : Math.floor(ask * 0.55 / 10) * 10;
