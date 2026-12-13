@@ -175,7 +175,7 @@ Modlock.route("price_definition", (priceDefs) => {
             
             const categoryTradeContainerId = `TradePlayerSlot_${pID}_${tileInfo.categoryId}`;
             let tradePropertyContainer = $(`#TradePropertyContainer_${pID}`);
-            let groupColumn = tradePropertyContainer.FindChildTraverse(categoryTradeContainerId);
+            let groupColumn = tradePropertyContainer.FindChild(categoryTradeContainerId);
             if (!groupColumn) {
                 groupColumn = $.CreatePanel("Panel", tradePropertyContainer, categoryTradeContainerId);
                 groupColumn.BLoadLayoutSnippet("TradeGroupColumn");
@@ -212,6 +212,7 @@ Modlock.route("price_definition", (priceDefs) => {
         }
     }
     RefreshTradeGroupLocks();
+    RefreshTradeStripOffers();
 });
 
 // Declared before the first route: a route's handler runs as soon as it is registered, and the
@@ -1639,34 +1640,122 @@ function jailCardIconUrl(deck: Deck): string {
         : "s2r://panorama/images/icons/icon_treasure.vsvg";
 }
 
-function syncJailKeycards(container: Panel | null, cards: readonly Deck[], opts: { pID: number, draggable: boolean }) {
+function currentTradeOffers(): TradeOffers[] {
+    const trade = ReadRoute("trade") as Partial<TradeState> | undefined;
+    if (!trade || !Array.isArray(trade.offers)) return [];
+    return trade.offers;
+}
+
+function buildJailKeycard(container: Panel, id: string, deck: Deck, opts: { pID: number, draggable: boolean, flow: "none" | "leaving" | "arriving" }) {
+    const card = $.CreatePanel("Panel", container, id);
+    card.AddClass("JailKeycard");
+    card.AddClass(deck);
+    card.SetHasClass("Leaving", opts.flow === "leaving");
+    card.SetHasClass("Arriving", opts.flow === "arriving");
+    const icon = $.CreatePanel("Image", card, "JailKeycardIcon") as ImagePanel;
+    icon.SetImage(jailCardIconUrl(deck));
+    const dash = $.CreatePanel("Panel", card, "LeavingDash");
+    dash.AddClass("LeavingDash");
+    dash.hittest = false;
+    const dashParts = [
+        "SegH EdgeTop Slot0", "SegH EdgeTop Slot1", "SegH EdgeTop Slot2", "SegH EdgeTop Slot3",
+        "SegH EdgeBot Slot0", "SegH EdgeBot Slot1", "SegH EdgeBot Slot2", "SegH EdgeBot Slot3",
+        "SegV EdgeLeft Slot0", "SegV EdgeLeft Slot1", "SegV EdgeRight Slot0", "SegV EdgeRight Slot1",
+    ];
+    for (let i = 0; i < dashParts.length; i++) {
+        const seg = $.CreatePanel("Panel", dash, "LeavingSeg" + i);
+        for (const name of dashParts[i].split(" ")) seg.AddClass(name);
+    }
+    const tooltip = locale[`jail_card_${deck}`];
+    card.SetPanelEvent("onmouseover", () => {
+        $.DispatchEvent("UIShowTextTooltip", card, tooltip);
+    });
+    card.SetPanelEvent("onmouseout", () => {
+        $.DispatchEvent("UIHideTextTooltip");
+    });
+    if (opts.draggable) {
+        card.SetDraggable(true);
+        card.AddClass("TradeJailCardCell");
+        (card.Data() as any).deck = deck;
+        (card.Data() as any).pID = opts.pID;
+        $.RegisterEventHandler("DragStart", card, OnTradeJailCardDragStart);
+        $.RegisterEventHandler("DragEnd", card, OnTradeJailCardDragEnd);
+        BindTradeJailCardContextMenu(card);
+    }
+}
+
+/** Money-table copies stay on the gold row. The trade strip has its own panel. */
+function syncJailKeycards(container: Panel | null, cards: readonly Deck[], pID: number) {
     if (!container) return;
     container.RemoveAndDeleteChildren();
     container.SetHasClass("Hidden", cards.length === 0);
     for (const deck of cards) {
-        const prefix = opts.draggable ? "trade" : "row";
-        const card = $.CreatePanel("Panel", container, `JailKeycard_${prefix}_${opts.pID}_${deck}`);
-        card.AddClass("JailKeycard");
-        card.AddClass(deck);
-        const icon = $.CreatePanel("Image", card, "JailKeycardIcon") as ImagePanel;
-        icon.SetImage(jailCardIconUrl(deck));
-        const tooltip = locale[`jail_card_${deck}`];
-        card.SetPanelEvent("onmouseover", () => {
-            $.DispatchEvent("UIShowTextTooltip", card, tooltip);
+        buildJailKeycard(container, `JailKeycard_row_${pID}_${deck}`, deck, { pID, draggable: false, flow: "none" });
+    }
+}
+
+function playerById(pID: number): PanoramaPlayerState[number] | undefined {
+    const players = ReadRoute("player_state") as PanoramaPlayerState;
+    return players[pID] ?? Object.values(players).find(player => player.pID === pID);
+}
+
+/**
+ * Held cards sit on the gold row, next to the player's money. A card in an offer is Leaving on the giver
+ * and drawn again as Arriving on the recipient, who does not hold it yet.
+ */
+function syncTradeJailStrip(pID: number) {
+    const slot = $(`#TradePlayerSlot_${pID}`);
+    if (!slot || !slot.IsValid()) return;
+    const container = slot.FindChildTraverse("JailCards");
+    if (!container || !container.IsValid()) return;
+    const held = playerById(pID)?.jailCards ?? [];
+    const offers = currentTradeOffers().filter((offer): offer is JailCardTradeOffer => offer.type === "jailcard");
+    const leaving = new Set(offers.filter(offer => offer.from === pID).map(offer => offer.deck));
+    const arriving = offers.filter(offer => offer.to === pID && held.indexOf(offer.deck) < 0);
+    container.RemoveAndDeleteChildren();
+    container.SetHasClass("Hidden", held.length === 0 && arriving.length === 0);
+    for (const deck of held) {
+        buildJailKeycard(container, `JailKeycard_trade_${pID}_${deck}`, deck, {
+            pID,
+            draggable: true,
+            flow: leaving.has(deck) ? "leaving" : "none",
         });
-        card.SetPanelEvent("onmouseout", () => {
-            $.DispatchEvent("UIHideTextTooltip");
+    }
+    for (const offer of arriving) {
+        buildJailKeycard(container, `JailKeycard_arrive_${pID}_${offer.deck}`, offer.deck, {
+            pID,
+            draggable: false,
+            flow: "arriving",
         });
-        if (opts.draggable) {
-            card.SetDraggable(true);
-            card.AddClass("TradeJailCardCell");
-            (card.Data() as any).deck = deck;
-            (card.Data() as any).pID = opts.pID;
-            $.RegisterEventHandler("DragStart", card, OnTradeJailCardDragStart);
-            $.RegisterEventHandler("DragEnd", card, OnTradeJailCardDragEnd);
-            BindTradeJailCardContextMenu(card);
+    }
+}
+
+/** Leaving on the giver's tile, Arriving on the recipient's. Both strips already contain every title. */
+function RefreshTradePropertyOutlines() {
+    const leaving = new Set<string>();
+    const arriving = new Set<string>();
+    for (const offer of currentTradeOffers()) {
+        if (offer.type !== "property") continue;
+        leaving.add(offer.from + "_" + offer.property);
+        arriving.add(offer.to + "_" + offer.property);
+    }
+    const players = ReadRoute("player_state") as PanoramaPlayerState;
+    for (const [key, def] of Object.entries(TilesObj)) {
+        if (def.type !== "property" && def.type !== "railroad" && def.type !== "utility") continue;
+        const tile = key as PurchasableTiles;
+        for (const player of Object.values(players)) {
+            const cell = $(`#TradeProperty_${player.pID}_${tile}`);
+            if (!cell || !cell.IsValid()) continue;
+            const mark = player.pID + "_" + tile;
+            cell.SetHasClass("Leaving", leaving.has(mark));
+            cell.SetHasClass("Arriving", arriving.has(mark));
         }
     }
+}
+
+function RefreshTradeStripOffers() {
+    RefreshTradePropertyOutlines();
+    for (let pID = 0; pID < 6; pID++) syncTradeJailStrip(pID);
 }
 
 type PanoramaPlayerState = Record<PlayerID, PlayerState & { steamId: string, key: string, connection: {name: string, bot: boolean}} >;
@@ -1710,8 +1799,7 @@ Modlock.route("player_state", (state: PanoramaPlayerState) => {
 
         (existingPanel.FindChildTraverse("GoldAmount") as LabelPanel).text = player.money.toFixed(0);
         (existingTradePanel.FindChildTraverse("GoldAmount") as LabelPanel).text = player.money.toFixed(0);
-        syncJailKeycards(existingPanel.FindChildTraverse("JailCards"), player.jailCards ?? [], { pID: pID, draggable: false });
-        syncJailKeycards(existingTradePanel.FindChildTraverse("JailCards"), player.jailCards ?? [], { pID: pID, draggable: true });
+        syncJailKeycards(existingPanel.FindChildTraverse("JailCards"), player.jailCards ?? [], pID);
         //existingPanel.style.borderColor = ColorToHexCode2(Players.GetPlayerColor(Number.parseInt(pID) as PlayerID));
 
         let currentTurn = $.GetContextPanel().GetAttributeInt("currentturn", -1);
@@ -1726,6 +1814,7 @@ Modlock.route("player_state", (state: PanoramaPlayerState) => {
     SyncTradeSlotChrome();
     SyncAllTradeMoneyPills();
     RefreshTradeGroupLocks();
+    RefreshTradeStripOffers();
     refreshCaps();
 });
 

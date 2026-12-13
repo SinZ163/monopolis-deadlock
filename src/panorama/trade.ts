@@ -1,7 +1,7 @@
 function OnTradePropertyDragStart(panel: Panel, callback: any) {
     $.Msg("DragStart", panel);
     $.Msg("DragStart2", callback);
-    if (panel.BHasClass("GroupLocked")) {
+    if (panel.BHasClass("GroupLocked") || panel.BHasClass("Arriving")) {
         return false;
     }
     if (panel.BHasClass("Owner")) {
@@ -301,7 +301,12 @@ function setTradeActionEnabled(id: string, allowed: boolean) {
 Modlock.route("trade", (tradeState: TradeState) => {
     $.Msg("trade", tradeState);
     SyncTradeDebtWarning();
-    if (!tradeState) return;
+    if (!tradeState) {
+        // hud.ts may not have loaded yet when this route first fires.
+        if (typeof RefreshTradeStripOffers === "function") RefreshTradeStripOffers();
+        SyncAllTradeMoneyPills();
+        return;
+    }
     SyncTradeSlotChrome(tradeState);
 
     $("#TradeSummary").RemoveAndDeleteChildren();
@@ -317,7 +322,11 @@ Modlock.route("trade", (tradeState: TradeState) => {
         (panel.FindChildTraverse("PlayerToName") as CitadelUserNamePanel).steamid = playerStates[offer.to].steamId;
 
         let contentsPanel = panel.FindChildTraverse("TradeSummaryContents");
-        if (!contentsPanel) return;
+        if (!contentsPanel) {
+            if (typeof RefreshTradeStripOffers === "function") RefreshTradeStripOffers();
+            SyncAllTradeMoneyPills();
+            return;
+        }
         
         if (offer.type === "property") {
             let propertyInfo = TilesObj[offer.property];
@@ -371,6 +380,7 @@ Modlock.route("trade", (tradeState: TradeState) => {
     }
     SyncTradeDebtWarning();
     SyncAllTradeMoneyPills();
+    if (typeof RefreshTradeStripOffers === "function") RefreshTradeStripOffers();
 });
 
 function TradeConfirm() {

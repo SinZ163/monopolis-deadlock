@@ -109,6 +109,20 @@
             <Panel class="TradePropertyCategoryCell" draggable="true">
                 <Panel id="Body" />
                 <Panel id="MortgageSlash" />
+                <Panel class="LeavingDash" hittest="false">
+                    <Panel class="SegH EdgeTop Slot0" />
+                    <Panel class="SegH EdgeTop Slot1" />
+                    <Panel class="SegH EdgeTop Slot2" />
+                    <Panel class="SegH EdgeTop Slot3" />
+                    <Panel class="SegH EdgeBot Slot0" />
+                    <Panel class="SegH EdgeBot Slot1" />
+                    <Panel class="SegH EdgeBot Slot2" />
+                    <Panel class="SegH EdgeBot Slot3" />
+                    <Panel class="SegV EdgeLeft Slot0" />
+                    <Panel class="SegV EdgeLeft Slot1" />
+                    <Panel class="SegV EdgeRight Slot0" />
+                    <Panel class="SegV EdgeRight Slot1" />
+                </Panel>
             </Panel>
         </snippet>
         <snippet name="TradeConfirmationSlot">
@@ -415,7 +429,22 @@
                     </Panel>
                     <Panel id="TradeLegend">
                         <Panel class="TradeLegendItem">
-                            <Panel class="TradeLegendSwatch Leaving" />
+                            <Panel class="TradeLegendSwatch Leaving">
+                                <Panel class="LeavingDash" hittest="false">
+                                    <Panel class="SegH EdgeTop Slot0" />
+                                    <Panel class="SegH EdgeTop Slot1" />
+                                    <Panel class="SegH EdgeTop Slot2" />
+                                    <Panel class="SegH EdgeTop Slot3" />
+                                    <Panel class="SegH EdgeBot Slot0" />
+                                    <Panel class="SegH EdgeBot Slot1" />
+                                    <Panel class="SegH EdgeBot Slot2" />
+                                    <Panel class="SegH EdgeBot Slot3" />
+                                    <Panel class="SegV EdgeLeft Slot0" />
+                                    <Panel class="SegV EdgeLeft Slot1" />
+                                    <Panel class="SegV EdgeRight Slot0" />
+                                    <Panel class="SegV EdgeRight Slot1" />
+                                </Panel>
+                            </Panel>
                             <Label text="Leaving" />
                         </Panel>
                         <Panel class="TradeLegendItem">

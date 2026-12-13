@@ -65,7 +65,27 @@ function readHud(page) {
         for (const el of document.querySelectorAll("#stage [data-id^='TradeProperty_']")) {
             cells[el.getAttribute("data-id")] = el.classList.contains("GroupLocked");
         }
-        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells };
+        const flow = {};
+        const markOf = (el) => {
+            let inStrip = false;
+            let inGold = false;
+            let node = el;
+            while (node) {
+                const id = node.getAttribute && node.getAttribute("data-id");
+                if (id && id.startsWith("TradePropertyContainer_")) inStrip = true;
+                if (node.classList && node.classList.contains("GoldContainer")) inGold = true;
+                node = node.parentElement;
+            }
+            return {
+                leaving: el.classList.contains("Leaving"),
+                arriving: el.classList.contains("Arriving"),
+                inStrip, inGold,
+            };
+        };
+        for (const el of document.querySelectorAll("#stage [data-id^='TradeProperty_'], #stage [data-id^='JailKeycard_']")) {
+            flow[el.getAttribute("data-id")] = markOf(el);
+        }
+        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells, flow };
     }, BUTTONS);
 }
 
@@ -113,6 +133,31 @@ function uiMismatches(ui, hud) {
         }
         for (const id of ui.tradeLock.freeCells ?? []) {
             if (hud.cells?.[id]) out.push(`${id} unexpectedly GroupLocked`);
+        }
+    }
+    if (ui.tradeFlow) {
+        for (const id of ui.tradeFlow.leaving ?? []) {
+            const info = hud.flow?.[id];
+            if (!info?.leaving) out.push(`${id} missing Leaving`);
+            if (info?.arriving) out.push(`${id} also Arriving`);
+        }
+        for (const id of ui.tradeFlow.arriving ?? []) {
+            const info = hud.flow?.[id];
+            if (!info?.arriving) out.push(`${id} missing Arriving`);
+            if (info?.leaving) out.push(`${id} also Leaving`);
+        }
+        for (const id of ui.tradeFlow.unmarked ?? []) {
+            const info = hud.flow?.[id];
+            if (!info) out.push(`${id} missing`);
+            else if (info.leaving || info.arriving) out.push(`${id} marked leaving=${info.leaving} arriving=${info.arriving}`);
+        }
+        for (const id of ui.tradeFlow.absent ?? []) {
+            if (hud.flow?.[id]) out.push(`${id} still present`);
+        }
+        for (const id of ui.tradeFlow.stripJail ?? []) {
+            const info = hud.flow?.[id];
+            if (info?.inStrip) out.push(`${id} is on the property strip`);
+            if (!info?.inGold) out.push(`${id} is not next to the money`);
         }
     }
     return out;
@@ -312,6 +357,20 @@ async function runContextMenuTest(page, dev) {
         }, 5000);
         if (problems.length) throw new Error(problems.join("; "));
     };
+    const waitMark = async (id, className, present) => {
+        const problems = await until(async () => {
+            const state = await page.evaluate((q) => {
+                const el = document.querySelector(`[data-id="${q.id}"]`);
+                if (!el) return "missing";
+                return el.classList.contains(q.className) ? "has" : "without";
+            }, { id, className });
+            if (present) return state === "has" ? [] : [`${id} is ${state}, expected .${className}`];
+            if (state === "has") return [`${id} still has .${className}`];
+            if (state === "missing" && !id.startsWith("JailKeycard_arrive")) return [`${id} missing`];
+            return [];
+        }, 3000);
+        if (problems.length) throw new Error(problems.join("; "));
+    };
 
     dev.send("/monopolis_debug reset 0");
     await waitSnap({ turn: "start", pID: 0, ui: "n/a", money: { 0: 1500 } }, 12000);
@@ -329,8 +388,18 @@ async function runContextMenuTest(page, dev) {
     }, 5000);
     if (owned.length) throw new Error(owned.join("; "));
     const held = await until(async () => {
-        const ok = await page.evaluate(() => !!document.querySelector('[data-id="JailKeycard_trade_0_chance"]'));
-        return ok ? [] : ["player 0's Chance jail card is not on the trade slot"];
+        const place = await page.evaluate(() => {
+            const card = document.querySelector('[data-id="JailKeycard_trade_0_chance"]');
+            const slot = document.querySelector('[data-id="TradePlayerSlot_0"]');
+            const gold = slot?.querySelector(".GoldContainer");
+            const strip = document.querySelector('[data-id="TradePropertyContainer_0"]');
+            if (!card || !gold || !gold.contains(card)) return "not next to the money";
+            if (strip && strip.contains(card)) return "still on the property strip";
+            const jail = card.parentElement;
+            if (!jail || jail.getAttribute("data-id") !== "JailCards") return "not in JailCards";
+            return "";
+        });
+        return place ? [`player 0's Chance jail card is ${place}`] : [];
     }, 5000);
     if (held.length) throw new Error(held.join("; "));
 
@@ -358,6 +427,8 @@ async function runContextMenuTest(page, dev) {
     await waitClosed();
     await waitSnap({ trade: { offers: [{ type: "property", from: 1, to: 2, property: "brown1" }] } });
     await waitClientTrade('"property":"brown1"');
+    await waitMark("TradeProperty_1_brown1", "Leaving", true);
+    await waitMark("TradeProperty_2_brown1", "Arriving", true);
 
     await rightClick('[data-id="TradeProperty_1_brown1"]');
     await waitMenu(["Return to owner", "Remove from the trade", "Offered"]);
@@ -385,6 +456,8 @@ async function runContextMenuTest(page, dev) {
     await waitClosed();
     await waitSnap({ trade: { offers: [] } });
     await waitClientTrade('"offers":[]');
+    await waitMark("TradeProperty_1_brown1", "Leaving", false);
+    await waitMark("TradeProperty_2_brown1", "Arriving", false);
 
     const pillBits = await page.evaluate(() => {
         const slot = document.querySelector('[data-id="TradePlayerSlot_1"]');
@@ -513,6 +586,8 @@ async function runContextMenuTest(page, dev) {
     await waitClosed();
     await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 200 }, { type: "jailcard", from: 0, to: 3, deck: "chance" }] } });
     await waitClientTrade('"deck":"chance"');
+    await waitMark("JailKeycard_trade_0_chance", "Leaving", true);
+    await waitMark("JailKeycard_arrive_3_chance", "Arriving", true);
 
     await rightClick('[data-id="JailKeycard_trade_0_chance"]');
     await waitMenu(["Return to owner", "Remove from the trade"]);
@@ -520,4 +595,6 @@ async function runContextMenuTest(page, dev) {
     await waitClosed();
     await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 200 }] } });
     await waitClientTrade('"offers":[{"type":"money"');
+    await waitMark("JailKeycard_trade_0_chance", "Leaving", false);
+    await waitMark("JailKeycard_arrive_3_chance", "Arriving", false);
 }

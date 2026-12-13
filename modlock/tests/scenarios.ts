@@ -30,6 +30,12 @@ export interface UiExpect {
     tradeIn?: number[];
     /** Colour columns (TradePlayerSlot_<pID>_<categoryId>) that must or must not show the group lock, and individual title cells. */
     tradeLock?: { locked: string[], unlocked?: string[], cells?: string[], freeCells?: string[] };
+    /**
+     * Leaving / Arriving on property tiles and jail cards. `stripJail` ids must sit in that player's
+     * gold row, next to their money, and not on the property strip.
+     * `absent` ids must not be in the HUD.
+     */
+    tradeFlow?: { leaving?: string[], arriving?: string[], unmarked?: string[], absent?: string[], stripJail?: string[] };
 }
 
 export interface CheckStep {
@@ -305,7 +311,45 @@ export const scenarios: Scenario[] = [
                     cells: ["TradeProperty_1_orange1", "TradeProperty_1_orange2", "TradeProperty_1_orange3"],
                     freeCells: ["TradeProperty_1_brown1", "TradeProperty_0_orange1"],
                 },
+                tradeFlow: {
+                    leaving: ["TradeProperty_1_brown1"],
+                    arriving: ["TradeProperty_2_brown1"],
+                    unmarked: ["TradeProperty_1_orange1", "TradeProperty_0_brown1"],
+                },
               } },
+        ],
+    },
+    {
+        // Chance Get Out of Jail Free leaves player 0's strip and arrives on player 3. brown1 does the same, 1 → 2.
+        name: "trade-strip-outlines",
+        steps: [
+            "monopolis_debug draw chance fuckjail",
+            { expect: { turn: "card_result" } },
+            "monopolis_debug money 0 0",
+            "monopolis_debug owe 0 1 2 brown1",
+            { expect: { turn: "landed", pID: 0, owner: { brown1: 1 }, money: { 0: 0 } } },
+            "monopolis_requesttrade",
+            { expect: { ui: "trade", trade: { offers: [] } } },
+            'monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":2}',
+            'monopolis_trade {"type":"add_jailcard","deck":"chance","from":0,"to":3}',
+            { expect: { ui: "trade", trade: { offers: [
+                { type: "property", from: 1, to: 2, property: "brown1" },
+                { type: "jailcard", from: 0, to: 3, deck: "chance" },
+            ] } },
+              ui: { tradeFlow: {
+                leaving: ["TradeProperty_1_brown1", "JailKeycard_trade_0_chance"],
+                arriving: ["TradeProperty_2_brown1", "JailKeycard_arrive_3_chance"],
+                unmarked: ["TradeProperty_1_teal1", "TradeProperty_0_brown1", "TradeProperty_2_brown2"],
+                stripJail: ["JailKeycard_trade_0_chance", "JailKeycard_arrive_3_chance"],
+              } } },
+            'monopolis_trade {"type":"remove_property","property":"brown1"}',
+            'monopolis_trade {"type":"remove_jailcard","deck":"chance"}',
+            { expect: { ui: "trade", trade: { offers: [] } },
+              ui: { tradeFlow: {
+                unmarked: ["TradeProperty_1_brown1", "TradeProperty_2_brown1", "JailKeycard_trade_0_chance"],
+                absent: ["JailKeycard_arrive_3_chance"],
+                stripJail: ["JailKeycard_trade_0_chance"],
+              } } },
         ],
     },
     {

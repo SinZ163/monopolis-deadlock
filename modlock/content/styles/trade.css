@@ -66,13 +66,11 @@
     vertical-align: center;
 }
 .TradeLegendSwatch.Leaving {
-    background-color: #5FD3E6;
-    border: 1px solid #FFEFD7aa;
-    opacity: 0.55;
+    background-color: #5FD3E659;
 }
 .TradeLegendSwatch.Arriving {
     background-color: #8796A6;
-    border: 2px solid #FFED79;
+    border: 1px solid #E4D48A;
 }
 .TradeLegendLock {
     width: 12px;
@@ -205,9 +203,6 @@
 }
 .TradePlayerSlot #GoldAmount {
     font-size: 22px;
-}
-.TradePlayerSlot .JailCards {
-    margin-left: 8px;
 }
 
 .TradeSlotAside {
@@ -397,10 +392,29 @@
 .TradePropertyContainer {
     z-index: 1;
     horizontal-align: right;
-    width: 448px;
+    vertical-align: bottom;
+    width: fit-children;
     height: 120px;
     flow-children: right;
     overflow: noclip;
+}
+.TradePlayerSlot .JailKeycard.Leaving {
+    background-color: none;
+    border: 0px solid #00000000;
+}
+.TradePlayerSlot .JailKeycard.Leaving Image {
+    opacity: 0.35;
+}
+.JailKeycard.chance.Leaving .SegH,
+.JailKeycard.chance.Leaving .SegV {
+    background-color: #E8872E;
+}
+.JailKeycard.communitychest.Leaving .SegH,
+.JailKeycard.communitychest.Leaving .SegV {
+    background-color: #3D7CC4;
+}
+.TradePlayerSlot .JailKeycard.Arriving {
+    border: 1px solid #E4D48A;
 }
 /* flow-children: up puts the first child at the bottom, so the tiles come before the lock. */
 .TradeGroupColumn {
@@ -486,6 +500,66 @@
     saturation: 0.7;
     brightness: 0.8;
 }
+/* Leaving is a ghost of the tile inside a few wide-spaced dashes. Panorama's dashed
+   border packs the marks too tightly on a tile this small. */
+.LeavingDash {
+    ignore-parent-flow: true;
+    width: 100%;
+    height: 100%;
+    visibility: collapse;
+}
+.Leaving > .LeavingDash {
+    visibility: visible;
+}
+.LeavingDash .SegH,
+.LeavingDash .SegV {
+    background-color: #FFEFD7;
+}
+.LeavingDash .SegH {
+    width: 14%;
+    height: 1px;
+}
+.LeavingDash .SegV {
+    width: 1px;
+    height: 18%;
+}
+.LeavingDash .EdgeTop { vertical-align: top; }
+.LeavingDash .EdgeBot { vertical-align: bottom; }
+.LeavingDash .SegH.Slot0 { horizontal-align: left; margin-left: 3%; }
+.LeavingDash .SegH.Slot1 { horizontal-align: left; margin-left: 29%; }
+.LeavingDash .SegH.Slot2 { horizontal-align: right; margin-right: 29%; }
+.LeavingDash .SegH.Slot3 { horizontal-align: right; margin-right: 3%; }
+.LeavingDash .SegV.Slot0 { vertical-align: top; margin-top: 14%; }
+.LeavingDash .SegV.Slot1 { vertical-align: bottom; margin-bottom: 14%; }
+.LeavingDash .SegV.EdgeLeft { horizontal-align: left; }
+.LeavingDash .SegV.EdgeRight { horizontal-align: right; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Leaving {
+    background-color: none;
+}
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Leaving #Body {
+    opacity: 0.35;
+    height: 100%;
+}
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving {
+    opacity: 1;
+    saturation: 1;
+    brightness: 1;
+    background-color: #FFEFD7;
+    border: 1px solid #E4D48A;
+}
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving #Body {
+    height: 82%;
+}
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.brown #Body { background-color: #A8613A; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.teal #Body { background-color: #5FD3E6; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.magenta #Body { background-color: #DB5FC0; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.orange #Body { background-color: #E88B2E; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.red #Body { background-color: #DE4A3C; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.yellow #Body { background-color: #E8CF4A; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.green #Body { background-color: #4DB35C; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.blue #Body { background-color: #4A6FDB; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.utility #Body { background-color: #F0E6CC; }
+.TradePlayerSlotCategoryContainer .TradePropertyCategoryCell.Arriving.railroad #Body { background-color: #8796A6; }
 
 .TradePropertyCategoryCell.brown #Body { background-color: #A8613A; }
 .TradePropertyCategoryCell.teal #Body { background-color: #5FD3E6; }
