@@ -109,18 +109,66 @@ function ReadTradeMoney(panel: NumberEntryPanel): number {
     return Number.isFinite(value) ? value : 0;
 }
 
-function OnTradeMoneyDragStart(panel: NumberEntryPanel, callback: any) {
-    let displayPanel = $.CreatePanel("NumberEntry", panel, "TradeDragMoney");
-    const money = ReadTradeMoney(panel);
-    displayPanel.value = money;
+/** The souls entry beside a money pill, or the entry itself. */
+function TradeMoneyEntry(panel: Panel): NumberEntryPanel | null {
+    if (panel.paneltype === "NumberEntry") return panel as NumberEntryPanel;
+    const row = panel.GetParent();
+    return row ? row.FindChildTraverse("TransferMoney") as NumberEntryPanel : null;
+}
+
+/** True when `amount` is more than this giver can still add. Same room as the send menu. */
+function TradeMoneyOverBudget(from: PlayerID, amount: number): boolean {
+    if (amount <= 0) return false;
+    return amount > MoneyRoom(TradeMenuPlayer(from)?.money ?? 0, TradeMenuOffers(), from);
+}
+
+/** The pill stays dim at 0, and turns poor (and stops dragging) when the entry is more than this player can add. */
+function SyncTradeMoneyPill(entry: NumberEntryPanel) {
+    const row = entry.GetParent();
+    if (!row) return;
+    const amount = Math.floor(ReadTradeMoney(entry));
+    const from = (entry.Data() as { pID?: PlayerID }).pID;
+    const poor = typeof from === "number" && TradeMoneyOverBudget(from, amount);
+    row.SetHasClass("Empty", amount <= 0);
+    row.SetHasClass("Poor", poor);
+    const pill = row.FindChildTraverse("TradeMoneyPill");
+    if (pill) pill.SetDraggable(!poor);
+}
+
+function SyncAllTradeMoneyPills() {
+    for (let pID = 0; pID < 6; pID++) {
+        const slot = $(`#TradePlayerSlot_${pID}`);
+        if (!slot || !slot.IsValid()) continue;
+        const entry = slot.FindChildTraverse("TransferMoney") as NumberEntryPanel | null;
+        if (entry) SyncTradeMoneyPill(entry);
+    }
+}
+
+function OnTradeMoneyDragStart(panel: Panel, callback: any) {
+    const entry = TradeMoneyEntry(panel);
+    if (!entry) return false;
+    SyncTradeMoneyPill(entry);
+    const money = Math.floor(ReadTradeMoney(entry));
+    const from = (panel.Data() as { pID?: PlayerID }).pID;
+    if (money <= 0 || typeof from !== "number" || entry.GetParent()?.BHasClass("Poor")) return false;
+    $.DispatchEvent("UIHideTextTooltip");
+    const displayPanel = $.CreatePanel("Panel", panel, "TradeDragMoney");
+    displayPanel.AddClass("TradeMoneyCell");
+    displayPanel.AddClass("TradeMoneyGhost");
     (displayPanel.Data() as any).money = money;
     (displayPanel.Data() as any).pID = (panel.Data() as any).pID;
-    displayPanel.AddClass("TradeMoneyCell");
+    const icon = $.CreatePanel("Panel", displayPanel, "TradeMoneyGhostIcon");
+    icon.AddClass("GoldIcon");
+    const amount = $.CreatePanel("Label", displayPanel, "TradeMoneyGhostAmount") as LabelPanel;
+    amount.text = String(money);
     callback.displayPanel = displayPanel;
     callback.offsetX = 0;
     callback.offsetY = 0;
+    panel.AddClass("Dragging");
+    return true;
 }
 function OnTradeMoneyDragEnd(panel: Panel, draggedPanel: Panel) {
+    panel.RemoveClass("Dragging");
     draggedPanel.DeleteAsync(0);
     return true;
 }
@@ -322,6 +370,7 @@ Modlock.route("trade", (tradeState: TradeState) => {
         }
     }
     SyncTradeDebtWarning();
+    SyncAllTradeMoneyPills();
 });
 
 function TradeConfirm() {

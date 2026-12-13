@@ -163,16 +163,6 @@ function JailIcon(deck: Deck): string {
         : "s2r://panorama/images/icons/icon_treasure.vsvg";
 }
 
-function ReadMoneyEntry(panel: NumberEntryPanel): number {
-    const shown = String((panel as any).text ?? "").trim();
-    if (shown !== "") {
-        const n = Number(shown);
-        if (Number.isFinite(n)) return n;
-    }
-    const value = Number(panel.value);
-    return Number.isFinite(value) ? value : 0;
-}
-
 interface SendMenu {
     kind: "property" | "jail" | "money";
     from: PlayerID;
@@ -360,11 +350,13 @@ function BindTradeJailCardContextMenu(panel: Panel) {
     });
 }
 
-/** Right-click a souls entry. Each row says what sending the entry's current amount would do. */
-function BindTradeMoneyContextMenu(panel: NumberEntryPanel) {
+/** Right-click a souls entry or its pill. Each row says what sending the entry's current amount would do. */
+function BindTradeMoneyContextMenu(panel: Panel) {
     panel.SetPanelEvent("oncontextmenu", () => {
+        $.DispatchEvent("UIHideTextTooltip");
         const from = (panel.Data() as { pID?: PlayerID }).pID;
-        if (typeof from !== "number") return;
-        OpenTradeSendMenu(panel, { kind: "money", from }, ReadMoneyEntry(panel));
+        const entry = TradeMoneyEntry(panel);
+        if (typeof from !== "number" || !entry) return;
+        OpenTradeSendMenu(panel, { kind: "money", from }, ReadTradeMoney(entry));
     });
 }

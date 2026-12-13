@@ -31,13 +31,27 @@
             const tradeSlot = existingTradePanel;
             $.RegisterEventHandler("DragDrop", tradeSlot, (_p: Panel, d: Panel) => OnTradePropertyDragDrop(tradeSlot, d));
             (existingTradePanel.Data() as any).pID = pID;
-            var moneyContainer = existingTradePanel.FindChildTraverse("TransferMoney") as NumberEntryPanel;
-            $.RegisterEventHandler("DragStart", moneyContainer, OnTradeMoneyDragStart);
-            $.RegisterEventHandler("DragEnd", moneyContainer, OnTradeMoneyDragEnd);
+            const moneyContainer = existingTradePanel.FindChildTraverse("TransferMoney") as NumberEntryPanel;
+            const pill = existingTradePanel.FindChildTraverse("TradeMoneyPill")!;
+            moneyContainer.value = 0;
+            $.RegisterEventHandler("DragStart", pill, OnTradeMoneyDragStart);
+            $.RegisterEventHandler("DragEnd", pill, OnTradeMoneyDragEnd);
+            (pill.Data() as any).pID = pID;
             (moneyContainer.Data() as any).pID = pID;
+            moneyContainer.SetPanelEvent("onvaluechanged", () => SyncTradeMoneyPill(moneyContainer));
+            SyncTradeMoneyPill(moneyContainer);
+            pill.SetPanelEvent("onmouseover", () => {
+                const poor = pill.GetParent()?.BHasClass("Poor") === true;
+                $.DispatchEvent("UIShowTextTooltip", pill, poor ? "Not enough souls" : "Drag onto a player");
+            });
+            pill.SetPanelEvent("onmouseout", () => {
+                $.DispatchEvent("UIHideTextTooltip");
+            });
         }
         const moneyEntry = existingTradePanel.FindChildTraverse("TransferMoney") as NumberEntryPanel;
+        const moneyPill = existingTradePanel.FindChildTraverse("TradeMoneyPill");
         if (moneyEntry) BindTradeMoneyContextMenu(moneyEntry);
+        if (moneyPill) BindTradeMoneyContextMenu(moneyPill);
     }
     SyncTradeSlotChrome();
 })();
@@ -1710,6 +1724,7 @@ Modlock.route("player_state", (state: PanoramaPlayerState) => {
 
     }
     SyncTradeSlotChrome();
+    SyncAllTradeMoneyPills();
     RefreshTradeGroupLocks();
     refreshCaps();
 });

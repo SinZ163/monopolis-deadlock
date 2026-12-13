@@ -227,9 +227,10 @@ console.log(`ui: ${passed} passed, ${failed.length} failed${failed.length ? ` (s
 process.exit(failed.length ? 1 : 0);
 
 /**
- * Right-click Send-to menus. The preview skips contextmenu on a number field, so the souls
- * entry is opened by dispatching the event on the NumberEntry panel itself (the same panel
- * the game calls oncontextmenu on).
+ * Right-click Send-to menus, and dragging the souls pill.
+ * The preview skips contextmenu on a number field, so a souls menu opened from the entry
+ * dispatches the event on the NumberEntry panel itself. The pill is a plain panel: a real
+ * right-click on it opens the same menu, and dragging it onto another card sends the entry's amount.
  */
 async function runContextMenuTest(page, dev) {
     const waitSnap = async (expect, ms = 8000) => {
@@ -269,6 +270,29 @@ async function runContextMenuTest(page, dev) {
         el.panel.value = value;
         el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
     }, amount);
+    const setMoney = (amount) => page.evaluate((value) => {
+        const el = document.querySelector('[data-id="TradePlayerSlot_1"] [data-id="TransferMoney"]');
+        if (!el || !el.panel) throw new Error("missing player 1 money entry");
+        el.panel.value = value;
+        el.querySelector("input")?.dispatchEvent(new Event("input", { bubbles: true }));
+    }, amount);
+    const dragOnto = async (fromSelector, toSelector, mid) => {
+        const from = page.locator(fromSelector);
+        const to = page.locator(toSelector);
+        await from.waitFor({ state: "visible", timeout: 8000 });
+        await to.waitFor({ state: "visible", timeout: 8000 });
+        const a = await from.boundingBox();
+        const b = await to.boundingBox();
+        if (!a || !b) throw new Error(`drag box missing for ${fromSelector} -> ${toSelector}`);
+        await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(b.x + Math.min(90, b.width / 3), b.y + 36, { steps: 8 });
+        try {
+            if (mid) await mid();
+        } finally {
+            await page.mouse.up();
+        }
+    };
     // The server snapshot can land before the trade route reaches the HUD. The menu reads that route.
     const waitClientTrade = async (part) => {
         const problems = await until(async () => {
@@ -362,6 +386,78 @@ async function runContextMenuTest(page, dev) {
     await waitSnap({ trade: { offers: [] } });
     await waitClientTrade('"offers":[]');
 
+    const pillBits = await page.evaluate(() => {
+        const slot = document.querySelector('[data-id="TradePlayerSlot_1"]');
+        const entry = slot?.querySelector('[data-id="TransferMoney"]');
+        const pill = slot?.querySelector('[data-id="TradeMoneyPill"]');
+        return {
+            entryDrag: entry?.panel?.IsDraggable?.() === true,
+            pillDrag: pill?.panel?.IsDraggable?.() === true,
+            dots: pill?.querySelectorAll(".TradeMoneyDot").length ?? 0,
+        };
+    });
+    if (pillBits.entryDrag) throw new Error("souls entry is still draggable");
+    if (!pillBits.pillDrag) throw new Error("money pill is not draggable");
+    if (pillBits.dots !== 6) throw new Error(`money pill grip dots: ${pillBits.dots}`);
+
+    const field = page.locator('[data-id="TradePlayerSlot_1"] [data-id="TransferMoney"] input');
+    await field.fill("500");
+    const over = await page.evaluate(() => {
+        const slot = document.querySelector('[data-id="TradePlayerSlot_1"]');
+        const row = slot?.querySelector('[data-id="TradeMoney"]');
+        const pill = slot?.querySelector('[data-id="TradeMoneyPill"]');
+        return {
+            poor: row?.classList.contains("Poor") === true,
+            drag: pill?.panel?.IsDraggable?.() === true,
+        };
+    });
+    if (!over.poor) throw new Error("unaffordable money pill is not .Poor");
+    if (over.drag) throw new Error("unaffordable money pill is still draggable");
+    await dragOnto(
+        '[data-id="TradePlayerSlot_1"] [data-id="TradeMoneyPill"]',
+        '[data-id="TradePlayerSlot_0"]',
+    );
+    await sleep(300);
+    await waitSnap({ trade: { offers: [] } });
+
+    await field.fill("40");
+    await rightClick('[data-id="TradePlayerSlot_1"] [data-id="TradeMoneyPill"]');
+    await waitMenu(["Send souls to", "Send 40"]);
+    await page.keyboard.press("Escape");
+    await waitClosed();
+
+    await dragOnto(
+        '[data-id="TradePlayerSlot_1"] [data-id="TradeMoneyPill"]',
+        '[data-id="TradePlayerSlot_0"]',
+        async () => {
+            const mid = await page.evaluate(() => ({
+                dragging: document.querySelector('[data-id="TradePlayerSlot_1"] [data-id="TradeMoneyPill"]')?.classList.contains("Dragging") === true,
+                ghost: document.querySelector('[data-id="TradeDragMoney"]')?.textContent ?? "",
+            }));
+            if (!mid.dragging) throw new Error("source pill is not dashed (Dragging) while dragging");
+            if (!mid.ghost.includes("40")) throw new Error(`drag ghost missing amount: ${JSON.stringify(mid.ghost)}`);
+        },
+    );
+    await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 40 }] } });
+    await waitClientTrade('"money":40');
+    const afterDrag = await page.evaluate(() => ({
+        dragging: document.querySelector('[data-id="TradePlayerSlot_1"] [data-id="TradeMoneyPill"]')?.classList.contains("Dragging") === true,
+        ghost: !!document.querySelector('[data-id="TradeDragMoney"]'),
+    }));
+    if (afterDrag.dragging || afterDrag.ghost) throw new Error(`drag chrome left behind: ${JSON.stringify(afterDrag)}`);
+
+    await setMoney(15);
+    await dragOnto(
+        '[data-id="TradePlayerSlot_1"] [data-id="TransferMoney"] input',
+        '[data-id="TradePlayerSlot_2"]',
+    );
+    await sleep(400);
+    await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 40 }] } });
+
+    await page.locator('[data-id="TradeSummaryContents"]').click();
+    await waitSnap({ trade: { offers: [] } });
+    await waitClientTrade('"offers":[]');
+
     await openMoneyMenu(500);
     await waitMenu(["Send 500"]);
     const poor = await page.evaluate(() => document.querySelector('[data-id="TradeSendTo_0"] [data-id="TradeSendDetail"]')?.className ?? "");
@@ -399,6 +495,16 @@ async function runContextMenuTest(page, dev) {
     await waitClosed();
     await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 200 }] } });
     await waitClientTrade('"money":200');
+    const spent = await page.evaluate(() => {
+        const slot = document.querySelector('[data-id="TradePlayerSlot_1"]');
+        const row = slot?.querySelector('[data-id="TradeMoney"]');
+        const pill = slot?.querySelector('[data-id="TradeMoneyPill"]');
+        return {
+            poor: row?.classList.contains("Poor") === true,
+            drag: pill?.panel?.IsDraggable?.() === true,
+        };
+    });
+    if (!spent.poor || spent.drag) throw new Error(`pill should be poor once their cash is already offered: ${JSON.stringify(spent)}`);
 
     await rightClick('[data-id="JailKeycard_trade_0_chance"]');
     await waitMenu(["Get Out of Jail Free", "Chance card", "Send jail card to"]);

@@ -69,7 +69,26 @@
                             <Label text="In trade" />
                         </Panel>
                         <Label id="TradeDropBadge" class="TradeDropBadge" hittest="false" text="Drop here to add" />
-                        <NumberEntry id="TransferMoney" draggable="true" />
+                        <Panel id="TradeMoney" class="TradeMoney Empty">
+                            <NumberEntry id="TransferMoney" />
+                            <Panel id="TradeMoneyPill" class="TradeMoneyPill" draggable="true" hittestchildren="false">
+                                <Panel class="TradeMoneyPillFace">
+                                    <Panel class="GoldIcon TradeMoneySoul" />
+                                    <Panel id="TradeMoneyGrip" class="TradeMoneyGrip">
+                                        <Panel class="TradeMoneyGripCol">
+                                            <Panel class="TradeMoneyDot" />
+                                            <Panel class="TradeMoneyDot" />
+                                            <Panel class="TradeMoneyDot" />
+                                        </Panel>
+                                        <Panel class="TradeMoneyGripCol">
+                                            <Panel class="TradeMoneyDot" />
+                                            <Panel class="TradeMoneyDot" />
+                                            <Panel class="TradeMoneyDot" />
+                                        </Panel>
+                                    </Panel>
+                                </Panel>
+                            </Panel>
+                        </Panel>
                     </Panel>
                 </Panel>
                 <Panel class="TradeSlotSpacer" />

@@ -132,6 +132,8 @@
     flow-children: down;
     padding: 16px 12px 10px 12px;
     z-index: 1;
+    /* Hold the pill glow inside the card. The slot itself stays noclip for the property strip. */
+    overflow: clip;
 }
 .TradePlayerSlot .PlayerCardBackground {
     margin: 0px;
@@ -209,7 +211,7 @@
 }
 
 .TradeSlotAside {
-    width: 156px;
+    width: 224px;
     height: 100%;
     flow-children: down;
     horizontal-align: right;
@@ -253,12 +255,142 @@
     color: #FFEFD7;
     opacity: 0.35;
 }
-.TradePlayerSlot #TransferMoney {
-    width: 130px;
-    margin-top: 8px;
+/* Souls to send: the entry is typed, the round pill beside it is dragged or right-clicked. */
+.TradeMoney {
+    flow-children: right;
     horizontal-align: right;
-    border: 1px solid #FFEFD733;
+    margin-top: 8px;
+    height: 44px;
+}
+/* Dim the idle controls on the face and the entry. Opacity on the row or the pill
+   flattens the hover glow and clips it against the stepper. */
+.TradePlayerSlot.Idle #TransferMoney,
+.TradePlayerSlot.Idle .TradeMoneyPillFace {
+    brightness: 0.7;
+    saturation: 0.55;
+}
+.TradePlayerSlot #TransferMoney {
+    width: 142px;
+    height: 40px;
+    vertical-align: center;
+    background-color: #0A0C09;
+    border: 1px solid #FFEFD724;
     border-radius: 2px;
+    color: #FFEFD7;
+    font-size: 20px;
+    font-family: numericOracle;
+}
+.TradeMoney.Empty #TransferMoney {
+    opacity: 0.45;
+}
+.TradeMoneyPill {
+    width: 66px;
+    height: 44px;
+    margin-left: 8px;
+    vertical-align: center;
+    border-radius: 22px;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #1c3a2f ), to( #0f221b ) );
+    border: 2px solid #70F8C155;
+    box-shadow: 0px 2px 6px 0px #00000088;
+}
+.TradeMoney.Empty .TradeMoneyPillFace {
+    brightness: 0.65;
+    saturation: 0.5;
+}
+.TradeMoneyPill:hover {
+    border: 2px solid #70F8C1;
+    box-shadow: 0px 0px 18px 0px #70F8C166;
+}
+.TradeMoneyPill:hover .TradeMoneyPillFace {
+    brightness: 1;
+    saturation: 1;
+}
+.TradeMoneyPill.Dragging {
+    background-color: none;
+    border: 2px dashed #70F8C188;
+    box-shadow: none;
+    opacity: 1;
+}
+.TradeMoneyPill.Dragging .TradeMoneyPillFace {
+    opacity: 0.35;
+}
+.TradeMoneyPill.Dragging:hover {
+    border: 2px dashed #70F8C188;
+    box-shadow: none;
+}
+.TradeMoney.Poor #TransferMoney {
+    color: #ffa1a1;
+}
+.TradeMoney.Poor .TradeMoneyPill {
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #3a221c ), to( #241410 ) );
+    border: 2px solid #ffa1a188;
+    box-shadow: none;
+}
+.TradeMoney.Poor .TradeMoneyPill:hover {
+    border: 2px solid #ffa1a1;
+    box-shadow: none;
+}
+.TradeMoney.Poor .TradeMoneySoul {
+    wash-color: #ffa1a1;
+}
+.TradeMoney.Poor .TradeMoneyDot {
+    background-color: #ffa1a1;
+}
+.TradeMoneyPillFace {
+    width: fit-children;
+    height: 100%;
+    flow-children: right;
+    horizontal-align: center;
+    vertical-align: center;
+}
+.TradeMoneySoul {
+    width: 14px;
+    height: 22px;
+    margin-right: 5px;
+    margin-left: 0px;
+    vertical-align: center;
+}
+.TradeMoneyGrip {
+    flow-children: right;
+    vertical-align: center;
+}
+.TradeMoneyGripCol {
+    width: 5px;
+    flow-children: down;
+    margin-left: 2px;
+    vertical-align: center;
+}
+.TradeMoneyDot {
+    width: 4px;
+    height: 4px;
+    margin-top: 1px;
+    horizontal-align: center;
+    border-radius: 2px;
+    background-color: #B4FFDC;
+}
+.TradeMoneyGhost {
+    flow-children: right;
+    width: fit-children;
+    height: 40px;
+    padding: 0px 14px 0px 12px;
+    border-radius: 20px;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #2a5a48 ), to( #14322a ) );
+    border: 2px solid #70F8C1;
+    box-shadow: 0px 0px 24px 0px #70F8C177;
+    pre-transform-rotate2d: -5deg;
+}
+.TradeMoneyGhost .GoldIcon {
+    width: 14px;
+    height: 22px;
+    margin-right: 6px;
+    vertical-align: center;
+}
+.TradeMoneyGhost Label {
+    font-family: numericOracle;
+    font-size: 18px;
+    font-weight: bold;
+    color: #70F8C1;
+    vertical-align: center;
 }
 
 /* Property tiles, aligned to the bottom-right of the card. */
