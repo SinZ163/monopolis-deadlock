@@ -97,6 +97,21 @@ interface PropMapEntry {
     house4?: WorldObject;
     hotel?: WorldObject;
 }
+
+/** Titles left after buildings are sold at half; houseCount is 0 or -1 (mortgaged). */
+interface DebtorEstateLiquidation {
+    estate: Array<{ id: PurchasableTiles; houseCount: PropertyOwnership["houseCount"] }>;
+    buildingsReturned: number;
+    buildingCash: number;
+}
+
+/** Shared post-disposition context for bank / player (and later multi-creditor) bankruptcy. */
+interface BankruptcyEliminationContext {
+    wasTurnPlayer: boolean;
+    wasCurrentBidder: boolean;
+    liveAuction: AuctionState | undefined;
+    cancelled: QueueTask[];
+}
 function makePropMap(): Record<Tiles, PropMapEntry> {
     return Object.fromEntries(Object.entries(TilesObj).map(val => [val[1].id, {}])) as Record<Tiles, PropMapEntry>;
 }
@@ -1209,165 +1224,12 @@ export class GameMode {
         }
     }
     /**
-     * Bank bankruptcy Buildings sell at half and go back to the market; cash is lost;
-     * jail cards return to their decks; mortgages are cancelled; 
-     * titles are auctioned clear in board-index order. NextTurn waits until the queue drains.
+     * Sell the debtor's buildings at half price into their cash, return stock to the housing
+     * market, and clear world props. Ownership is left for the caller (bank clear vs transfer).
      */
-    private BankruptToTheBank(debtor: ServerPlayerState & { turnState: TurnState }): void {
+    private LiquidateDebtorBuildings(debtor: ServerPlayerState): DebtorEstateLiquidation {
         const market = this.net.GetTableValue("misc", "housing_market");
-        const titles: PurchasableTiles[] = [];
-        let buildingsReturned = 0;
-        for (const [id, state] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
-            if (state.owner !== debtor.pID) {
-                continue;
-            }
-            const tile = TilesObj[id];
-            if (tile && tile.type === "property" && state.houseCount > 0) {
-                debtor.money += (tile.housePrice * state.houseCount) / 2;
-                buildingsReturned += state.houseCount === 5 ? 1 : state.houseCount;
-            }
-            if (state.houseCount === 5) {
-                market.hotels += 1;
-            } else if (state.houseCount > 0) {
-                market.houses += state.houseCount;
-            }
-            this.ClearOwnedTileProps(id);
-            titles.push(id);
-            this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
-        }
-        this.net.SetTableValue("misc", "housing_market", market);
-        const jailCards = [...(debtor.jailCards ?? [])];
-        this.ReturnHeldJailCards(debtor);
-        debtor.money = 0;
-        debtor.alive = false;
-        this.SavePlayer(debtor);
-        if (!this.CancelOpenTradeIfParticipant(debtor.pID)) {
-            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
-        }
-
-        debtor.connection.player.kill();
-        after(3, () => {
-            const entry = this.RosterEntryFor(debtor.key);
-            if (entry && this.status === "live") this.hooks.onEliminated(this, entry);
-        });
-
-        const official = this.net.GetTableValue("misc", "current_turn");
-        const wasTurnPlayer = official?.pID === debtor.pID;
-        if (wasTurnPlayer) {
-            this.activePuppet?.pause();
-            this.activePuppet = undefined;
-        }
-
-
-        const liveAuction = this.net.GetTableValue("misc", "auction");
-        // A finalized auction is already decided; FinalizeAuction's timer checks the winner is still alive.
-        const auctionFinalized = !!liveAuction?.result;
-        const wasCurrentBidder = this.IsHeadAuction() && !auctionFinalized && liveAuction?.current_bidder === debtor.pID;
-        const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
-        if (liveAuction && auctionEntry && !auctionFinalized) {
-            auctionEntry.hasWithdrawn = true;
-            if (this.IsHeadAuction()) {
-                const rolledBack = this.RollBackDeadTopBids(liveAuction);
-                if (!rolledBack) this.PushAuctionLog(liveAuction, { type: "bankrupt", pID: debtor.pID });
-            }
-            // When they were the bidder, AdvanceAuctionTurn below publishes the rollback and the next
-            // bidder in one table update, so the client animates the void once.
-            if (!wasCurrentBidder) this.net.SetTableValue("misc", "auction", liveAuction);
-        }
-
-        const cancelled = removeActorTasks(this.net, debtor.pID);
-        this.DropBirthdayCollectionIfCreditorDead(debtor.pID);
-        titles.sort((a, b) => this.BoardIndexOf(a) - this.BoardIndexOf(b));
-        print(
-            "BankruptToTheBank",
-            debtor.pID,
-            "titles", titles.join(","),
-            "buildingsReturned", buildingsReturned,
-            "jailCards", jailCards.join(",") || "(none)",
-            "cancelledTasks", cancelled.map((t) => t.id).join(",") || "(none)",
-            "wasTurnPlayer", wasTurnPlayer,
-        );
-
-        const alive = Object.values(this.playerState.GetAllValues()).filter((ps) => ps.alive);
-        if (alive.length <= 1) {
-            clearTaskQueue(this.net);
-            this.Finish(alive[0]);
-            return;
-        }
-
-        const firstBidder = this.NextAliveAfter(debtor.pID);
-        if (firstBidder === undefined) {
-            clearTaskQueue(this.net);
-            this.Finish(alive[0]);
-            return;
-        }
-
-        const nextTurnResume: QueueResume = { mode: "next_turn", after: debtor.pID };
-        const resumeIfEmpty = wasTurnPlayer ? nextTurnResume : this.DefaultQueueResume();
-
-        if (titles.length === 0) {
-            if (wasTurnPlayer) {
-                if (this.IsQueueBusy()) {
-                    setQueueResume(this.net, nextTurnResume);
-                } else {
-                    this.NextTurn();
-                }
-            } else if (!this.IsQueueBusy()) {
-                // Last queued birthday debt may have just drained via bankruptcy (no titles).
-                const leftover = getTaskQueue(this.net);
-                const resume = leftover.resume;
-                clearTaskQueue(this.net);
-                this.ApplyQueueResume(resume);
-            }
-            if (wasCurrentBidder && liveAuction) {
-                this.AdvanceAuctionTurn(liveAuction);
-            }
-            return;
-        }
-
-        const tasks: AuctionTask[] = titles.map((property) => ({
-            id: newTaskId(),
-            type: "auction",
-            property,
-            firstBidder,
-        }));
-        const head = this.GetQueueHead();
-        const afterLiveAuction = !!head && head.type === "auction";
-        if (afterLiveAuction) {
-            insertTasksAt(this.net, 1, tasks, resumeIfEmpty);
-        } else {
-            unshiftTasks(this.net, tasks, resumeIfEmpty);
-        }
-        if (wasTurnPlayer) {
-            setQueueResume(this.net, nextTurnResume);
-        }
-
-        if (wasCurrentBidder && liveAuction) {
-            this.AdvanceAuctionTurn(liveAuction);
-        } else if (!afterLiveAuction) {
-            this.MaybeStartHeadAuction();
-        }
-
-        const q = getTaskQueue(this.net);
-        print(
-            "BankruptToTheBank queued",
-            "firstBidder", firstBidder,
-            "afterLiveAuction", afterLiveAuction,
-            "resume", q.resume?.mode ?? "(none)",
-            "tasks", JSON.stringify(q.tasks),
-        );
-    }
-
-    private BankruptToPlayer(debtor: ServerPlayerState & { turnState: TurnState }, creditor: PlayerID): void {
-        const creditorState = this.playerState.GetValue(creditor);
-        if (!creditorState || !creditorState.alive || creditor === debtor.pID) {
-            print("BankruptToPlayer: invalid creditor", creditor);
-            return;
-        }
-
-        const market = this.net.GetTableValue("misc", "housing_market");
-        const transferred: Array<[PurchasableTiles, PropertyOwnership]> = [];
-        const mortgaged: PurchasableTiles[] = [];
+        const estate: DebtorEstateLiquidation["estate"] = [];
         let buildingsReturned = 0;
         let buildingCash = 0;
         for (const [id, state] of Object.entries(this.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
@@ -1389,12 +1251,205 @@ export class GameMode {
                 market.houses += state.houseCount;
             }
             this.ClearOwnedTileProps(id);
+            estate.push({ id, houseCount });
+        }
+        this.net.SetTableValue("misc", "housing_market", market);
+        return { estate, buildingsReturned, buildingCash };
+    }
+
+    /**
+     * Shared elimination spine after cash / jail cards / titles are disposed: mark dead, trade UI,
+     * kill flavor, onEliminated, puppet pause, auction leave, drop their tasks / birthday debts.
+     */
+    private EliminateBankruptPlayer(
+        debtor: ServerPlayerState & { turnState: TurnState },
+        kill: () => void,
+    ): BankruptcyEliminationContext {
+        debtor.alive = false;
+        this.SavePlayer(debtor);
+        if (!this.CancelOpenTradeIfParticipant(debtor.pID)) {
+            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        }
+
+        kill();
+        after(3, () => {
+            const entry = this.RosterEntryFor(debtor.key);
+            if (entry && this.status === "live") this.hooks.onEliminated(this, entry);
+        });
+
+        const official = this.net.GetTableValue("misc", "current_turn");
+        const wasTurnPlayer = official?.pID === debtor.pID;
+        if (wasTurnPlayer) {
+            this.activePuppet?.pause();
+            this.activePuppet = undefined;
+        }
+
+        const liveAuction = this.net.GetTableValue("misc", "auction");
+        // A finalized auction is already decided; FinalizeAuction's timer checks the winner is still alive.
+        const auctionFinalized = !!liveAuction?.result;
+        const wasCurrentBidder = this.IsHeadAuction() && !auctionFinalized && liveAuction?.current_bidder === debtor.pID;
+        const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
+        if (liveAuction && auctionEntry && !auctionFinalized) {
+            auctionEntry.hasWithdrawn = true;
+            if (this.IsHeadAuction()) {
+                const rolledBack = this.RollBackDeadTopBids(liveAuction);
+                if (!rolledBack) this.PushAuctionLog(liveAuction, { type: "bankrupt", pID: debtor.pID });
+            }
+            // When they were the bidder, AdvanceAuctionTurn below publishes the rollback and the next
+            // bidder in one table update, so the client animates the void once.
+            if (!wasCurrentBidder) this.net.SetTableValue("misc", "auction", liveAuction);
+        }
+
+        const cancelled = removeActorTasks(this.net, debtor.pID);
+        this.DropBirthdayCollectionIfCreditorDead(debtor.pID);
+        return { wasTurnPlayer, wasCurrentBidder, liveAuction, cancelled };
+    }
+
+    /** ≤1 alive ends the match; returns true when finished. */
+    private FinishIfFewAlive(): boolean {
+        const alive = Object.values(this.playerState.GetAllValues()).filter((ps) => ps.alive);
+        if (alive.length <= 1) {
+            clearTaskQueue(this.net);
+            this.Finish(alive[0]);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * After elimination: queue follow-ups (bank auctions / mortgage decisions) after a live auction
+     * head when needed, or resume next_turn / leftover resume when empty. AdvanceAuctionTurn when
+     * the debtor was the current bidder; otherwise MaybeStartHeadAuction for a fresh auction head.
+     */
+    private SettleBankruptcyFollowUps(
+        debtor: ServerPlayerState & { turnState: TurnState },
+        ctx: BankruptcyEliminationContext,
+        followUps: QueueTask[],
+    ): { afterLiveAuction: boolean } {
+        const { wasTurnPlayer, wasCurrentBidder, liveAuction } = ctx;
+        const nextTurnResume: QueueResume = { mode: "next_turn", after: debtor.pID };
+        const resumeIfEmpty = wasTurnPlayer ? nextTurnResume : this.DefaultQueueResume();
+        const head = this.GetQueueHead();
+        const afterLiveAuction = !!head && head.type === "auction";
+
+        if (followUps.length === 0) {
+            if (wasTurnPlayer) {
+                if (this.IsQueueBusy()) {
+                    setQueueResume(this.net, nextTurnResume);
+                } else {
+                    this.NextTurn();
+                }
+            } else if (!this.IsQueueBusy()) {
+                // Last queued birthday debt may have just drained via bankruptcy (no follow-ups).
+                const leftover = getTaskQueue(this.net);
+                const resume = leftover.resume;
+                clearTaskQueue(this.net);
+                this.ApplyQueueResume(resume);
+            }
+            if (wasCurrentBidder && liveAuction) {
+                this.AdvanceAuctionTurn(liveAuction);
+            }
+            return { afterLiveAuction };
+        }
+
+        if (afterLiveAuction) {
+            insertTasksAt(this.net, 1, followUps, resumeIfEmpty);
+        } else {
+            unshiftTasks(this.net, followUps, resumeIfEmpty);
+        }
+        if (wasTurnPlayer) {
+            setQueueResume(this.net, nextTurnResume);
+        }
+
+        if (wasCurrentBidder && liveAuction) {
+            this.AdvanceAuctionTurn(liveAuction);
+        } else if (!afterLiveAuction) {
+            this.MaybeStartHeadAuction();
+        }
+        return { afterLiveAuction };
+    }
+
+    /**
+     * Bank bankruptcy: buildings sell at half and go back to the market; cash is lost;
+     * jail cards return to their decks; mortgages are cancelled;
+     * titles are auctioned clear in board-index order. NextTurn waits until the queue drains.
+     */
+    private BankruptToTheBank(debtor: ServerPlayerState & { turnState: TurnState }): void {
+        const { estate, buildingsReturned } = this.LiquidateDebtorBuildings(debtor);
+        const titles: PurchasableTiles[] = [];
+        for (const { id } of estate) {
+            titles.push(id);
+            // Mortgages are cancelled when titles return to the bank.
+            this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
+        }
+
+        const jailCards = [...(debtor.jailCards ?? [])];
+        this.ReturnHeldJailCards(debtor);
+        debtor.money = 0;
+
+        const ctx = this.EliminateBankruptPlayer(debtor, () => {
+            debtor.connection.player.kill();
+        });
+        titles.sort((a, b) => this.BoardIndexOf(a) - this.BoardIndexOf(b));
+        print(
+            "BankruptToTheBank",
+            debtor.pID,
+            "titles", titles.join(","),
+            "buildingsReturned", buildingsReturned,
+            "jailCards", jailCards.join(",") || "(none)",
+            "cancelledTasks", ctx.cancelled.map((t) => t.id).join(",") || "(none)",
+            "wasTurnPlayer", ctx.wasTurnPlayer,
+        );
+
+        if (this.FinishIfFewAlive()) {
+            return;
+        }
+
+        const firstBidder = this.NextAliveAfter(debtor.pID);
+        if (firstBidder === undefined) {
+            const alive = Object.values(this.playerState.GetAllValues()).filter((ps) => ps.alive);
+            clearTaskQueue(this.net);
+            this.Finish(alive[0]);
+            return;
+        }
+
+        const followUps: AuctionTask[] = titles.map((property) => ({
+            id: newTaskId(),
+            type: "auction",
+            property,
+            firstBidder,
+        }));
+        const { afterLiveAuction } = this.SettleBankruptcyFollowUps(debtor, ctx, followUps);
+        if (titles.length === 0) {
+            return;
+        }
+
+        const q = getTaskQueue(this.net);
+        print(
+            "BankruptToTheBank queued",
+            "firstBidder", firstBidder,
+            "afterLiveAuction", afterLiveAuction,
+            "resume", q.resume?.mode ?? "(none)",
+            "tasks", JSON.stringify(q.tasks),
+        );
+    }
+
+    private BankruptToPlayer(debtor: ServerPlayerState & { turnState: TurnState }, creditor: PlayerID): void {
+        const creditorState = this.playerState.GetValue(creditor);
+        if (!creditorState || !creditorState.alive || creditor === debtor.pID) {
+            print("BankruptToPlayer: invalid creditor", creditor);
+            return;
+        }
+
+        const { estate, buildingsReturned, buildingCash } = this.LiquidateDebtorBuildings(debtor);
+        const transferred: Array<[PurchasableTiles, PropertyOwnership]> = [];
+        const mortgaged: PurchasableTiles[] = [];
+        for (const { id, houseCount } of estate) {
             transferred.push([id, { owner: creditor, houseCount }]);
             if (houseCount === -1) {
                 mortgaged.push(id);
             }
         }
-        this.net.SetTableValue("misc", "housing_market", market);
         for (const [id, state] of transferred) {
             this.propertyOwnership.SetValue(id, state);
         }
@@ -1420,50 +1475,15 @@ export class GameMode {
         debtor.jailCards = [];
 
         this.SavePlayer(creditorState);
-        debtor.alive = false;
-        this.SavePlayer(debtor);
-        if (!this.CancelOpenTradeIfParticipant(debtor.pID)) {
-            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
-        }
-
-        const attacker = creditorState.connection.player.pawn()?.entity;
-        const victim = debtor.connection.player.pawn()?.entity;
-        if (attacker && victim) {
-            killEntity({ attacker, victim });
-        } else {
-            debtor.connection.player.kill();
-        }
-        after(3, () => {
-            const entry = this.RosterEntryFor(debtor.key);
-            if (entry && this.status === "live") this.hooks.onEliminated(this, entry);
-        });
-
-        const official = this.net.GetTableValue("misc", "current_turn");
-        const wasTurnPlayer = official?.pID === debtor.pID;
-        if (wasTurnPlayer) {
-            this.activePuppet?.pause();
-            this.activePuppet = undefined;
-        }
-
-
-        const liveAuction = this.net.GetTableValue("misc", "auction");
-        // A finalized auction is already decided; FinalizeAuction's timer checks the winner is still alive.
-        const auctionFinalized = !!liveAuction?.result;
-        const wasCurrentBidder = this.IsHeadAuction() && !auctionFinalized && liveAuction?.current_bidder === debtor.pID;
-        const auctionEntry = liveAuction?.playerStates?.[debtor.pID];
-        if (liveAuction && auctionEntry && !auctionFinalized) {
-            auctionEntry.hasWithdrawn = true;
-            if (this.IsHeadAuction()) {
-                const rolledBack = this.RollBackDeadTopBids(liveAuction);
-                if (!rolledBack) this.PushAuctionLog(liveAuction, { type: "bankrupt", pID: debtor.pID });
+        const ctx = this.EliminateBankruptPlayer(debtor, () => {
+            const attacker = creditorState.connection.player.pawn()?.entity;
+            const victim = debtor.connection.player.pawn()?.entity;
+            if (attacker && victim) {
+                killEntity({ attacker, victim });
+            } else {
+                debtor.connection.player.kill();
             }
-            // When they were the bidder, AdvanceAuctionTurn below publishes the rollback and the next
-            // bidder in one table update, so the client animates the void once.
-            if (!wasCurrentBidder) this.net.SetTableValue("misc", "auction", liveAuction);
-        }
-
-        const cancelled = removeActorTasks(this.net, debtor.pID);
-        this.DropBirthdayCollectionIfCreditorDead(debtor.pID);
+        });
         mortgaged.sort((a, b) => this.BoardIndexOf(a) - this.BoardIndexOf(b));
         print(
             "BankruptToPlayer",
@@ -1476,57 +1496,22 @@ export class GameMode {
             "jailMoved", movedCards.join(",") || "(none)",
             "jailReturned", returnedCards.join(",") || "(none)",
             "buildingsReturned", buildingsReturned,
-            "cancelledTasks", cancelled.map((t) => t.id).join(",") || "(none)",
-            "wasTurnPlayer", wasTurnPlayer,
+            "cancelledTasks", ctx.cancelled.map((t) => t.id).join(",") || "(none)",
+            "wasTurnPlayer", ctx.wasTurnPlayer,
         );
 
-        const alive = Object.values(this.playerState.GetAllValues()).filter((ps) => ps.alive);
-        if (alive.length <= 1) {
-            clearTaskQueue(this.net);
-            this.Finish(alive[0]);
+        if (this.FinishIfFewAlive()) {
             return;
         }
 
-        const nextTurnResume: QueueResume = { mode: "next_turn", after: debtor.pID };
-        const resumeIfEmpty = wasTurnPlayer ? nextTurnResume : this.DefaultQueueResume();
-        const head = this.GetQueueHead();
-        const afterLiveAuction = !!head && head.type === "auction";
-
-        if (mortgaged.length === 0) {
-            if (wasTurnPlayer) {
-                if (this.IsQueueBusy()) {
-                    setQueueResume(this.net, nextTurnResume);
-                } else {
-                    this.NextTurn();
-                }
-            } else if (!this.IsQueueBusy()) {
-                // Last queued birthday debt may have just drained via bankruptcy (no mortgaged titles).
-                const leftover = getTaskQueue(this.net);
-                const resume = leftover.resume;
-                clearTaskQueue(this.net);
-                this.ApplyQueueResume(resume);
-            }
-        } else {
-            const tasks: MortgageDecisionTask[] = mortgaged.map((property) => ({
-                id: newTaskId(),
-                type: "mortgage_decision",
-                actor: creditor,
-                property,
-                source: "bankruptcy",
-            }));
-            if (afterLiveAuction) {
-                insertTasksAt(this.net, 1, tasks, resumeIfEmpty);
-            } else {
-                unshiftTasks(this.net, tasks, resumeIfEmpty);
-            }
-            if (wasTurnPlayer) {
-                setQueueResume(this.net, nextTurnResume);
-            }
-        }
-
-        if (wasCurrentBidder && liveAuction) {
-            this.AdvanceAuctionTurn(liveAuction);
-        }
+        const followUps: MortgageDecisionTask[] = mortgaged.map((property) => ({
+            id: newTaskId(),
+            type: "mortgage_decision",
+            actor: creditor,
+            property,
+            source: "bankruptcy",
+        }));
+        const { afterLiveAuction } = this.SettleBankruptcyFollowUps(debtor, ctx, followUps);
 
         const q = getTaskQueue(this.net);
         print(
