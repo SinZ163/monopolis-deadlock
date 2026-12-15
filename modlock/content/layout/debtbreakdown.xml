@@ -7,7 +7,7 @@
         <include src="file://{resources}/scripts/{addon}/common/common.js" />
         <include src="file://{resources}/scripts/{addon}/panorama/debtbreakdown.js" />
     </scripts>
-    <Panel class="DebtBreakdown" ontooltiploaded="onDebtBreakdown()" hittest="false">
+    <Panel id="DebtBreakdown" class="DebtBreakdown" ontooltiploaded="onDebtBreakdown()" hittest="false">
         <Label class="DebtBreakdownHeading" text="Owes" />
         <Panel id="DebtBreakdownTotal" class="DebtBreakdownAmount" />
         <Panel id="DebtBreakdownLines" />

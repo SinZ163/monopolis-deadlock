@@ -832,6 +832,22 @@
 .TradeOfferNet.Zero .TradeValueAmount {
     opacity: 0.45;
 }
+.TradeOfferNet .TradeOfferFeeStar {
+    visibility: collapse;
+    font-family: block;
+    font-size: 14px;
+    margin-left: 1px;
+    vertical-align: center;
+}
+.TradeOfferNet.Fee .TradeOfferFeeStar {
+    visibility: visible;
+}
+.TradeOfferNet.Pos .TradeOfferFeeStar {
+    color: #70F8C1;
+}
+.TradeOfferNet.Neg .TradeOfferFeeStar {
+    color: #FF8A73;
+}
 .TradeOfferChip {
     height: 28px;
     width: fit-children;
@@ -1066,40 +1082,650 @@
     color: #C6C6C6;
 }
 
+/* Confirm screen: one column per player, then the accept bar. */
 #TradeConfirmation {
     ignore-parent-flow: true;
-    horizontal-align: center;
+    horizontal-align: left;
+    vertical-align: top;
+    width: 100%;
+    height: 100%;
+    flow-children: down;
+    padding: 16px 18px 14px 18px;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #171a14 ), to( #10130D ) );
+    z-index: 6;
+}
+#TradeConfirmation .inlinegold {
+    height: 14px;
+    width: height-percentage(100%);
+    wash-color: #70F8C1;
+    vertical-align: top;
+    margin-left: 1px;
+    margin-right: 1px;
+}
+#TradeConfirmation .SoulCount {
+    white-space: nowrap;
+}
+
+#TradeConfirmHeader {
+    width: 100%;
+    height: 44px;
+    flow-children: right;
+    margin-bottom: 8px;
+}
+#TradeConfirmTitle {
+    font-family: oracle;
+    font-weight: bold;
+    font-size: 32px;
+    color: #FFEFD7;
     vertical-align: center;
-    background-color: #10130Df2;
-    border: 1px solid #ffffff22;
+}
+#TradeConfirmSubtitle {
+    width: fill-parent-flow(1.0);
+    font-family: block;
+    font-size: 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.45;
+    vertical-align: center;
+    margin-left: 16px;
+    margin-top: 4px;
+}
+#TradeConfirmProgress {
+    flow-children: right;
+    vertical-align: center;
+    height: 100%;
+}
+#TradeConfirmProgressLabel {
+    font-size: 14px;
+    color: #FFEFD7;
+    opacity: 0.8;
+    vertical-align: center;
+}
+#TradeConfirmProgressTrack {
+    width: 140px;
+    height: 6px;
+    margin-left: 10px;
+    vertical-align: center;
+    background-color: #ffffff18;
     border-radius: 3px;
-    padding: 28px 32px 20px 32px;
-    z-index: 5;
+    overflow: clip;
+}
+#TradeConfirmProgressFill {
+    width: 0px;
+    height: 100%;
+    background-color: #69E799;
+}
+
+#TradeConfirmBlock {
+    width: 100%;
+    flow-children: right;
+    margin-bottom: 10px;
+    padding: 12px 16px;
+    background-color: #EE594516;
+    border: 1px solid #EE594540;
+    border-left: 4px solid #EE5945;
+    border-radius: 3px;
+}
+#TradeConfirmBlock.Warn {
+    background-color: #FFC87014;
+    border: 1px solid #FFC87030;
+    border-left: 4px solid #FFC870;
+}
+#TradeConfirmBlockMark {
+    width: 28px;
+    height: 28px;
+    margin-right: 12px;
+    margin-top: 2px;
+    background-color: #EE5945;
+    color: #10130D;
+    font-family: oracle;
+    font-size: 18px;
+    font-weight: bold;
+    border-radius: 14px;
+    text-align: center;
+    padding-top: 2px;
+}
+#TradeConfirmBlock.Warn #TradeConfirmBlockMark {
+    background-color: #FFC870;
+}
+.TradeConfirmBlockCopy {
+    width: fill-parent-flow(1.0);
     flow-children: down;
 }
+#TradeConfirmBlockTitle,
+#TradeConfirmBlockBody {
+    width: 100%;
+}
+#TradeConfirmBlockTitle {
+    font-family: oracle;
+    font-size: 18px;
+    font-weight: bold;
+    color: #FF8A73;
+}
+#TradeConfirmBlock.Warn #TradeConfirmBlockTitle {
+    color: #FFC870;
+}
+#TradeConfirmBlockBody {
+    font-size: 14px;
+    color: #FFEFD7cc;
+    margin-top: 4px;
+}
+
 #TradeConfirmationStatus {
+    width: 100%;
+    height: fill-parent-flow(1.0);
     flow-children: right;
-    horizontal-align: center;
 }
-#TradeConfirmationStatus #PlayerImage {
+.TradeConfirmColumn {
+    width: fill-parent-flow(1.0);
+    height: 100%;
+    margin-right: 10px;
+    flow-children: down;
+    background-color: #1a1e18;
+    border-radius: 3px;
+    overflow: clip;
+}
+.TradeConfirmHead {
+    width: 100%;
     height: 100px;
-    width: 100px;
-    margin: 0px 20px;
+    flow-children: right;
+    padding: 8px 10px;
 }
-.TradeConfirmationSlot.Accepted {
-    border: 3px solid greenyellow;
+.TradeConfirmHead .PlayerCardBackground {
+    border-radius: 3px 3px 0px 0px;
 }
-.TradeConfirmationSlot.Rejected {
-    border: 3px solid red;
+.TradeConfirmCoin,
+.TradeConfirmIdentity,
+.TradeConfirmPill {
+    z-index: 1;
+}
+.TradeConfirmCoin {
+    width: 46px;
+    height: 68px;
+    margin-right: 12px;
+    vertical-align: center;
+}
+.TradeConfirmCoin .HeroImageContainer {
+    width: 100%;
+    height: 68px;
+    border-radius: 4px 4px 23px 23px;
+    transition-duration: 0s;
+}
+.TradeConfirmCoin CitadelHeroImage {
+    width: 100%;
+    height: 100%;
+}
+.TradeConfirmIdentity {
+    width: fill-parent-flow(1.0);
+    height: 100%;
+    flow-children: down;
+    vertical-align: center;
+    padding-top: 4px;
+}
+.TradeConfirmNameRow {
+    width: 100%;
+    height: 36px;
+    flow-children: right;
+}
+.TradeConfirmNameRow #PlayerName {
+    width: fill-parent-flow(1.0);
+    height: 36px;
+    font-size: 16px;
+    font-weight: bold;
+    text-shadow: none;
+    vertical-align: center;
+    white-space: normal;
+}
+.TradeConfirmSouls {
+    width: 100%;
+    height: 22px;
+    flow-children: right;
+    margin-top: 2px;
+}
+.TradeConfirmSouls .GoldIcon {
+    width: 12px;
+    height: 18px;
+    margin-right: 2px;
+    margin-left: 0px;
+    img-shadow: none;
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    vertical-align: center;
+    transform: translateY(-1px);
+    wash-color: #70F8C1;
+}
+.TradeConfirmTotalRow .GoldIcon,
+.TradeConfirmMovedValue .GoldIcon {
+    width: 12px;
+    height: 16px;
+    margin-right: 2px;
+    img-shadow: none;
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    vertical-align: center;
+    wash-color: #70F8C1;
+}
+.TradeConfirmSouls Label {
+    font-family: numericOracle;
+    font-size: 15px;
+    color: #70F8C1;
+    vertical-align: center;
+    white-space: nowrap;
+}
+.TradeConfirmArrow {
+    margin-left: 4px;
+    margin-right: 4px;
+    color: #FFEFD7;
+    opacity: 0.7;
+}
+.TradeConfirmPill {
+    margin-left: 6px;
+    padding: 3px 6px;
+    font-family: block;
+    font-size: 10px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    text-align: center;
+    vertical-align: center;
+    border-radius: 2px;
+}
+.TradeConfirmPill.YourCall {
+    background-color: #FFED79;
+    color: #10130D;
+}
+.TradeConfirmPill.Accepted {
+    background-color: #69E799;
+    color: #0d1f14;
+}
+.TradeConfirmPill.Waiting {
+    background-color: #FFEFD71c;
+    color: #FFEFD7aa;
+}
+.TradeConfirmPill.Rejected {
+    background-color: #EE5945;
+    color: #10130D;
+}
+
+.TradeConfirmBody {
+    width: 100%;
+    height: fill-parent-flow(1.0);
+    flow-children: down;
+    overflow: squish scroll;
+    padding: 10px 12px 8px 12px;
+}
+.TradeConfirmLane {
+    width: 100%;
+    flow-children: down;
+    margin-bottom: 8px;
+}
+.TradeConfirmLaneLabel {
+    font-family: block;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.42;
+    margin-bottom: 4px;
+}
+.TradeConfirmLines {
+    width: 100%;
+    flow-children: down;
+}
+.TradeConfirmNone {
+    font-size: 13px;
+    color: #FFEFD7;
+    opacity: 0.3;
+    margin-top: 2px;
+    margin-bottom: 4px;
+}
+.TradeConfirmLine {
+    width: 100%;
+    height: 32px;
+    flow-children: right;
+    margin-bottom: 4px;
+    background-color: #FFEFD712;
+    border-radius: 2px;
+}
+.TradeConfirmLine.Souls {
+    background-color: #70F8C114;
+}
+#TradeConfirmLineName {
+    width: fill-parent-flow(1.0);
+    vertical-align: center;
+    margin-right: 6px;
+    font-size: 14px;
+    font-weight: bold;
+    color: #FFEFD7;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.TradeConfirmLine.Souls #TradeConfirmLineName {
+    width: fit-children;
+    color: #70F8C1;
+    font-family: numericOracle;
+    font-size: 15px;
+    margin-left: 2px;
+}
+.TradeConfirmLineMeta {
+    width: fit-children;
+    height: 22px;
+    margin-right: 6px;
+    flow-children: right;
+    vertical-align: center;
+}
+.TradeConfirmLineMeta Label {
+    font-size: 13px;
+    color: #FFEFD7;
+    vertical-align: center;
+    white-space: nowrap;
+}
+.TradeConfirmMetaAmount {
+    font-family: numericOracle;
+    font-size: 14px;
+    opacity: 0.8;
+}
+.TradeConfirmMetaSoul {
+    width: 12px;
+    height: 18px;
+    margin-right: 2px;
+    vertical-align: center;
+    transform: translateY(-1px);
+    img-shadow: none;
+    background-size: contain;
+    background-image: url("s2r://panorama/images/hud/icons/icon_soul.vsvg");
+    background-repeat: no-repeat;
+    background-position: center;
+    wash-color: #FFEFD7;
+}
+.TradeConfirmLine.Mortgaged .TradeConfirmMetaAmount {
+    color: #FF8A73;
+    opacity: 1;
+}
+.TradeConfirmLine.Mortgaged .TradeConfirmMetaSoul {
+    wash-color: #FF8A73;
+}
+.TradeConfirmBar {
+    width: 8px;
+    height: 100%;
+    margin-right: 10px;
+    overflow: noclip;
+}
+.TradeConfirmBar.brown { background-color: #A8613A; }
+.TradeConfirmBar.teal { background-color: #5FD3E6; }
+.TradeConfirmBar.magenta { background-color: #DB5FC0; }
+.TradeConfirmBar.orange { background-color: #E88B2E; }
+.TradeConfirmBar.red { background-color: #DE4A3C; }
+.TradeConfirmBar.yellow { background-color: #E8CF4A; }
+.TradeConfirmBar.green { background-color: #4DB35C; }
+.TradeConfirmBar.blue { background-color: #4A6FDB; }
+.TradeConfirmBar.railroad { background-color: #8796A6; }
+.TradeConfirmBar.utility { background-color: #F0E6CC; }
+.TradeConfirmBar.Mortgaged.brown { background-color: #4D321F; }
+.TradeConfirmBar.Mortgaged.teal { background-color: #306064; }
+.TradeConfirmBar.Mortgaged.magenta { background-color: #613155; }
+.TradeConfirmBar.Mortgaged.orange { background-color: #66431A; }
+.TradeConfirmBar.Mortgaged.red { background-color: #622920; }
+.TradeConfirmBar.Mortgaged.yellow { background-color: #665E25; }
+.TradeConfirmBar.Mortgaged.green { background-color: #28532D; }
+.TradeConfirmBar.Mortgaged.blue { background-color: #27385F; }
+.TradeConfirmBar.Mortgaged.railroad { background-color: #40474A; }
+.TradeConfirmBar.Mortgaged.utility { background-color: #6A6759; }
+.TradeConfirmSoul {
+    width: 12px;
+    height: 18px;
+    margin-left: 8px;
+    margin-right: 2px;
+    vertical-align: center;
+    transform: translateY(-1px);
+    background-image: url("s2r://panorama/images/hud/icons/icon_soul.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    wash-color: #70F8C1;
+}
+.TradeConfirmJail {
+    width: 22px;
+    height: 16px;
+    margin-left: 8px;
+    margin-right: 8px;
+    vertical-align: center;
+    border-radius: 2px;
+    border: 1px solid #1a1a1a;
+}
+.TradeConfirmJail.chance {
+    background-color: #E8872E;
+    border-color: #8A4A10;
+}
+.TradeConfirmJail.communitychest {
+    background-color: #3D7CC4;
+    border-color: #1E3F6E;
+}
+.TradeConfirmJail Image {
+    width: 12px;
+    height: 12px;
+    horizontal-align: center;
+    vertical-align: center;
+    wash-color: #FFEFD7;
+}
+.TradeConfirmLineWho {
+    width: fit-children;
+    margin-right: 8px;
+    flow-children: right;
+    vertical-align: center;
+}
+.TradeConfirmLineWho #PlayerName {
+    width: fit-children;
+    font-family: oracle;
+    font-size: 12px;
+    font-weight: bold;
+    text-shadow: none;
+    vertical-align: center;
+    opacity: 0.75;
+    white-space: nowrap;
+}
+
+.TradeConfirmFee {
+    width: 100%;
+    flow-children: right;
+    margin-top: 6px;
+    padding: 8px 10px;
+    background-color: #FFC87014;
+    border-left: 3px solid #FFC870;
+    border-radius: 2px;
+}
+.TradeConfirmFee.Short {
+    background-color: #EE594518;
+    border-left: 3px solid #EE5945;
+}
+.TradeConfirmFeeMark {
+    width: 16px;
+    margin-right: 8px;
+    font-size: 14px;
+    font-weight: bold;
+    color: #FFC870;
+    vertical-align: top;
+}
+.TradeConfirmFee.Short .TradeConfirmFeeMark {
+    color: #FF8A73;
+}
+.TradeConfirmFeeCopy {
+    width: fill-parent-flow(1.0);
+    flow-children: down;
+}
+#TradeConfirmFeeBody,
+#TradeConfirmFeeCheck {
+    width: 100%;
+    font-size: 13px;
+    color: #FFEFD7cc;
+}
+.TradeConfirmFee.Covers #TradeConfirmFeeCheck {
+    color: #69E799;
+    font-weight: bold;
+    margin-top: 4px;
+}
+.TradeConfirmFee.Short #TradeConfirmFeeCheck {
+    color: #FF8A73;
+    font-weight: bold;
+    margin-top: 4px;
+}
+
+.TradeConfirmTotals {
+    width: 100%;
+    height: 64px;
+    flow-children: right;
+    padding: 6px 4px 6px 4px;
+    border-top: 1px solid #ffffff14;
+    overflow: noclip;
+}
+.TradeConfirmTotal {
+    width: fill-parent-flow(1.0);
+    height: 100%;
+    flow-children: down;
+    padding-left: 4px;
+    overflow: noclip;
+}
+.TradeConfirmTotalLabel {
+    height: 22px;
+    font-family: block;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7;
+    opacity: 0.42;
+}
+.TradeConfirmTotalRow {
+    height: 18px;
+    flow-children: right;
+    margin-top: 2px;
+    overflow: noclip;
+}
+.TradeConfirmTotalRow Label {
+    font-family: numericOracle;
+    font-size: 16px;
+    color: #70F8C1;
+    vertical-align: center;
+}
+.TradeConfirmTotalRow .TradeConfirmFeeStar {
+    visibility: collapse;
+    font-family: block;
+    font-size: 14px;
+    margin-left: 1px;
+    vertical-align: center;
+}
+.TradeConfirmTotal.Fee .TradeConfirmFeeStar {
+    visibility: visible;
+}
+.TradeConfirmTotal.Neg .GoldIcon {
+    wash-color: #FF8A73;
+}
+.TradeConfirmTotal.Neg .TradeConfirmTotalRow Label {
+    color: #FF8A73;
+}
+.TradeConfirmTotal.Zero .GoldIcon {
+    wash-color: #FFEFD7;
+}
+.TradeConfirmTotal.Zero .TradeConfirmTotalRow Label {
+    color: #FFEFD7;
+    opacity: 0.45;
+}
+
+#TradeConfirmMoved {
+    width: 100%;
+    height: 26px;
+    flow-children: right;
+    margin-top: 8px;
+}
+.TradeConfirmMovedLabel {
+    margin-right: 8px;
+    font-size: 14px;
+    color: #FFEFD7;
+    opacity: 0.75;
+    vertical-align: center;
+}
+#TradeConfirmMovedSpacer {
+    width: fill-parent-flow(1.0);
+    height: 1px;
+}
+.TradeConfirmMovedValue {
+    flow-children: right;
+    vertical-align: center;
+}
+.TradeConfirmMovedValue Label {
+    font-family: numericOracle;
+    font-size: 16px;
+    color: #70F8C1;
+    vertical-align: center;
+}
+
+#TradeConfirmBar {
+    width: 100%;
+    height: 58px;
+    flow-children: right;
+    margin-top: 4px;
+}
+#TradeConfirmMessage {
+    width: fill-parent-flow(1.0);
+    font-size: 15px;
+    color: #FFEFD7cc;
+    vertical-align: center;
+    margin-right: 12px;
+}
+#TradeConfirmMessage .TradeConfirmEm {
+    font-weight: bold;
+    color: #FFEFD7;
 }
 #TradeAcceptButtons {
     flow-children: right;
-    horizontal-align: center;
-    margin-top: 12px;
+    vertical-align: center;
+    horizontal-align: right;
+    margin-top: 0px;
 }
 #TradeAcceptButtons .ButtonContainer {
-    height: 80px;
+    width: 190px;
+    height: 52px;
+    margin-left: 12px;
+}
+#TradeAcceptButtons .Choice {
+    width: 100%;
+    height: 50px;
+    margin: 0px;
+    padding: 0px;
+    pre-transform-rotate2d: 0deg;
+    pre-transform-scale2d: 1;
+    opacity-mask: none;
+    vertical-align: center;
+    horizontal-align: center;
 }
 #TradeAcceptButtons .Choice Label {
-    font-size: 28px;
+    font-family: oracle;
+    font-size: 22px;
+    font-weight: bold;
+    horizontal-align: center;
+    vertical-align: center;
+    text-shadow: none;
+    opacity-mask: none;
+}
+#TradeAcceptButton .Choice {
+    background-image: none;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #8ff0b3 ), to( #4fc382 ) );
+}
+#TradeAcceptButton .Choice Label {
+    color: #0d1f14;
+}
+#TradeRejectButton .Choice {
+    background-image: none;
+    background-color: gradient( linear, 0% 0%, 0% 100%, from( #3a1a16 ), to( #22110e ) );
+    border: 1px solid #EE594599;
+}
+#TradeRejectButton .Choice Label {
+    color: #FFB3A6;
+}
+#TradeAcceptButton.DebtShort {
+    saturation: 0;
+    brightness: 0.6;
+    opacity: 0.55;
 }

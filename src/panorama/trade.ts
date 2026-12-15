@@ -207,10 +207,11 @@ function SyncTradeSlotChrome(tradeState?: TradeState) {
 }
 
 const TRADE_NOTE = "Everyone in the trade must accept on the next screen. One rejection cancels it.";
+const TRADE_SOUL_HTML = '<img class="inlinegold" src="s2r://panorama/images/hud/icons/icon_soul.vsvg" />';
 
 /**
- * A route's JSON, or {} when the attribute is empty. This file is included before hud.ts, and the
- * trade route fires while the script is still loading, so it cannot call ReadRoute.
+ * Route JSON for this script. The trade route can fire while this file is still loading, before
+ * hud.js has defined ReadRoute, so this copy lives here.
  */
 function ReadTradeRoute(name: string): any {
     const raw = $.GetContextPanel().GetAttributeString(`modlock_route_${name}`, "");
@@ -220,6 +221,61 @@ function ReadTradeRoute(name: string): any {
     } catch (e) {
         return {};
     }
+}
+
+/** The in-debt shortfall for this trade, including keep fees on mortgaged titles the debtor is taking. */
+interface ConfirmDebt {
+    block: boolean;
+    message: string;
+    charges: TradeDebtCharge[];
+    debtorId: PlayerID;
+    after: number;
+    owes: number;
+}
+
+/**
+ * What the debtor would still owe after this trade. Undefined when they are not in debt or the
+ * money lines already cover the debt and any keep fees they are taking. `block` is that shortfall
+ * with the house rule on, which is what refuses Confirm and Accept.
+ */
+function ReadTradeDebt(): ConfirmDebt | undefined {
+    const session = ReadTradeRoute("session") as Partial<SessionView>;
+    const trade = ReadTradeRoute("trade") as Partial<TradeState>;
+    const turn = ReadTradeRoute("current_turn") as Partial<TurnState>;
+    const queue = ReadTradeRoute("task_queue") as Partial<TaskQueueState>;
+    const ui = ReadTradeRoute("ui_state") as Partial<UIState>;
+    const playersMap = ReadTradeRoute("player_state") as PanoramaPlayerState;
+    const ownership = ReadTradeRoute("property_ownership") as Record<string, PropertyOwnership>;
+
+    const task = Array.isArray(queue.tasks) && queue.tasks.length > 0 ? queue.tasks[0] : undefined;
+    const isMortgaged = (property: PurchasableTiles) => ownership[property]?.houseCount === -1;
+    if (ui.type !== "trade" || !turn.type || typeof turn.pID !== "number" || !Array.isArray(trade.offers)) return undefined;
+    const players = Object.values(playersMap);
+    const actorFromTask = task ? queueActorId(task) : undefined;
+    const actorId = actorFromTask !== undefined ? actorFromTask : turn.pID;
+    const debtor = playersMap[actorId] ?? players.find(p => p.pID === actorId);
+    if (!debtor) return undefined;
+    const breakdown = tradeDebtBreakdown({
+        debtor: { pID: debtor.pID, money: debtor.money, name: debtor.connection?.name },
+        debt: getDebt(turn as TurnState, players, ownership as OwnershipMap, task),
+        offers: trade.offers,
+        isMortgaged,
+    });
+    if (!breakdown) return undefined;
+    const block = !!session.tradeMustCoverDebt;
+    return {
+        block,
+        message: block ? breakdown.message : breakdown.warning,
+        charges: breakdown.charges,
+        debtorId: debtor.pID,
+        after: breakdown.after,
+        owes: breakdown.owes,
+    };
+}
+
+/** Same glue the send menu uses, so the icon stays centred on the number. */
+function withSoulCounts(message: string): string {
+    return message.replace(/\d+/g, (count) => `<span class="SoulCount">${TRADE_SOUL_HTML}\u2060${count}</span>`);
 }
 
 /** Whether a title in the current ownership route is mortgaged. contextmenu.ts has not loaded yet on the first route. */
@@ -237,53 +293,37 @@ function mergeTradeNote(current: string | undefined, keepWarning: string): strin
     return `${current} ${keepWarning}`;
 }
 
+/** True once anyone has rejected. That vote is not cleared before the trade closes. */
+function tradeHasRejection(trade: Partial<TradeState> | undefined): boolean {
+    const confirmations = trade?.confirmations;
+    if (!confirmations) return false;
+    for (const value of Object.values(confirmations)) {
+        if (value === false) return true;
+    }
+    return false;
+}
+
 /** Confirm and Accept stay off for an in-debt player the house rule would refuse. A keep-fee shortfall only warns. */
 function SyncTradeDebtWarning() {
     const root = $.GetContextPanel();
     const note = $("#TradeSidebarNote") as LabelPanel;
-    const session = ReadTradeRoute("session") as Partial<SessionView>;
+    const debt = ReadTradeDebt();
+    let message = debt?.message;
+    let charges = debt?.charges;
+    const block = !!debt && debt.block;
+    // Anyone else taking a mortgaged title is warned when the money lines leave the keep fee unpaid.
     const trade = ReadTradeRoute("trade") as Partial<TradeState>;
-    const turn = ReadTradeRoute("current_turn") as Partial<TurnState>;
-    const queue = ReadTradeRoute("task_queue") as Partial<TaskQueueState>;
-    const ui = ReadTradeRoute("ui_state") as Partial<UIState>;
     const playersMap = ReadTradeRoute("player_state") as PanoramaPlayerState;
-    const ownership = ReadTradeRoute("property_ownership") as Record<string, PropertyOwnership>;
-
-    let message: string | undefined;
-    let charges: TradeDebtCharge[] | undefined;
-    let block = false;
-    const task = Array.isArray(queue.tasks) && queue.tasks.length > 0 ? queue.tasks[0] : undefined;
-    const isMortgaged = (property: PurchasableTiles) => ownership[property]?.houseCount === -1;
-    if (ui.type === "trade" && turn.type && typeof turn.pID === "number" && Array.isArray(trade.offers)) {
-        const players = Object.values(playersMap);
-        const actorFromTask = task ? queueActorId(task) : undefined;
-        const actorId = actorFromTask !== undefined ? actorFromTask : turn.pID;
-        const debtor = playersMap[actorId] ?? players.find(p => p.pID === actorId);
-        // The block is only this actor, and only while they are already in debt.
-        let coveredByDebt: PlayerID | undefined;
-        if (debtor) {
-            const breakdown = tradeDebtBreakdown({
-                debtor: { pID: debtor.pID, money: debtor.money, name: debtor.connection?.name },
-                debt: getDebt(turn as TurnState, players, ownership as OwnershipMap, task),
-                offers: trade.offers,
-                isMortgaged,
-            });
-            if (breakdown) {
-                block = !!session.tradeMustCoverDebt;
-                message = block ? breakdown.message : breakdown.warning;
-                charges = breakdown.charges;
-                coveredByDebt = debtor.pID;
-            }
-        }
-        // Anyone taking a mortgaged title is warned when the money lines leave the keep fee unpaid.
-        const roster = players
-            .filter(player => typeof player.pID === "number")
+    const ui = ReadTradeRoute("ui_state") as Partial<UIState>;
+    if (ui.type === "trade" && Array.isArray(trade.offers)) {
+        const roster = Object.values(playersMap)
+            .filter(player => player && typeof player.pID === "number")
             .map(player => ({ pID: player.pID, money: player.money, name: player.connection?.name }));
         const keep = tradeKeepFeeWarning({
             players: roster,
             offers: trade.offers,
-            isMortgaged,
-            except: coveredByDebt,
+            isMortgaged: TradeTileMortgaged,
+            except: debt?.debtorId,
         });
         if (keep) {
             message = mergeTradeNote(message, keep.warning);
@@ -295,11 +335,7 @@ function SyncTradeDebtWarning() {
     if (note && note.IsValid()) {
         const shown = !!message;
         note.html = shown;
-        // Same glue the send menu uses, so the icon stays centred on the number.
-        const soul = '<img class="inlinegold" src="s2r://panorama/images/hud/icons/icon_soul.vsvg" />';
-        note.text = shown
-            ? message!.replace(/\d+/g, (count) => `<span class="SoulCount">${soul}\u2060${count}</span>`)
-            : TRADE_NOTE;
+        note.text = shown ? withSoulCounts(message!) : TRADE_NOTE;
         note.SetHasClass("DebtShort", block);
         note.SetHasClass("poor", block);
         note.SetHasClass("Warn", shown && !block);
@@ -307,7 +343,44 @@ function SyncTradeDebtWarning() {
         bindDebtBreakdownTooltip(note, shown ? charges : undefined);
     }
     setTradeActionEnabled("TradeConfirmButton", !block);
-    setTradeActionEnabled("TradeAcceptButton", !block);
+    // A rejection is already closing the trade. Accept must not look available for those 3 seconds.
+    setTradeActionEnabled("TradeAcceptButton", !block && !tradeHasRejection(trade));
+    // Money and debt can change while the confirm overlay is already up. The trade route does not fire then.
+    refreshOpenConfirmation();
+}
+
+/** Rebuild the confirm overlay from the current trade when it is waiting on Accept. */
+function refreshOpenConfirmation() {
+    const trade = ReadTradeRoute("trade") as Partial<TradeState>;
+    if (typeof TradeMenuPlayer !== "function" || typeof FillTradeConfirmation !== "function") return;
+    if (!trade || trade.status === TradeStateStatus.ModifyTrade || typeof trade.status !== "number") return;
+    if (!Array.isArray(trade.participants) || !Array.isArray(trade.offers)) return;
+    FillTradeConfirmation(trade as TradeState);
+}
+
+/** The property card, same as the board and the trade tiles. `keep` stays clickable, such as a chip's remove button. */
+function bindPropertyTooltip(panel: Panel, property: PurchasableTiles, keep?: Panel) {
+    for (const child of panel.Children()) {
+        if (child === keep) continue;
+        child.hittest = false;
+        for (const nested of child.Children()) {
+            if (nested === keep) continue;
+            nested.hittest = false;
+        }
+    }
+    panel.hittest = true;
+    panel.SetPanelEvent("onmouseover", () => {
+        $.DispatchEvent(
+            "UIShowCustomLayoutParametersTooltip",
+            panel,
+            "MonopolisPropertyTooltip",
+            "file://{resources}/layout/{addon}/property.xml",
+            `property=${property}`,
+        );
+    });
+    panel.SetPanelEvent("onmouseout", () => {
+        $.DispatchEvent("UIHideCustomLayoutTooltip", panel, "MonopolisPropertyTooltip");
+    });
 }
 
 /** Hover the shortfall note for the lines that add up to what they owe. */
@@ -451,6 +524,7 @@ function FillOfferChip(parent: Panel, id: string, offer: TradeOffers, side: "giv
     const other = side === "gives" ? offer.to : offer.from;
     addOfferWho(chip, id, remove, other, side === "gives" ? "\u2192" : "\u2190");
     if (remove) bindOfferRemove(remove, offer);
+    if (offer.type === "property") bindPropertyTooltip(chip, offer.property, remove);
 }
 
 function fillOfferLane(lane: Panel | null, pID: PlayerID, side: "gives" | "gets", offers: readonly TradeOffers[]) {
@@ -478,23 +552,41 @@ function formatTradeNet(net: number): string {
 
 /**
  * One player's value row, and the souls they hold now and after the money lines move.
- * Gives and gets price every offer on that side. Net is gets minus gives.
- * The balance is souls only, the same figure the debt warning calls "after this trade".
- * Property and jail cards do not move it.
+ * Gives and gets price every offer on that side. Net is gets minus gives, then the keep fee
+ * on mortgaged titles this player is taking. The balance stays the money lines only.
  */
 function fillOfferValue(section: Panel, pID: PlayerID, offers: readonly TradeOffers[]) {
     const side = tradePlayerValue(pID, offers, TradeTileMortgaged);
+    const keepFee = incomingKeepFeeCharges(offers, pID, TradeTileMortgaged).reduce((sum, row) => sum + row.amount, 0);
+    const netValue = side.net - keepFee;
     const gives = section.FindChildTraverse("TradeOfferGivesFigure") as LabelPanel | null;
     const gets = section.FindChildTraverse("TradeOfferGetsFigure") as LabelPanel | null;
     const net = section.FindChildTraverse("TradeOfferNetFigure") as LabelPanel | null;
     const sign = section.FindChildTraverse("TradeOfferNet");
     if (gives) gives.text = side.gives.toFixed(0);
     if (gets) gets.text = side.gets.toFixed(0);
-    if (net) net.text = formatTradeNet(side.net);
+    if (net) net.text = formatTradeNet(netValue);
     if (sign) {
-        sign.SetHasClass("Pos", side.net > 0);
-        sign.SetHasClass("Neg", side.net < 0);
-        sign.SetHasClass("Zero", side.net === 0);
+        sign.SetHasClass("Pos", netValue > 0);
+        sign.SetHasClass("Neg", netValue < 0);
+        sign.SetHasClass("Zero", netValue === 0);
+        sign.SetHasClass("Fee", keepFee > 0);
+        if (keepFee > 0) {
+            const message = "Includes the " + keepFee.toFixed(0) + " keep fee paid to the bank.";
+            const row = sign.GetParent();
+            if (row) row.hittest = true;
+            for (const child of sign.Children()) {
+                child.hittest = false;
+                for (const nested of child.Children()) nested.hittest = false;
+            }
+            sign.hittest = true;
+            sign.SetPanelEvent("onmouseover", () => {
+                $.DispatchEvent("UIShowTextTooltip", sign, message);
+            });
+            sign.SetPanelEvent("onmouseout", () => {
+                $.DispatchEvent("UIHideTextTooltip");
+            });
+        }
     }
 
     const now = TradeMenuPlayer(pID)?.money ?? 0;
@@ -537,43 +629,399 @@ function FillTradeOffers(summary: Panel, tradeState: TradeState) {
     }
 }
 
-Modlock.route("trade", (tradeState: TradeState) => {
+/**
+ * The trade route can fire while this file is still loading, before the send menu (and the
+ * confirm helpers further down this file) exist. Retry on the next frame instead of throwing,
+ * which would skip the rest of the script.
+ */
+function OnTradeRoute(tradeState: TradeState, attempt = 0) {
+    if (typeof TradeMenuPlayer !== "function" || typeof TilePrice !== "function" || typeof FillTradeConfirmation !== "function") {
+        if (attempt < 8) $.Schedule(0, () => OnTradeRoute(tradeState, attempt + 1));
+        return;
+    }
     $.Msg("trade", tradeState);
     SyncTradeDebtWarning();
     if (!tradeState) {
         // hud.ts may not have loaded yet when this route first fires.
+        FillTradeConfirmation(undefined);
         if (typeof RefreshTradeStripOffers === "function") RefreshTradeStripOffers();
         SyncAllTradeMoneyPills();
         return;
     }
     SyncTradeSlotChrome(tradeState);
 
-    const playerStates = JSON.parse($.GetContextPanel().GetAttributeString("modlock_route_player_state", "{}")) as PanoramaPlayerState;
-
     const summary = $("#TradeSummary");
     if (summary && summary.IsValid()) {
         summary.RemoveAndDeleteChildren();
         FillTradeOffers(summary, tradeState);
     }
-    let tradeConfirmContainer = $("#TradeConfirmation");
-    tradeConfirmContainer.SetHasClass("Hidden", tradeState.status === TradeStateStatus.ModifyTrade);
-    $("#TradeAcceptButtons").SetHasClass("Hidden", tradeState.status === TradeStateStatus.Finalized);
-    if (tradeState.status === TradeStateStatus.Confirmation) {
-        let tradeConfirmPlayerContainer = $("#TradeConfirmationStatus");
-        tradeConfirmPlayerContainer.RemoveAndDeleteChildren();
-        for (let participant of Object.values(tradeState.participants)) {
-            let playerPanel = $.CreatePanel("Panel", tradeConfirmPlayerContainer, "TradeConfirmPlayerSlot_" + participant);
-            playerPanel.BLoadLayoutSnippet("TradeConfirmationSlot");
-            playerPanel.SetHasClass("Accepted", tradeState.confirmations[participant] == true);
-            playerPanel.SetHasClass("Rejected", tradeState.confirmations[participant] == false);
-            (playerPanel.FindChildTraverse("PlayerImage") as CitadelAvatarImagePanel).steamid = playerStates[participant].steamId;
-        }
-    }
+    FillTradeConfirmation(tradeState);
     SyncTradeDebtWarning();
     SyncAllTradeMoneyPills();
     if (typeof RefreshTradeStripOffers === "function") RefreshTradeStripOffers();
-});
+}
 
+/** Souls this player gives or gets. Properties and jail cards are not souls. */
+function confirmSoulSum(pID: PlayerID, side: "gives" | "gets", offers: readonly TradeOffers[]): number {
+    let sum = 0;
+    for (const offer of offers) {
+        if (offer.type !== "money") continue;
+        const mine = side === "gives" ? offer.from === pID : offer.to === pID;
+        if (mine) sum += offer.money;
+    }
+    return sum;
+}
+
+function signedAmount(value: number): string {
+    if (value > 0) return "+" + value.toFixed(0);
+    if (value < 0) return "-" + (-value).toFixed(0);
+    return "0";
+}
+
+function joinNames(names: string[]): string {
+    if (names.length <= 1) return names[0] ?? "";
+    if (names.length === 2) return names[0] + " and " + names[1];
+    let text = "";
+    for (let i = 0; i < names.length; i++) {
+        if (i > 0) text += i === names.length - 1 ? " and " : ", ";
+        text += names[i];
+    }
+    return text;
+}
+
+function confirmLocalId(): PlayerID | undefined {
+    const session = ReadTradeRoute("session") as Partial<SessionView>;
+    const key = session.you?.key;
+    if (!key) return undefined;
+    const players = ReadTradeRoute("player_state") as PanoramaPlayerState;
+    for (const player of Object.values(players)) {
+        if (player.key === key) return player.pID;
+    }
+    return undefined;
+}
+
+function tradeStarterName(initiator: PlayerID): string {
+    const players = ReadTradeRoute("player_state") as PanoramaPlayerState;
+    const starter = players[initiator] ?? Object.values(players).find(p => p.pID === initiator);
+    return starter?.connection?.name ?? "";
+}
+
+function confirmSeatStatus(pID: PlayerID, localId: PlayerID | undefined, confirmations: Partial<Record<PlayerID, boolean>>): { cls: "YourCall" | "Accepted" | "Waiting" | "Rejected"; text: string } {
+    if (confirmations[pID] === true) return { cls: "Accepted", text: "Accepted" };
+    if (confirmations[pID] === false) return { cls: "Rejected", text: "Rejected" };
+    if (pID === localId) return { cls: "YourCall", text: "Your call" };
+    return { cls: "Waiting", text: "Waiting" };
+}
+
+/** Escape a name before it goes into a label's HTML. */
+function htmlEscape(text: string): string {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function confirmNameHtml(name: string): string {
+    return `<span class="TradeConfirmEm">${htmlEscape(name)}</span>`;
+}
+
+/** Who has accepted, who is left, and why Accept might be off. One rejection still cancels the trade. */
+function confirmFooterText(players: PlayerID[], localId: PlayerID | undefined, confirmations: Partial<Record<PlayerID, boolean>>, blocked: boolean): string {
+    const rejected = players.filter(p => confirmations[p] === false);
+    if (rejected.length > 0) {
+        const names = rejected.map(p => confirmNameHtml(p === localId ? "You" : offerPlayerName(p)));
+        return joinNames(names) + " rejected. One rejection cancels the trade.";
+    }
+    if (blocked) return "Accept is blocked until this trade covers what is owed.";
+    const accepted = players.filter(p => confirmations[p] === true);
+    const waiting = players.filter(p => confirmations[p] !== true);
+    if (accepted.length === 0) return "Read it through, then accept or reject. One rejection cancels the trade.";
+    if (waiting.length === 0) return "Everyone has accepted.";
+    const acceptedNames = accepted.map(p => confirmNameHtml(p === localId ? "You" : offerPlayerName(p)));
+    const waitingNames = waiting.map(p => confirmNameHtml(p === localId ? "you" : offerPlayerName(p)));
+    const verb = accepted.length === 1 && accepted[0] !== localId ? "has" : "have";
+    return joinNames(acceptedNames) + " " + verb + " accepted. Waiting on " + joinNames(waitingNames) + ". One rejection cancels the trade.";
+}
+
+function confirmLineId(side: "gives" | "gets", pID: PlayerID, offer: TradeOffers): string {
+    if (offer.type === "property") return `TradeConfirmLine_${side}_${pID}_property_${offer.property}`;
+    if (offer.type === "jailcard") return `TradeConfirmLine_${side}_${pID}_jail_${offer.deck}`;
+    const other = side === "gives" ? offer.to : offer.from;
+    return `TradeConfirmLine_${side}_${pID}_money_${other}`;
+}
+
+function fillConfirmWho(parent: Panel, other: PlayerID, arrow: string) {
+    parent.RemoveAndDeleteChildren();
+    const person = TradeMenuPlayer(other);
+    if (person && person.heroId > 0) parent.SwitchClass("hero", "hero_" + person.heroId);
+    const label = $.CreatePanel("Label", parent, "PlayerName");
+    label.text = arrow + " " + offerPlayerName(other);
+    label.hittest = false;
+}
+
+function fillConfirmLine(parent: Panel, id: string, offer: TradeOffers, side: "gives" | "gets") {
+    const line = $.CreatePanel("Panel", parent, id);
+    if (!line.BLoadLayoutSnippet("TradeConfirmLine")) return;
+    const mark = line.FindChildTraverse("TradeConfirmMark");
+    const name = line.FindChildTraverse("TradeConfirmLineName") as LabelPanel | null;
+    const meta = line.FindChildTraverse("TradeConfirmLineMeta");
+    const who = line.FindChildTraverse("TradeConfirmLineWho");
+    if (offer.type === "property" && mark && name && meta) {
+        const colour = offerColour(offer);
+        mark.AddClass("TradeConfirmBar");
+        mark.AddClass(colour);
+        const mortgaged = TileMortgaged(offer.property);
+        if (mortgaged) {
+            line.AddClass("Mortgaged");
+            mark.AddClass("Mortgaged");
+        }
+        name.text = offerShortName(offer.property);
+        const shown = tradeOfferValue(offer, TradeTileMortgaged);
+        const icon = $.CreatePanel("Panel", meta, id + "_Soul");
+        icon.AddClass("TradeConfirmMetaSoul");
+        const value = $.CreatePanel("Label", meta, id + "_Amt") as LabelPanel;
+        value.AddClass("TradeConfirmMetaAmount");
+        value.text = shown.toFixed(0);
+        value.hittest = false;
+    } else if (offer.type === "jailcard" && mark && name && meta) {
+        mark.AddClass("TradeConfirmJail");
+        mark.AddClass(offer.deck);
+        const icon = $.CreatePanel("Image", mark, id + "_Icon") as ImagePanel;
+        icon.SetImage(JailIcon(offer.deck));
+        name.text = "Get Out of Jail Free";
+        const deck = $.CreatePanel("Label", meta, id + "_Deck") as LabelPanel;
+        deck.text = offer.deck === "chance" ? "Chance card" : "Community Chest";
+        deck.hittest = false;
+    } else if (offer.type === "money" && mark && name && meta) {
+        line.AddClass("Souls");
+        mark.AddClass("TradeConfirmSoul");
+        name.text = offer.money.toFixed(0);
+        const word = $.CreatePanel("Label", meta, id + "_Souls") as LabelPanel;
+        word.text = "souls";
+        word.hittest = false;
+    }
+    if (who) {
+        const other = side === "gives" ? offer.to : offer.from;
+        fillConfirmWho(who, other, side === "gives" ? "\u2192" : "\u2190");
+    }
+    if (offer.type === "property") bindPropertyTooltip(line, offer.property);
+}
+
+function fillConfirmLane(lane: Panel | null, pID: PlayerID, side: "gives" | "gets", offers: readonly TradeOffers[]) {
+    if (!lane) return;
+    lane.RemoveAndDeleteChildren();
+    let count = 0;
+    for (const offer of offers) {
+        const mine = side === "gives" ? offer.from === pID : offer.to === pID;
+        if (!mine) continue;
+        fillConfirmLine(lane, confirmLineId(side, pID, offer), offer, side);
+        count++;
+    }
+    if (count === 0) {
+        const none = $.CreatePanel("Label", lane, "TradeConfirmNone_" + side + "_" + pID);
+        none.AddClass("TradeConfirmNone");
+        none.text = "Nothing";
+    }
+}
+
+/** Keep-fee note for mortgaged titles this player is receiving. The shortfall that blocks Accept is the debt breakdown, not this note. */
+function fillConfirmFee(column: Panel, pID: PlayerID, offers: readonly TradeOffers[], local: boolean, after: number, debt: ConfirmDebt | undefined) {
+    const panel = column.FindChildTraverse("TradeConfirmFee");
+    const body = column.FindChildTraverse("TradeConfirmFeeBody") as LabelPanel | null;
+    const check = column.FindChildTraverse("TradeConfirmFeeCheck") as LabelPanel | null;
+    if (!panel || !body || !check) return;
+    const rows = incomingKeepFeeCharges(offers, pID, (property) => TileMortgaged(property));
+    if (rows.length === 0) {
+        panel.SetHasClass("Hidden", true);
+        return;
+    }
+    panel.SetHasClass("Hidden", false);
+    const name = offerPlayerName(pID);
+    const safeName = htmlEscape(name);
+    const total = rows.reduce((sum, row) => sum + row.amount, 0);
+    let liftSum = 0;
+    for (const row of rows) liftSum += unmortgageCostOf(row.property);
+    const who = local ? "You" : safeName;
+    const keepWord = rows.length === 1 ? "mortgage" : "mortgages";
+    const them = rows.length === 1 ? "it" : "them";
+    body.html = true;
+    body.text = who + " will need to pay to keep the " + keepWord + " (" + withSoulCounts(total.toFixed(0)) + ") or unmortgage " + them + " (" + withSoulCounts(liftSum.toFixed(0)) + ").";
+    // The whole box opens the per-title breakdown, not only the first line.
+    for (const child of panel.Children()) {
+        child.hittest = false;
+        for (const nested of child.Children()) nested.hittest = false;
+    }
+    panel.hittest = true;
+    bindDebtBreakdownTooltip(panel, mortgageCharges(rows));
+    const debtorShort = !!debt && debt.debtorId === pID;
+    const short = debtorShort || after < total;
+    panel.SetHasClass("Short", short);
+    panel.SetHasClass("Covers", !short);
+    const have = local ? "you have" : safeName + " has";
+    check.html = true;
+    if (debtorShort && debt) {
+        check.text = "After this trade " + have + " " + withSoulCounts(debt.after.toFixed(0)) + ", but owe " + withSoulCounts(debt.owes.toFixed(0)) + ".";
+    } else if (short) {
+        check.text = "After this trade " + have + " " + withSoulCounts(after.toFixed(0)) + ", short of the " + withSoulCounts(total.toFixed(0)) + " keep fee.";
+    } else {
+        check.text = "After this trade " + have + " " + withSoulCounts(after.toFixed(0)) + ". That covers the fee.";
+    }
+}
+
+function setSignedTotal(column: Panel, panelId: string, labelId: string, value: number, keepFee = 0) {
+    const panel = column.FindChildTraverse(panelId);
+    const label = column.FindChildTraverse(labelId) as LabelPanel | null;
+    if (panel) {
+        panel.SetHasClass("Pos", value > 0);
+        panel.SetHasClass("Neg", value < 0);
+        panel.SetHasClass("Zero", value === 0);
+        // The star marks a net that has the bank's keep fee taken out, so it no longer matches Gets minus Gives.
+        panel.SetHasClass("Fee", keepFee > 0);
+    }
+    if (label) label.text = signedAmount(value);
+    if (!panel || keepFee <= 0) return;
+    const message = "Includes the " + keepFee.toFixed(0) + " keep fee paid to the bank.";
+    for (const child of panel.Children()) {
+        child.hittest = false;
+        for (const nested of child.Children()) nested.hittest = false;
+    }
+    panel.hittest = true;
+    panel.SetPanelEvent("onmouseover", () => {
+        $.DispatchEvent("UIShowTextTooltip", panel, message);
+    });
+    panel.SetPanelEvent("onmouseout", () => {
+        $.DispatchEvent("UIHideTextTooltip");
+    });
+}
+
+function fillConfirmColumn(list: Panel, pID: PlayerID, tradeState: TradeState, localId: PlayerID | undefined, debt: ConfirmDebt | undefined) {
+    const column = $.CreatePanel("Panel", list, "TradeConfirmPlayer_" + pID);
+    if (!column.BLoadLayoutSnippet("TradeConfirmationSlot")) return;
+    const offers = tradeState.offers ?? [];
+    const person = TradeMenuPlayer(pID);
+    const confirmations = tradeState.confirmations ?? {};
+
+    // Portrait and name take this player's hero colour. The other names on each line take theirs.
+    const head = column.FindChildTraverse("TradeConfirmHead");
+    if (head && person && person.heroId > 0) head.SwitchClass("hero", "hero_" + person.heroId);
+    const hero = column.FindChildTraverse("TradeConfirmHero") as CitadelHeroImagePanel | null;
+    if (hero && person) hero.SetHeroID(person.heroId);
+    const name = column.FindChildTraverse("PlayerName") as LabelPanel | null;
+    if (name) name.text = offerPlayerName(pID);
+    const isYou = localId === pID;
+    column.SetHasClass("You", isYou);
+
+    // Souls on hand, then souls once the money lines have moved. The keep fee stays out of this pair; the fee note compares against it.
+    const money = person?.money ?? 0;
+    const after = moneyAfterOffers(pID, money, offers);
+    const nowLabel = column.FindChildTraverse("TradeConfirmSoulsNow") as LabelPanel | null;
+    const afterLabel = column.FindChildTraverse("TradeConfirmSoulsAfter") as LabelPanel | null;
+    if (nowLabel) nowLabel.text = money.toFixed(0);
+    if (afterLabel) afterLabel.text = after.toFixed(0);
+
+    const status = confirmSeatStatus(pID, localId, confirmations);
+    const pill = column.FindChildTraverse("TradeConfirmPill") as LabelPanel | null;
+    if (pill) pill.text = status.text;
+    for (const cls of ["YourCall", "Accepted", "Waiting", "Rejected"] as const) {
+        const on = cls === status.cls;
+        column.SetHasClass(cls, on);
+        pill?.SetHasClass(cls, on);
+    }
+
+    fillConfirmLane(column.FindChildTraverse("TradeConfirmGives"), pID, "gives", offers);
+    fillConfirmLane(column.FindChildTraverse("TradeConfirmGets"), pID, "gets", offers);
+    fillConfirmFee(column, pID, offers, isYou, after, debt);
+
+    const worth = tradePlayerValue(pID, offers, TradeTileMortgaged);
+    const givesLabel = column.FindChildTraverse("TradeConfirmGivesValue") as LabelPanel | null;
+    const getsLabel = column.FindChildTraverse("TradeConfirmGetsValue") as LabelPanel | null;
+    if (givesLabel) givesLabel.text = worth.gives.toFixed(0);
+    if (getsLabel) getsLabel.text = worth.gets.toFixed(0);
+    // Gives and gets are the trade. The keep fee is paid to the bank, so only the nets lose it.
+    const keepFee = incomingKeepFeeCharges(offers, pID, (property) => TileMortgaged(property))
+        .reduce((sum, row) => sum + row.amount, 0);
+    const soulNet = confirmSoulSum(pID, "gets", offers) - confirmSoulSum(pID, "gives", offers);
+    setSignedTotal(column, "TradeConfirmNetValue", "TradeConfirmNetValueAmount", worth.net - keepFee, keepFee);
+    setSignedTotal(column, "TradeConfirmNetSouls", "TradeConfirmNetSoulsAmount", soulNet - keepFee, keepFee);
+}
+
+function fillConfirmBanner(debt: ConfirmDebt | undefined) {
+    const block = $("#TradeConfirmBlock");
+    const title = $("#TradeConfirmBlockTitle") as LabelPanel | null;
+    const body = $("#TradeConfirmBlockBody") as LabelPanel | null;
+    if (!block) return;
+    const shown = !!debt;
+    block.SetHasClass("Hidden", !shown);
+    block.SetHasClass("Blocked", !!debt && debt.block);
+    block.SetHasClass("Warn", !!debt && !debt.block);
+    if (title) {
+        title.text = !debt ? "" : debt.block ? "This trade can't be accepted yet" : "Souls may not cover what is owed";
+    }
+    if (body) {
+        body.html = shown;
+        body.text = shown ? withSoulCounts(debt!.message) : "";
+        body.hittest = shown;
+        bindDebtBreakdownTooltip(body, shown ? debt!.charges : undefined);
+    }
+}
+
+/**
+ * The confirm overlay. One column per player, then how many have accepted.
+ * While the trade is still being edited the overlay stays collapsed.
+ * A shortfall uses the same debt breakdown as the sidebar: the banner warns, and Accept
+ * stays off only when that breakdown is blocking.
+ */
+function FillTradeConfirmation(tradeState: TradeState | undefined) {
+    const root = $("#TradeConfirmation");
+    if (!root || !root.IsValid()) return;
+    if (!tradeState || tradeState.status === TradeStateStatus.ModifyTrade) {
+        root.SetHasClass("Hidden", true);
+        $("#TradeConfirmationStatus")?.RemoveAndDeleteChildren();
+        $("#TradeConfirmBlock")?.SetHasClass("Hidden", true);
+        return;
+    }
+    root.SetHasClass("Hidden", false);
+    $("#TradeAcceptButtons")?.SetHasClass("Hidden", tradeState.status === TradeStateStatus.Finalized);
+
+    const players = tradeOfferPlayers(tradeState);
+    const offers = tradeState.offers ?? [];
+    const localId = confirmLocalId();
+    const debt = ReadTradeDebt();
+    const confirmations = tradeState.confirmations ?? {};
+    const accepted = players.filter(p => confirmations[p] === true).length;
+
+    const starter = tradeStarterName(tradeState.initiator);
+    const sub = $("#TradeConfirmSubtitle") as LabelPanel | null;
+    if (sub) {
+        sub.text = starter !== ""
+            ? "Started by " + starter + " · read it through, then accept or reject"
+            : "Read it through, then accept or reject";
+    }
+    const progress = $("#TradeConfirmProgressLabel") as LabelPanel | null;
+    if (progress) progress.text = accepted.toFixed(0) + " of " + players.length.toFixed(0) + " accepted";
+    const fill = $("#TradeConfirmProgressFill");
+    if (fill) {
+        const span = players.length === 0 ? 0 : Math.round((accepted / players.length) * 100);
+        fill.style.width = span.toFixed(0) + "%";
+    }
+
+    fillConfirmBanner(debt);
+
+    const list = $("#TradeConfirmationStatus");
+    if (list) {
+        list.RemoveAndDeleteChildren();
+        for (const pID of players) fillConfirmColumn(list, pID, tradeState, localId, debt);
+    }
+
+    const moved = tradeTotalValue(offers, TradeTileMortgaged);
+    const movedLabel = $("#TradeConfirmMovedAmount") as LabelPanel | null;
+    if (movedLabel) movedLabel.text = moved.toFixed(0);
+
+    const message = $("#TradeConfirmMessage") as LabelPanel | null;
+    if (message) {
+        message.html = true;
+        message.text = confirmFooterText(players, localId, confirmations, !!debt && debt.block);
+    }
+}
+
+/** Sends confirm. On the accept screen, with tradeAutoConfirm, that accepts for every participant. */
 function TradeConfirm() {
     $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "confirm"})}`);
 }
@@ -586,3 +1034,6 @@ function TradeAccept() {
 function TradeReject() {
     $.DispatchEvent('CitadelConCommand', `monopolis_trade ${JSON.stringify({type: "reject"})}`);
 }
+
+// Register after every helper in this file exists. The callback still waits if the send menu has not loaded.
+Modlock.route("trade", (tradeState: TradeState) => OnTradeRoute(tradeState));

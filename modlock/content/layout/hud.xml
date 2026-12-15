@@ -126,8 +126,85 @@
             </Panel>
         </snippet>
         <snippet name="TradeConfirmationSlot">
-            <Panel class="TradeConfirmationSlot">
-                <CitadelAvatarImage id="PlayerImage" />
+            <Panel class="TradeConfirmColumn">
+                <Panel id="TradeConfirmHead" class="TradeConfirmHead">
+                    <Panel class="PlayerCardBackground" hittest="false" />
+                    <Panel id="TradeConfirmCoin" class="TradeConfirmCoin">
+                        <Panel class="HeroImageContainer">
+                            <CitadelHeroImage id="TradeConfirmHero" heroid="81" heroimagestyle="vertical" />
+                        </Panel>
+                    </Panel>
+                    <Panel class="TradeConfirmIdentity">
+                        <Panel class="TradeConfirmNameRow">
+                            <Label id="PlayerName" />
+                            <Label id="TradeConfirmPill" class="TradeConfirmPill" />
+                        </Panel>
+                        <Panel class="TradeConfirmSouls">
+                            <Panel class="GoldIcon" />
+                            <Label id="TradeConfirmSoulsNow" />
+                            <Label class="TradeConfirmArrow" text="→" />
+                            <Panel class="GoldIcon" />
+                            <Label id="TradeConfirmSoulsAfter" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+                <Panel class="TradeConfirmBody">
+                    <Panel class="TradeConfirmLane">
+                        <Label class="TradeConfirmLaneLabel" text="Gives" />
+                        <Panel id="TradeConfirmGives" class="TradeConfirmLines" />
+                    </Panel>
+                    <Panel class="TradeConfirmLane">
+                        <Label class="TradeConfirmLaneLabel" text="Gets" />
+                        <Panel id="TradeConfirmGets" class="TradeConfirmLines" />
+                    </Panel>
+                    <Panel id="TradeConfirmFee" class="TradeConfirmFee Hidden">
+                        <Label class="TradeConfirmFeeMark" text="!" />
+                        <Panel class="TradeConfirmFeeCopy">
+                            <Label id="TradeConfirmFeeBody" html="true" />
+                            <Label id="TradeConfirmFeeCheck" html="true" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+                <Panel class="TradeConfirmTotals">
+                    <Panel class="TradeConfirmTotal">
+                        <Label class="TradeConfirmTotalLabel" text="Gives" />
+                        <Panel class="TradeConfirmTotalRow">
+                            <Panel class="GoldIcon" />
+                            <Label id="TradeConfirmGivesValue" />
+                        </Panel>
+                    </Panel>
+                    <Panel class="TradeConfirmTotal">
+                        <Label class="TradeConfirmTotalLabel" text="Gets" />
+                        <Panel class="TradeConfirmTotalRow">
+                            <Panel class="GoldIcon" />
+                            <Label id="TradeConfirmGetsValue" />
+                        </Panel>
+                    </Panel>
+                    <Panel id="TradeConfirmNetValue" class="TradeConfirmTotal">
+                        <Label class="TradeConfirmTotalLabel" text="Net value" />
+                        <Panel class="TradeConfirmTotalRow">
+                            <Panel class="GoldIcon" />
+                            <Label id="TradeConfirmNetValueAmount" />
+                            <Label class="TradeConfirmFeeStar" text="*" />
+                        </Panel>
+                    </Panel>
+                    <Panel id="TradeConfirmNetSouls" class="TradeConfirmTotal">
+                        <Label class="TradeConfirmTotalLabel" text="Net souls" />
+                        <Panel class="TradeConfirmTotalRow">
+                            <Panel class="GoldIcon" />
+                            <Label id="TradeConfirmNetSoulsAmount" />
+                            <Label class="TradeConfirmFeeStar" text="*" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+            </Panel>
+        </snippet>
+        <snippet name="TradeConfirmLine">
+            <Panel class="TradeConfirmLine">
+                <Panel id="TradeConfirmMark" />
+                <Label id="TradeConfirmLineName" />
+                <Panel id="TradeConfirmLineMeta" class="TradeConfirmLineMeta" />
+                <Panel id="TradeConfirmLineWho" class="TradeConfirmLineWho" />
             </Panel>
         </snippet>
         <!-- One section per player in the trade. Gives and Gets chips, then the priced value of that side. -->
@@ -178,6 +255,7 @@
                         <Panel class="TradeValueAmount">
                             <Panel class="TradeValueSoul" />
                             <Label id="TradeOfferNetFigure" class="TradeValueFigure" text="±0" />
+                            <Label class="TradeOfferFeeStar" text="*" />
                         </Panel>
                     </Panel>
                 </Panel>
@@ -541,17 +619,45 @@
                     </Panel>
                 </Panel>
                 <Panel id="TradeConfirmation" class="Hidden">
-                    <Panel id="TradeConfirmationStatus" />
-                    <Panel id="TradeAcceptButtons">
-                        <Panel id="TradeAcceptButton" class="ButtonContainer green">
-                            <Button class="Choice" onactivate="TradeAccept()">
-                                <Label text="Accept" />
-                            </Button>
+                    <Panel id="TradeConfirmHeader">
+                        <Label id="TradeConfirmTitle" text="Confirm trade" />
+                        <Label id="TradeConfirmSubtitle" />
+                        <Panel id="TradeConfirmProgress">
+                            <Label id="TradeConfirmProgressLabel" />
+                            <Panel id="TradeConfirmProgressTrack">
+                                <Panel id="TradeConfirmProgressFill" />
+                            </Panel>
                         </Panel>
-                        <Panel id="TradeRejectButton" class="ButtonContainer red">
-                            <Button class="Choice" onactivate="TradeReject()">
-                                <Label text="Reject" />
-                            </Button>
+                    </Panel>
+                    <Panel id="TradeConfirmBlock" class="Hidden">
+                        <Label id="TradeConfirmBlockMark" text="!" />
+                        <Panel class="TradeConfirmBlockCopy">
+                            <Label id="TradeConfirmBlockTitle" />
+                            <Label id="TradeConfirmBlockBody" html="true" />
+                        </Panel>
+                    </Panel>
+                    <Panel id="TradeConfirmationStatus" />
+                    <Panel id="TradeConfirmMoved">
+                        <Panel id="TradeConfirmMovedSpacer" />
+                        <Label class="TradeConfirmMovedLabel" text="Total value moved" />
+                        <Panel class="TradeConfirmMovedValue">
+                            <Panel class="GoldIcon" />
+                            <Label id="TradeConfirmMovedAmount" />
+                        </Panel>
+                    </Panel>
+                    <Panel id="TradeConfirmBar">
+                        <Label id="TradeConfirmMessage" html="true" />
+                        <Panel id="TradeAcceptButtons">
+                            <Panel id="TradeAcceptButton" class="ButtonContainer green" oncontextmenu="TradeConfirm()">
+                                <Button class="Choice" onactivate="TradeAccept()" oncontextmenu="TradeConfirm()">
+                                    <Label text="Accept" hittest="false" />
+                                </Button>
+                            </Panel>
+                            <Panel id="TradeRejectButton" class="ButtonContainer red">
+                                <Button class="Choice" onactivate="TradeReject()">
+                                    <Label text="Reject" />
+                                </Button>
+                            </Panel>
                         </Panel>
                     </Panel>
                 </Panel>

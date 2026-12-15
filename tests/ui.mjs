@@ -85,7 +85,16 @@ function readHud(page) {
         for (const el of document.querySelectorAll("#stage [data-id^='TradeProperty_'], #stage [data-id^='JailKeycard_']")) {
             flow[el.getAttribute("data-id")] = markOf(el);
         }
-        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells, flow };
+        const confirmRoot = document.querySelector("#stage [data-id=TradeConfirmation]");
+        const blockEl = document.querySelector("#stage [data-id=TradeConfirmBlock]");
+        const confirm = {
+            shown: shown(confirmRoot),
+            blocked: !!(blockEl && shown(blockEl) && blockEl.classList.contains("Blocked")),
+            blockText: (blockEl?.textContent ?? "").replace(/\u2060/g, ""),
+            progress: (document.querySelector("#stage [data-id=TradeConfirmProgressLabel]")?.textContent ?? "").replace(/\u2060/g, ""),
+            acceptDisabled: document.querySelector("#stage [data-id=TradeAcceptButton]")?.classList.contains("disabled") === true,
+        };
+        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells, flow, confirm };
     }, BUTTONS);
 }
 
@@ -160,6 +169,21 @@ function uiMismatches(ui, hud) {
             if (!info?.inGold) out.push(`${id} is not next to the money`);
         }
     }
+    if (ui.confirm) {
+        const c = hud.confirm;
+        if (!c) out.push("confirm screen not read");
+        else {
+            if (ui.confirm.shown !== undefined && c.shown !== ui.confirm.shown) out.push(`confirm shown=${c.shown}, expected ${ui.confirm.shown}`);
+            if (ui.confirm.blocked !== undefined && c.blocked !== ui.confirm.blocked) out.push(`confirm blocked=${c.blocked}, expected ${ui.confirm.blocked}`);
+            if (ui.confirm.acceptDisabled !== undefined && c.acceptDisabled !== ui.confirm.acceptDisabled) {
+                out.push(`Accept ${c.acceptDisabled ? "disabled" : "enabled"}, expected ${ui.confirm.acceptDisabled ? "disabled" : "enabled"}`);
+            }
+            if (ui.confirm.progress && !String(c.progress).includes(ui.confirm.progress)) out.push(`progress ${JSON.stringify(c.progress)} missing ${JSON.stringify(ui.confirm.progress)}`);
+            for (const part of ui.confirm.block ?? []) {
+                if (!String(c.blockText).includes(part)) out.push(`confirm block missing ${JSON.stringify(part)}; text=${JSON.stringify(c.blockText).slice(0, 300)}`);
+            }
+        }
+    }
     return out;
 }
 
@@ -230,6 +254,10 @@ try {
                         return parts.filter((part) => !text.includes(part)).map((part) => `breakdown missing ${JSON.stringify(part)}; text=${JSON.stringify(text).slice(0, 500)}`);
                     }, UI_WITHIN);
                     if (tip.length) problem = `${label} (breakdown): ${tip.join("; ")}`;
+                    else await page.mouse.move(1, 1);
+                }
+                if (!problem && step.ui.confirm?.blocked) {
+                    await page.locator("#stage").screenshot({ path: path.join(SHOTS, `${scenario.name}-blocked.png`) }).catch(() => {});
                 }
             }
         }
@@ -271,6 +299,19 @@ try {
             await page.locator("#stage").screenshot({ path: path.join(SHOTS, "offer-chips.png") }).catch(() => {});
             console.log(`FAIL offer-chips: ${e.message}`);
             failed.push("offer-chips");
+        }
+    }
+    if (!only || only.includes("confirm-screen")) {
+        const errorsBefore = pageErrors.length;
+        try {
+            await runConfirmScreenTest(page, dev);
+            if (pageErrors.length > errorsBefore) throw new Error(`page errors: ${pageErrors.slice(errorsBefore).join(" | ")}`);
+            console.log("PASS confirm-screen");
+            passed++;
+        } catch (e) {
+            await page.locator("#stage").screenshot({ path: path.join(SHOTS, "confirm-screen.png") }).catch(() => {});
+            console.log(`FAIL confirm-screen: ${e.message}`);
+            failed.push("confirm-screen");
         }
     }
 } catch (e) {
@@ -669,6 +710,12 @@ async function runOfferChipsTest(page, dev) {
             getsValue: figure("TradeOfferGetsFigure"),
             net: figure("TradeOfferNetFigure"),
             netClasses: netPanel ? [...netPanel.classList] : [],
+            feeStar: (() => {
+                const star = netPanel?.querySelector(".TradeOfferFeeStar");
+                if (!star) return false;
+                const style = getComputedStyle(star);
+                return style.visibility !== "collapse" && style.display !== "none";
+            })(),
             netColor: netFigure ? getComputedStyle(netFigure).color.replace(/\s+/g, "") : "",
             balanceNow: figure("TradeOfferBalanceNow"),
             balanceAfter: figure("TradeOfferBalanceAfter"),
@@ -848,11 +895,23 @@ async function runOfferChipsTest(page, dev) {
     // Player 0 gives only jail cards, 50 each. Player 1 pays 120 souls. Teal is mortgaged, so it counts at 50.
     const priced = [
         ...expectSide(seat[0], 0, { gives: "100", gets: "320", net: "+220", sign: "Pos", now: "1500", after: "1620", color: "rgb(112,248,193)" }),
-        ...expectSide(seat[1], 1, { gives: "380", gets: "100", net: "\u2212280", sign: "Neg", now: "500", after: "380", color: "rgb(255,138,115)" }),
+        ...expectSide(seat[1], 1, { gives: "380", gets: "100", net: "\u2212285", sign: "Neg", now: "500", after: "380", color: "rgb(255,138,115)" }),
         ...expectSide(seat[2], 2, { gives: "50", gets: "60", net: "+10", sign: "Pos", now: "1500", after: "1500", color: "rgb(112,248,193)" }),
         ...expectSide(seat[3], 3, { gives: "0", gets: "50", net: "+50", sign: "Pos", now: "1500", after: "1500", color: "rgb(112,248,193)" }),
     ];
     if (priced.length) throw new Error(priced.join("; "));
+    if (!seat[1].netClasses.includes("Fee") || !seat[1].feeStar) throw new Error("player 1 net does not mark the keep fee");
+    if (seat[0].feeStar || seat[2].feeStar || seat[3].feeStar) throw new Error("a player who is not taking a mortgage has a fee star");
+    await page.locator('[data-id="TradeOfferPlayer_1"] [data-id="TradeOfferNet"]').hover();
+    await sleep(200);
+    const offerNetTip = await page.evaluate(() => (document.body.innerText ?? "").replace(/\u2060/g, ""));
+    if (!offerNetTip.includes("paid to the bank")) throw new Error(`sidebar net tooltip missing the keep fee: ${JSON.stringify(offerNetTip).slice(0, 400)}`);
+    await page.locator('[data-id="TradeOfferChip_gives_1_property_brown1"]').hover();
+    await sleep(200);
+    const offerPropTip = await page.evaluate(() => (document.body.innerText ?? "").replace(/\u2060/g, ""));
+    if (!offerPropTip.includes("Mediterranean Avenue") || !offerPropTip.includes("Mortgage Value")) {
+        throw new Error(`offer chip did not open the property tooltip: ${JSON.stringify(offerPropTip).slice(0, 400)}`);
+    }
 
     const clickRemove = async (id) => {
         const loc = page.locator(`[data-id="${id}"] .TradeOfferRemove`);
@@ -916,9 +975,216 @@ async function runOfferChipsTest(page, dev) {
     if (afterRemovals.length) throw new Error(afterRemovals.join("; "));
     const repriced = [
         ...expectSide(await readOffer(0), 0, { gives: "50", gets: "200", net: "+150", sign: "Pos", now: "1500", after: "1500", color: "rgb(112,248,193)" }),
-        ...expectSide(kept, 1, { gives: "200", gets: "100", net: "\u2212100", sign: "Neg", now: "500", after: "500", color: "rgb(255,138,115)" }),
+        ...expectSide(kept, 1, { gives: "200", gets: "100", net: "\u2212105", sign: "Neg", now: "500", after: "500", color: "rgb(255,138,115)" }),
         ...expectSide(await readOffer(2), 2, { gives: "50", gets: "0", net: "\u221250", sign: "Neg", now: "1500", after: "1500", color: "rgb(255,138,115)" }),
     ];
     if (repriced.length) throw new Error(repriced.join("; "));
     await page.locator("#stage").screenshot({ path: path.join(SHOTS, "offer-chips.png") });
+}
+
+/**
+ * Confirm overlay: a column per player, souls after the money lines, Gives / Gets,
+ * the keep-fee note, and Accept / Reject. A keep fee the receiver cannot pay does not
+ * disable Accept; that stays the debt breakdown's job.
+ */
+async function runConfirmScreenTest(page, dev) {
+    const waitSnap = async (expect, ms = 8000) => {
+        const problems = await until(async () => mismatches(expect, await snapshot()), ms);
+        if (problems.length) throw new Error(problems.join("; "));
+    };
+    const textOf = (selector) => page.evaluate((q) => (document.querySelector(q)?.textContent ?? "").replace(/\u2060/g, ""), selector);
+    const column = (pID) => page.evaluate((id) => {
+        const root = document.querySelector(`[data-id="TradeConfirmPlayer_${id}"]`);
+        if (!root) return null;
+        const lane = (name) => (root.querySelector(`[data-id="${name}"]`)?.textContent ?? "").replace(/\u2060/g, "");
+        const fee = root.querySelector('[data-id="TradeConfirmFee"]');
+        const you = root.querySelector('[data-id="TradeConfirmYou"]');
+        const feeShown = !!fee && !fee.classList.contains("Hidden") && getComputedStyle(fee).display !== "none";
+        return {
+            you: root.classList.contains("You"),
+            youShown: !!you && !you.classList.contains("Hidden"),
+            pill: (root.querySelector('[data-id="TradeConfirmPill"]')?.textContent ?? "").replace(/\u2060/g, ""),
+            gives: lane("TradeConfirmGives"),
+            gets: lane("TradeConfirmGets"),
+            text: (root.textContent ?? "").replace(/\u2060/g, ""),
+            fee: (fee?.textContent ?? "").replace(/\u2060/g, ""),
+            feeShown,
+            feeShort: fee?.classList.contains("Short") === true,
+            feeCovers: fee?.classList.contains("Covers") === true,
+            netValue: (root.querySelector('[data-id="TradeConfirmNetValueAmount"]')?.textContent ?? "").replace(/\u2060/g, "").trim(),
+            netSouls: (root.querySelector('[data-id="TradeConfirmNetSoulsAmount"]')?.textContent ?? "").replace(/\u2060/g, "").trim(),
+            feeMarked: root.querySelector('[data-id="TradeConfirmNetValue"]')?.classList.contains("Fee") === true
+                && root.querySelector('[data-id="TradeConfirmNetSouls"]')?.classList.contains("Fee") === true,
+            starShown: ["TradeConfirmNetValue", "TradeConfirmNetSouls"].every((id) => {
+                const star = root.querySelector(`[data-id="${id}"] .TradeConfirmFeeStar`);
+                if (!star) return false;
+                const style = getComputedStyle(star);
+                return style.visibility !== "collapse" && style.display !== "none";
+            }),
+        };
+    }, pID);
+    const waitColumn = async (pID, check) => {
+        const problems = await until(async () => {
+            const info = await column(pID);
+            if (!info) return [`column ${pID} missing`];
+            return check(info);
+        }, 5000);
+        if (problems.length) throw new Error(problems.join("; "));
+        return column(pID);
+    };
+    const acceptDisabled = () => page.evaluate(() => document.querySelector('[data-id="TradeAcceptButton"]')?.classList.contains("disabled") === true);
+    const blockShown = () => page.evaluate(() => {
+        const el = document.querySelector('[data-id="TradeConfirmBlock"]');
+        if (!el || el.classList.contains("Hidden")) return false;
+        return getComputedStyle(el).display !== "none";
+    });
+
+    dev.send("/monopolis_debug reset 0");
+    await waitSnap({ turn: "start", pID: 0, ui: "n/a", money: { 0: 1500 } }, 12000);
+    dev.send("/monopolis_debug draw chance fuckjail");
+    await waitSnap({ turn: "card_result" });
+    dev.send("/monopolis_acknowledgecard");
+    await waitSnap({ turn: "endturn", debt: null });
+    dev.send("/monopolis_debug own 1 brown1 mortgaged");
+    dev.send("/monopolis_debug money 0 2");
+    dev.send("/monopolis_requesttrade");
+    await waitSnap({ ui: "trade", trade: { status: 0 } });
+    dev.send('/monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}');
+    dev.send('/monopolis_trade {"type":"add_jailcard","deck":"chance","from":0,"to":1}');
+    dev.send('/monopolis_trade {"type":"confirm"}');
+    await waitSnap({
+        trade: {
+            status: 1,
+            confirmations: {},
+            offers: [
+                { type: "property", from: 1, to: 0, property: "brown1" },
+                { type: "jailcard", from: 0, to: 1, deck: "chance" },
+            ],
+        },
+    });
+
+    const progress = await until(async () => {
+        const text = await textOf('[data-id="TradeConfirmProgressLabel"]');
+        return text.includes("0 of 2 accepted") ? [] : [`progress ${JSON.stringify(text)}`];
+    }, 5000);
+    if (progress.length) throw new Error(progress.join("; "));
+    if (await blockShown()) throw new Error("shortfall banner is up when nobody is in debt");
+    if (await acceptDisabled()) throw new Error("Accept is disabled for a keep fee nobody owes as debt");
+
+    const mine = await waitColumn(0, (info) => {
+        const problems = [];
+        if (!info.you) problems.push("local column is not marked You");
+        if (info.pill !== "Your call") problems.push(`pill ${JSON.stringify(info.pill)}, expected Your call`);
+        if (!info.gives.includes("Get Out of Jail Free") || !info.gives.includes("Chance card")) problems.push(`gives ${JSON.stringify(info.gives)}`);
+        if (info.gives.includes("Mediterranean")) problems.push("jail lane also lists the title");
+        if (!info.gets.includes("Mediterranean") || !info.gets.includes("30") || info.gets.includes("MTG")) problems.push(`gets ${JSON.stringify(info.gets)}`);
+        if (!info.gets.includes("\u2190")) problems.push("gets line has no back arrow");
+        if (!info.gives.includes("\u2192")) problems.push("gives line has no forward arrow");
+        if (info.netValue !== "-23" || info.netSouls !== "-3" || !info.feeMarked || !info.starShown) problems.push(`nets ${info.netValue} / ${info.netSouls}, fee marked ${info.feeMarked}, star ${info.starShown}`);
+        if (!info.feeShown || !info.feeShort) problems.push("keep-fee note is not short");
+        if (!info.fee.includes("keep the mortgage") || !info.fee.includes("unmortgage it") || !info.fee.includes("short of the")) problems.push(`fee ${JSON.stringify(info.fee)}`);
+        return problems;
+    });
+    await waitColumn(1, (info) => {
+        const problems = [];
+        if (info.you) problems.push("other column is marked You");
+        if (info.pill !== "Waiting") problems.push(`pill ${JSON.stringify(info.pill)}, expected Waiting`);
+        if (!info.gives.includes("Mediterranean")) problems.push(`gives ${JSON.stringify(info.gives)}`);
+        if (!info.gets.includes("Get Out of Jail Free")) problems.push(`gets ${JSON.stringify(info.gets)}`);
+        if (info.netValue !== "+20" || info.netSouls !== "0" || info.feeMarked || info.starShown) problems.push(`giver nets ${info.netValue} / ${info.netSouls}, fee marked ${info.feeMarked}, star ${info.starShown}`);
+        if (info.feeShown) problems.push("giver has a keep-fee note");
+        return problems;
+    });
+    await page.locator('[data-id="TradeConfirmPlayer_0"] [data-id="TradeConfirmFee"]').hover();
+    await sleep(200);
+    const feeTip = await page.evaluate(() => (document.body.innerText ?? "").replace(/\u2060/g, ""));
+    if (!feeTip.includes("Mediterranean Avenue")) throw new Error(`keep-fee breakdown missing the title: ${JSON.stringify(feeTip).slice(0, 400)}`);
+    const singleFee = await page.evaluate(() => {
+        const shown = (el) => {
+            for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (style.display === "none" || style.visibility === "collapse" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+            }
+            const rect = el.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+        };
+        const boxes = [...document.querySelectorAll(".DebtBreakdown")].filter(shown);
+        const box = boxes[0];
+        const heading = box?.querySelector(".DebtBreakdownHeading");
+        const style = heading ? getComputedStyle(heading) : null;
+        const text = (box?.innerText ?? "").replace(/\u2060/g, "");
+        return {
+            count: boxes.length,
+            single: box?.classList.contains("Single") === true,
+            headingHidden: !!style && (style.visibility === "collapse" || style.display === "none"),
+            owes: /\bOwes\b/.test(text) || text.includes("Rent"),
+            title: text.includes("Mediterranean Avenue"),
+        };
+    });
+    if (singleFee.count !== 1 || !singleFee.single || !singleFee.headingHidden || singleFee.owes || !singleFee.title) {
+        throw new Error(`one-row tooltip still shows the total: ${JSON.stringify(singleFee)}`);
+    }
+    await page.locator('[data-id="TradeConfirmLine_gets_0_property_brown1"]').hover();
+    await sleep(200);
+    const propTip = await page.evaluate(() => (document.body.innerText ?? "").replace(/\u2060/g, ""));
+    if (!propTip.includes("Mediterranean Avenue") || !propTip.includes("Mortgage Value")) {
+        throw new Error(`property row did not open the property tooltip: ${JSON.stringify(propTip).slice(0, 400)}`);
+    }
+    await page.locator('[data-id="TradeConfirmPlayer_0"] [data-id="TradeConfirmNetValue"]').hover();
+    await sleep(200);
+    const netTip = await page.evaluate(() => (document.body.innerText ?? "").replace(/\u2060/g, ""));
+    if (!netTip.includes("paid to the bank")) throw new Error(`net tooltip missing the keep fee: ${JSON.stringify(netTip).slice(0, 400)}`);
+    const giverName = await page.evaluate(() => {
+        const name = document.querySelector('[data-id="TradeConfirmPlayer_1"] [data-id="PlayerName"]');
+        return (name?.textContent ?? "").trim();
+    });
+    if (!giverName || !mine.gets.includes(giverName)) throw new Error(`gets line does not name ${JSON.stringify(giverName)}`);
+    const moved = await textOf('[data-id="TradeConfirmMovedAmount"]');
+    if (moved.trim() !== "80") throw new Error(`total value moved ${JSON.stringify(moved)}, expected 80`);
+    await page.locator("#stage").screenshot({ path: path.join(SHOTS, "confirm-short.png") });
+
+    await page.locator('[data-id="TradeAcceptButton"]').click();
+    await waitSnap({ trade: { status: 1, confirmations: { 0: true } } });
+    await waitColumn(0, (info) => info.pill === "Accepted" ? [] : [`pill ${JSON.stringify(info.pill)}, expected Accepted`]);
+    const mid = await until(async () => {
+        const text = await textOf('[data-id="TradeConfirmProgressLabel"]');
+        const message = await textOf('[data-id="TradeConfirmMessage"]');
+        const problems = [];
+        if (!text.includes("1 of 2 accepted")) problems.push(`progress ${JSON.stringify(text)}`);
+        if (!message.includes("accepted") || !message.includes("Waiting")) problems.push(`message ${JSON.stringify(message)}`);
+        return problems;
+    }, 5000);
+    if (mid.length) throw new Error(mid.join("; "));
+
+    await page.locator('[data-id="TradeRejectButton"]').click();
+    await waitColumn(0, (info) => info.pill === "Rejected" ? [] : [`pill ${JSON.stringify(info.pill)}, expected Rejected`]);
+    const acceptOff = await until(async () => await acceptDisabled() ? [] : ["Accept still enabled after reject"], 3000);
+    if (acceptOff.length) throw new Error(acceptOff.join("; "));
+    // The close is already scheduled. Accept must not record, and the trade still exits.
+    dev.send('/monopolis_trade {"type":"accept"}');
+    await waitSnap({ ui: "trade", trade: { status: 1, confirmations: { 0: false } } });
+    await waitSnap({ ui: "n/a", trade: null }, 8000);
+
+    dev.send("/monopolis_debug money 0 100");
+    dev.send("/monopolis_requesttrade");
+    await waitSnap({ ui: "trade", trade: { status: 0 } });
+    dev.send('/monopolis_trade {"type":"add_property","property":"brown1","from":1,"to":0}');
+    dev.send('/monopolis_trade {"type":"add_jailcard","deck":"chance","from":0,"to":1}');
+    dev.send('/monopolis_trade {"type":"confirm"}');
+    await waitSnap({ trade: { status: 1, confirmations: {} } });
+    await waitColumn(0, (info) => {
+        const problems = [];
+        if (!info.feeShown || !info.feeCovers || info.feeShort) problems.push("keep-fee note is not the covers state");
+        if (!info.fee.includes("covers the fee")) problems.push(`fee ${JSON.stringify(info.fee)}`);
+        if (info.netValue !== "-23" || info.netSouls !== "-3" || !info.feeMarked) problems.push(`covered nets ${info.netValue} / ${info.netSouls}`);
+        if (info.pill !== "Your call") problems.push(`pill ${JSON.stringify(info.pill)}`);
+        return problems;
+    });
+    if (await acceptDisabled()) throw new Error("Accept is disabled when the keep fee is covered");
+    if (await blockShown()) throw new Error("shortfall banner is up when the keep fee is covered");
+    await page.locator("#stage").screenshot({ path: path.join(SHOTS, "confirm-covered.png") });
+    // Right-click Accept sends confirm. With tradeAutoConfirm that accepts for every participant.
+    await page.locator('[data-id="TradeAcceptButton"]').click({ button: "right" });
+    await waitSnap({ trade: { status: 2, confirmations: { 0: true, 1: true } } });
+    await waitSnap({ ui: "n/a", trade: null, owner: { brown1: 0 } }, 8000);
 }

@@ -455,6 +455,23 @@ export class GameMode {
             console.log(localPlayer?.pID, player.slot)
             if (!localPlayer) return;
             if (!flag("tools") && tradeState.participants.indexOf(localPlayer.pID) === -1) return;
+            // One rejection cancels the trade. Accept and confirm cannot take that back while the close is pending.
+            const alreadyRejected = Object.values(tradeState.confirmations).some(value => value === false);
+            if (event.type === "reject") {
+                if (tradeState.confirmations[localPlayer.pID] === false) return;
+                tradeState.confirmations[localPlayer.pID] = false;
+                if (!alreadyRejected) {
+                    after(3, () => {
+                        if (this.net.GetTableValue("misc", "ui_state")?.type !== "trade") return;
+                        const live = this.miscState.GetValue("trade");
+                        if (!live || live.status === TradeStateStatus.Finalized) return;
+                        if (!Object.values(live.confirmations).some(value => value === false)) return;
+                        this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
+                    });
+                }
+                return;
+            }
+            if (alreadyRejected) return;
             // Accept, and tradeAutoConfirm's second confirm (that one accepts for everyone).
             // The debt rule, including keep fees the debtor is taking, is read again here.
             const lockingIn = event.type === "accept" || (flag("tradeAutoConfirm") && event.type === "confirm");
@@ -472,12 +489,6 @@ export class GameMode {
                 }
             } else if (event.type === "accept") {
                 tradeState.confirmations[localPlayer.pID] = true;
-            }
-            else if (event.type === "reject") {
-                tradeState.confirmations[localPlayer.pID] = false;
-                after(3, () => {
-                    this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
-                });
             }
             let isSuccess = true;
             for (let participant of participantSet) {

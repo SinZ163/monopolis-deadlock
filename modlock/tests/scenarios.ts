@@ -36,6 +36,18 @@ export interface UiExpect {
      * `absent` ids must not be in the HUD.
      */
     tradeFlow?: { leaving?: string[], arriving?: string[], unmarked?: string[], absent?: string[], stripJail?: string[] };
+    /**
+     * Confirm overlay. `progress` is a substring of the "n of m accepted" label.
+     * `block` strings must appear in the shortfall banner. `blocked` is that banner in its
+     * refusing state, which is the debt breakdown with the house rule on.
+     */
+    confirm?: {
+        shown?: boolean;
+        blocked?: boolean;
+        progress?: string;
+        acceptDisabled?: boolean;
+        block?: string[];
+    };
 }
 
 export interface CheckStep {
@@ -907,7 +919,7 @@ export const scenarios: Scenario[] = [
             'monopolis_trade {"type":"add_money","from":1,"to":0,"money":4}',
             'monopolis_trade {"type":"confirm"}',
             { expect: { ui: "trade", money: { 0: 1, 1: 100 }, trade: { status: 0, offers: [{ type: "money", from: 1, to: 0, money: 4 }], participants: [1, 0] } },
-              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 5 after this trade, but owes 6." } },
+              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 5 after this trade, but owes 6.", confirm: { shown: false } } },
             'monopolis_trade {"type":"remove_money","from":1,"to":0}',
             'monopolis_trade {"type":"add_money","from":1,"to":0,"money":5}',
             'monopolis_trade {"type":"confirm"}',
@@ -916,7 +928,8 @@ export const scenarios: Scenario[] = [
             "monopolis_debug money 0 0",
             'monopolis_trade {"type":"accept"}',
             { expect: { ui: "trade", money: { 0: 0, 1: 100 }, trade: { status: 1, offers: [{ type: "money", from: 1, to: 0, money: 5 }], confirmations: {} } },
-              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 5 after this trade, but owes 6." } },
+              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 5 after this trade, but owes 6.",
+                    confirm: { shown: true, blocked: true, acceptDisabled: true, progress: "0 of 2", block: ["can't be accepted", "would have", "owes"] } } },
             'monopolis_trade {"type":"confirm"}',
             { expect: { trade: { status: 1, confirmations: {} }, money: { 0: 0, 1: 100 } },
               ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 5 after this trade, but owes 6." } },
@@ -943,7 +956,7 @@ export const scenarios: Scenario[] = [
             'monopolis_trade {"type":"add_money","from":1,"to":0,"money":6}',
             'monopolis_trade {"type":"confirm"}',
             { expect: { ui: "trade", money: { 0: 1 }, owner: { brown1: 1 }, houses: { brown1: -1 }, trade: { status: 0 } },
-              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 7 after this trade, but owes 9.", breakdown: ["9", "6", "Rent", "3", "Mediterranean Avenue mortgage"] } },
+              ui: { classes: ["TradeDebtShort"], toast: "Not enough souls: {} would have 7 after this trade, but owes 9.", breakdown: ["9", "6", "Rent", "3", "Mediterranean Avenue mortgage"], confirm: { shown: false } } },
             'monopolis_trade {"type":"remove_money","from":1,"to":0}',
             'monopolis_trade {"type":"add_money","from":1,"to":0,"money":8}',
             'monopolis_trade {"type":"confirm"}',
