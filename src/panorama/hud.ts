@@ -1881,6 +1881,8 @@ function ResetMatchHud() {
     latestTurnState = undefined;
 }
 
+let sceneProbed = false;
+
 Modlock.route("session", (view: SessionView | undefined) => {
     // Breadcrumbs: the client has crashed right after connect, so log each step to console.log.
     $.Msg("Session view ", view ? view.you.phase : "none");
@@ -1903,8 +1905,102 @@ Modlock.route("session", (view: SessionView | undefined) => {
 
     DrawLobby(view);
     $.Msg("Session: lobby drawn");
+    if (view.you.phase === "pregame" && !sceneProbed) {
+        sceneProbed = true;
+        $.Schedule(0.2, probeScenePanel);
+    }
     refreshCaps();
 });
+
+/** Names to try on the scene panel beyond whatever for-in already listed. */
+const SCENE_PROBE_NAMES = [
+    "map", "rotate", "yawmin", "yawmax", "pitchmin", "pitchmax", "yawaxis", "pitchaxis",
+    "acceleration", "rotation_entity_name", "passive_rotation_speed",
+    "heroid", "heroscenestyle", "particleName", "useMapCamera", "cameraOrigin", "lookAt", "fov",
+    "farPlane", "squarePixels", "startActive", "syncSpawn", "renderdeferred", "deferredalpha",
+    "FireEntityInput", "PlayEntitySoundEvent", "SetCustomPostProcessMaterial", "LerpToCameraEntity",
+    "SetAG2ControlParameterSymbol", "SetAG2ControlParameterBool",
+    "StartParticles", "StopParticlesImmediately", "StopParticlesWithEndcaps",
+    "SetUnit", "SetScenePanelToLocalHero", "ReloadScene", "SetMap", "GetMapName",
+    "SetCamera", "ResetCamera", "SetLookAt", "PlaySequence", "SetRotation", "SetYaw", "GetYaw",
+];
+
+function describeMember(obj: any, key: string): string {
+    try {
+        const value = obj[key];
+        const kind = value === undefined ? "undefined" : typeof value;
+        if (kind === "string" || kind === "number" || kind === "boolean") {
+            return `${key}:${kind}=${value}`;
+        }
+        return `${key}:${kind}`;
+    } catch {
+        return `${key}:throws`;
+    }
+}
+
+/** Log the lobby scene panel's own members, then any extra names a scene panel might have. */
+function probeScenePanel() {
+    const panel = $("#LobbySceneHouse") as any;
+    if (!panel) {
+        $.Msg("SceneProbe: LobbySceneHouse is missing");
+        return;
+    }
+    const seen: Record<string, true> = {};
+    const lines: string[] = [];
+    const take = (key: string, line: string) => {
+        if (seen[key]) return;
+        seen[key] = true;
+        lines.push(line);
+    };
+    try {
+        for (const key in panel) {
+            take(String(key), describeMember(panel, String(key)));
+        }
+    } catch (err) {
+        $.Msg("SceneProbe for-in failed ", err);
+    }
+    for (const name of SCENE_PROBE_NAMES) {
+        if (seen[name]) continue;
+        const line = describeMember(panel, name);
+        if (!line.endsWith(":undefined")) take(name, line);
+    }
+    $.Msg("SceneProbe paneltype=", panel.paneltype, " members=", lines.length);
+    for (let i = 0; i < lines.length; i += 12) {
+        $.Msg("SceneProbe ", lines.slice(i, i + 12).join(" | "));
+    }
+    $.Schedule(2, probeSceneFocus);
+}
+
+/**
+ * rotation_entity_name is captured when a portrait loads. Writing it later reads back and does not
+ * retarget the spin, so each building is its own panel and the focus switch shows that panel.
+ */
+const SCENE_FOCUS = [
+    { entity: "house", camera: "camera_house", panelId: "LobbySceneHouse" },
+    { entity: "hotel", camera: "camera_hotel", panelId: "LobbySceneHotel" },
+];
+let sceneFocusIndex = 0;
+
+function probeSceneFocus() {
+    const focus = SCENE_FOCUS[sceneFocusIndex % SCENE_FOCUS.length];
+    sceneFocusIndex++;
+    for (const other of SCENE_FOCUS) {
+        const panel = $("#" + other.panelId);
+        if (panel) panel.SetHasClass("Hidden", other.panelId !== focus.panelId);
+    }
+    const panel = $("#" + focus.panelId) as any;
+    const label = $("#LobbySceneSpikeLabel") as LabelPanel;
+    if (label) label.text = `Focus ${focus.entity}`;
+    $.Msg("SceneProbe show ", focus.panelId, " lerp ", focus.camera);
+    if (panel && panel.IsValid()) {
+        try {
+            $.Msg("SceneProbe LerpToCameraEntity -> ", panel.LerpToCameraEntity(focus.camera, 0.75));
+        } catch (err) {
+            $.Msg("SceneProbe LerpToCameraEntity threw ", err);
+        }
+    }
+    $.Schedule(4, probeSceneFocus);
+}
 
 /**
  * Text-only rows, created once per player and updated in place. No native avatar panels and no

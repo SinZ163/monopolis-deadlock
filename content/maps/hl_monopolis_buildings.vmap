@@ -1,0 +1,642 @@
+<!-- dmx encoding keyvalues2 4 format vmap 40 -->
+"$prefix_element$"
+{
+	"id" "elementid" "00000001-0000-4000-8000-000000000000"
+	"map_asset_references" "string_array" 
+	[
+		"materials/skybox/sky_dl_dusk03.vmat",
+		"models/backdrop/buildings/backdrop_building_dock_hotel.vmdl",
+		"models/buildings_background/background_building01a.vmdl"
+	]
+}
+"CMapRootElement"
+{
+	"id" "elementid" "00000002-0000-4000-8000-000000000000"
+	"isprefab" "bool" "0"
+	"editorbuild" "int" "9695"
+	"editorversion" "int" "400"
+	"itemFile" "string" ""
+	"defaultcamera" "CStoredCamera"
+	{
+		"id" "elementid" "00000003-0000-4000-8000-000000000000"
+		"position" "vector3" "0 -420 160"
+		"lookat" "vector3" "0 0 30"
+	}
+	"3dcameras" "CStoredCameras"
+	{
+		"id" "elementid" "00000004-0000-4000-8000-000000000000"
+		"activecamera" "int" "-1"
+		"cameras" "element_array" 
+		[
+		]
+	}
+	"world" "CMapWorld"
+	{
+		"id" "elementid" "00000005-0000-4000-8000-000000000000"
+		"nodeID" "int" "1"
+		"referenceID" "uint64" "0x1"
+		"children" "element_array" 
+		[
+			"CMapEntity"
+					{
+						"id" "elementid" "0000000a-0000-4000-8000-000000000000"
+						"nodeID" "int" "10"
+						"referenceID" "uint64" "0xa"
+						"children" "element_array" 
+						[
+						]
+						"variableTargetKeys" "string_array" 
+						[
+						]
+						"variableNames" "string_array" 
+						[
+						]
+						"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "0000006e-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+						"connectionsData" "element_array" 
+						[
+						]
+						"entity_properties" "EditGameClassProps"
+						{
+							"id" "elementid" "000000d2-0000-4000-8000-000000000000"
+							"classname" "string" "env_sky"
+							"targetname" "string" "skyent"
+							"vscripts" "string" ""
+							"parentname" "string" ""
+							"parentAttachmentName" "string" ""
+							"local.origin" "string" ""
+							"local.angles" "string" ""
+							"local.scales" "string" ""
+							"useLocalOffset" "string" "0"
+							"StartDisabled" "string" "0"
+							"skyname" "string" "materials/skybox/sky_dl_dusk03.vmat"
+							"tint_color" "string" "255 255 255 255"
+							"brightnessscale" "string" "1"
+						}
+						"hitNormal" "vector3" "0 0 1"
+						"isProceduralEntity" "bool" "0"
+						"origin" "vector3" "0 0 128"
+						"angles" "qangle" "0 0 0"
+						"scales" "vector3" "1 1 1"
+						"transformLocked" "bool" "0"
+						"force_hidden" "bool" "0"
+						"editorOnly" "bool" "0"
+					},
+			"CMapEntity"
+					{
+						"id" "elementid" "0000000b-0000-4000-8000-000000000000"
+						"nodeID" "int" "11"
+						"referenceID" "uint64" "0xb"
+						"children" "element_array" 
+						[
+						]
+						"variableTargetKeys" "string_array" 
+						[
+						]
+						"variableNames" "string_array" 
+						[
+						]
+						"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "0000006f-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+						"connectionsData" "element_array" 
+						[
+						]
+						"entity_properties" "EditGameClassProps"
+						{
+							"id" "elementid" "000000d3-0000-4000-8000-000000000000"
+							"classname" "string" "light_environment"
+							"targetname" "string" "sun"
+							"vscripts" "string" ""
+							"parentname" "string" ""
+							"parentAttachmentName" "string" ""
+							"local.origin" "string" ""
+							"local.angles" "string" ""
+							"local.scales" "string" ""
+							"useLocalOffset" "string" "0"
+							"enabled" "string" "1"
+							"color" "string" "255 244 220 255"
+							"brightness" "string" "2"
+							"range" "string" "0"
+							"castshadows" "string" "1"
+							"directlight" "string" "1"
+							"indirectlight" "string" "1"
+							"skycolor" "string" "180 200 220 255"
+							"skyintensity" "string" "1"
+							"skytexture" "string" "skyent"
+							"skytexturescale" "string" "1.0"
+							"angulardiameter" "string" "1"
+							"brightnessscale" "string" "1.0"
+							"renderdiffuse" "string" "1"
+							"renderspecular" "string" "1"
+						}
+						"hitNormal" "vector3" "0 0 1"
+						"isProceduralEntity" "bool" "0"
+						"origin" "vector3" "0 0 256"
+						"angles" "qangle" "50 210 0"
+						"scales" "vector3" "1 1 1"
+						"transformLocked" "bool" "0"
+						"force_hidden" "bool" "0"
+						"editorOnly" "bool" "0"
+					},
+			"CMapEntity"
+					{
+						"id" "elementid" "0000000c-0000-4000-8000-000000000000"
+						"nodeID" "int" "12"
+						"referenceID" "uint64" "0xc"
+						"children" "element_array" 
+						[
+						]
+						"variableTargetKeys" "string_array" 
+						[
+						]
+						"variableNames" "string_array" 
+						[
+						]
+						"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "00000070-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+						"connectionsData" "element_array" 
+						[
+						]
+						"entity_properties" "EditGameClassProps"
+						{
+							"id" "elementid" "000000d4-0000-4000-8000-000000000000"
+							"classname" "string" "light_omni"
+							"targetname" "string" "fill"
+							"vscripts" "string" ""
+							"parentname" "string" ""
+							"parentAttachmentName" "string" ""
+							"local.origin" "string" ""
+							"local.angles" "string" ""
+							"local.scales" "string" ""
+							"useLocalOffset" "string" "0"
+							"enabled" "string" "1"
+							"color" "string" "255 255 255 255"
+							"brightness" "string" "4"
+							"range" "string" "600"
+							"castshadows" "string" "0"
+							"directlight" "string" "1"
+							"indirectlight" "string" "0"
+						}
+						"hitNormal" "vector3" "0 0 1"
+						"isProceduralEntity" "bool" "0"
+						"origin" "vector3" "0 -120 140"
+						"angles" "qangle" "0 0 0"
+						"scales" "vector3" "1 1 1"
+						"transformLocked" "bool" "0"
+						"force_hidden" "bool" "0"
+						"editorOnly" "bool" "0"
+					},
+			"CMapEntity"
+					{
+						"id" "elementid" "00000010-0000-4000-8000-000000000000"
+						"nodeID" "int" "16"
+						"referenceID" "uint64" "0x10"
+						"children" "element_array" 
+						[
+						]
+						"variableTargetKeys" "string_array" 
+						[
+						]
+						"variableNames" "string_array" 
+						[
+						]
+						"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "00000074-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+						"connectionsData" "element_array" 
+						[
+						]
+						"entity_properties" "EditGameClassProps"
+						{
+							"id" "elementid" "000000d8-0000-4000-8000-000000000000"
+							"classname" "string" "point_camera"
+							"targetname" "string" "camera"
+							"vscripts" "string" ""
+							"parentname" "string" ""
+							"parentAttachmentName" "string" ""
+							"local.origin" "string" ""
+							"local.angles" "string" ""
+							"local.scales" "string" ""
+							"useLocalOffset" "string" "0"
+							"FOV" "string" "35"
+							"UseScreenAspectRatio" "string" "1"
+							"zNear" "string" "1"
+							"zFar" "string" "4000"
+						}
+						"hitNormal" "vector3" "0 0 1"
+						"isProceduralEntity" "bool" "0"
+						"origin" "vector3" "0 -420 160"
+						"angles" "qangle" "15 90 0"
+						"scales" "vector3" "1 1 1"
+						"transformLocked" "bool" "0"
+						"force_hidden" "bool" "0"
+						"editorOnly" "bool" "0"
+					},
+			"CMapEntity"
+					{
+						"id" "elementid" "00000011-0000-4000-8000-000000000000"
+						"nodeID" "int" "17"
+						"referenceID" "uint64" "0x11"
+						"children" "element_array" 
+						[
+						]
+						"variableTargetKeys" "string_array" 
+						[
+						]
+						"variableNames" "string_array" 
+						[
+						]
+						"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "00000075-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+						"connectionsData" "element_array" 
+						[
+						]
+						"entity_properties" "EditGameClassProps"
+						{
+							"id" "elementid" "000000d9-0000-4000-8000-000000000000"
+							"classname" "string" "point_camera"
+							"targetname" "string" "camera_house"
+							"vscripts" "string" ""
+							"parentname" "string" ""
+							"parentAttachmentName" "string" ""
+							"local.origin" "string" ""
+							"local.angles" "string" ""
+							"local.scales" "string" ""
+							"useLocalOffset" "string" "0"
+							"FOV" "string" "30"
+							"UseScreenAspectRatio" "string" "1"
+							"zNear" "string" "1"
+							"zFar" "string" "4000"
+						}
+						"hitNormal" "vector3" "0 0 1"
+						"isProceduralEntity" "bool" "0"
+						"origin" "vector3" "-80 -180 70"
+						"angles" "qangle" "12 90 0"
+						"scales" "vector3" "1 1 1"
+						"transformLocked" "bool" "0"
+						"force_hidden" "bool" "0"
+						"editorOnly" "bool" "0"
+					},
+			"CMapEntity"
+					{
+						"id" "elementid" "00000012-0000-4000-8000-000000000000"
+						"nodeID" "int" "18"
+						"referenceID" "uint64" "0x12"
+						"children" "element_array" 
+						[
+						]
+						"variableTargetKeys" "string_array" 
+						[
+						]
+						"variableNames" "string_array" 
+						[
+						]
+						"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "00000076-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+						"connectionsData" "element_array" 
+						[
+						]
+						"entity_properties" "EditGameClassProps"
+						{
+							"id" "elementid" "000000da-0000-4000-8000-000000000000"
+							"classname" "string" "point_camera"
+							"targetname" "string" "camera_hotel"
+							"vscripts" "string" ""
+							"parentname" "string" ""
+							"parentAttachmentName" "string" ""
+							"local.origin" "string" ""
+							"local.angles" "string" ""
+							"local.scales" "string" ""
+							"useLocalOffset" "string" "0"
+							"FOV" "string" "28"
+							"UseScreenAspectRatio" "string" "1"
+							"zNear" "string" "1"
+							"zFar" "string" "4000"
+						}
+						"hitNormal" "vector3" "0 0 1"
+						"isProceduralEntity" "bool" "0"
+						"origin" "vector3" "80 -240 110"
+						"angles" "qangle" "10 90 0"
+						"scales" "vector3" "1 1 1"
+						"transformLocked" "bool" "0"
+						"force_hidden" "bool" "0"
+						"editorOnly" "bool" "0"
+					},
+			"CMapEntity"
+					{
+						"id" "elementid" "0000000d-0000-4000-8000-000000000000"
+						"nodeID" "int" "13"
+						"referenceID" "uint64" "0xd"
+						"children" "element_array" 
+						[
+						]
+						"variableTargetKeys" "string_array" 
+						[
+						]
+						"variableNames" "string_array" 
+						[
+						]
+						"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "00000071-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+						"connectionsData" "element_array" 
+						[
+						]
+						"entity_properties" "EditGameClassProps"
+						{
+							"id" "elementid" "000000d5-0000-4000-8000-000000000000"
+							"classname" "string" "prop_dynamic"
+							"targetname" "string" "house"
+							"vscripts" "string" ""
+							"parentname" "string" ""
+							"parentAttachmentName" "string" ""
+							"local.origin" "string" ""
+							"local.angles" "string" ""
+							"local.scales" "string" ""
+							"useLocalOffset" "string" "0"
+							"solid" "string" "0"
+							"model" "string" "models/backdrop/buildings/backdrop_building_dock_hotel.vmdl"
+							"rendercolor" "string" "0 160 70"
+							"disableshadows" "string" "0"
+							"StartDisabled" "string" "0"
+						}
+						"hitNormal" "vector3" "0 0 1"
+						"isProceduralEntity" "bool" "0"
+						"origin" "vector3" "-80 0 0"
+						"angles" "qangle" "0 90 0"
+						"scales" "vector3" "0.007 0.007 0.007"
+						"transformLocked" "bool" "0"
+						"force_hidden" "bool" "0"
+						"editorOnly" "bool" "0"
+					},
+			"CMapEntity"
+					{
+						"id" "elementid" "0000000e-0000-4000-8000-000000000000"
+						"nodeID" "int" "14"
+						"referenceID" "uint64" "0xe"
+						"children" "element_array" 
+						[
+						]
+						"variableTargetKeys" "string_array" 
+						[
+						]
+						"variableNames" "string_array" 
+						[
+						]
+						"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "00000072-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+						"connectionsData" "element_array" 
+						[
+						]
+						"entity_properties" "EditGameClassProps"
+						{
+							"id" "elementid" "000000d6-0000-4000-8000-000000000000"
+							"classname" "string" "prop_dynamic"
+							"targetname" "string" "hotel"
+							"vscripts" "string" ""
+							"parentname" "string" ""
+							"parentAttachmentName" "string" ""
+							"local.origin" "string" ""
+							"local.angles" "string" ""
+							"local.scales" "string" ""
+							"useLocalOffset" "string" "0"
+							"solid" "string" "0"
+							"model" "string" "models/buildings_background/background_building01a.vmdl"
+							"rendercolor" "string" "200 30 30"
+							"disableshadows" "string" "0"
+							"StartDisabled" "string" "0"
+						}
+						"hitNormal" "vector3" "0 0 1"
+						"isProceduralEntity" "bool" "0"
+						"origin" "vector3" "80 0 0"
+						"angles" "qangle" "0 90 0"
+						"scales" "vector3" "0.013 0.013 0.013"
+						"transformLocked" "bool" "0"
+						"force_hidden" "bool" "0"
+						"editorOnly" "bool" "0"
+					}
+		]
+		"variableTargetKeys" "string_array" 
+		[
+		]
+		"variableNames" "string_array" 
+		[
+		]
+		"relayPlugData" "DmePlugList"
+						{
+							"id" "elementid" "00000006-0000-4000-8000-000000000000"
+							"names" "string_array" 
+							[
+							]
+							"dataTypes" "int_array" 
+							[
+							]
+							"plugTypes" "int_array" 
+							[
+							]
+							"descriptions" "string_array" 
+							[
+							]
+						}
+		"connectionsData" "element_array" 
+		[
+		]
+		"entity_properties" "EditGameClassProps"
+		{
+			"id" "elementid" "00000007-0000-4000-8000-000000000000"
+			"classname" "string" "worldspawn"
+			"targetname" "string" ""
+			"skyname" "string" "sky_day01_01"
+			"startdark" "string" "0"
+			"baked_light_index_min" "string" "0"
+			"baked_light_index_max" "string" "256"
+		}
+		"nextDecalID" "int" "0"
+		"fixupEntityNames" "bool" "0"
+		"mapUsageType" "string" "background"
+		"origin" "vector3" "0 0 0"
+		"angles" "qangle" "0 0 0"
+		"scales" "vector3" "1 1 1"
+		"transformLocked" "bool" "0"
+		"force_hidden" "bool" "0"
+		"editorOnly" "bool" "0"
+	}
+	"visbility" "CVisibilityMgr"
+	{
+		"id" "elementid" "00000008-0000-4000-8000-000000000000"
+		"nodeID" "int" "0"
+		"referenceID" "uint64" "0x0"
+		"children" "element_array" 
+		[
+		]
+		"variableTargetKeys" "string_array" 
+		[
+		]
+		"variableNames" "string_array" 
+		[
+		]
+		"nodes" "element_array" 
+		[
+		]
+		"hiddenFlags" "int_array" 
+		[
+		]
+		"origin" "vector3" "0 0 0"
+		"angles" "qangle" "0 0 0"
+		"scales" "vector3" "1 1 1"
+		"transformLocked" "bool" "0"
+		"force_hidden" "bool" "0"
+		"editorOnly" "bool" "0"
+	}
+	"mapVariables" "CMapVariableSet"
+	{
+		"id" "elementid" "00000009-0000-4000-8000-000000000000"
+		"variableNames" "string_array" 
+		[
+		]
+		"variableValues" "string_array" 
+		[
+		]
+		"variableTypeNames" "string_array" 
+		[
+		]
+		"variableTypeParameters" "string_array" 
+		[
+		]
+		"m_ChoiceGroups" "element_array" 
+		[
+		]
+		"variableEditorOverrides" "string_array" 
+		[
+		]
+	}
+	"rootSelectionSet" "CMapSelectionSet"
+	{
+		"id" "elementid" "0000000f-0000-4000-8000-000000000000"
+		"children" "element_array" 
+		[
+		]
+		"selectionSetName" "string" ""
+		"selectionSetData" "element" ""
+		"setType" "int" "0"
+	}
+	"m_ReferencedMeshSnapshots" "element_array" 
+	[
+	]
+	"m_bIsCordoning" "bool" "0"
+	"m_bCordonsVisible" "bool" "0"
+	"showgrid" "bool" "1"
+	"snaprotationangle" "int" "15"
+	"gridspacing" "float" "64"
+	"show3dgrid" "bool" "0"
+}

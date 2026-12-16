@@ -690,6 +690,12 @@
                     </Button>
                 </Panel>
             </Panel>
+            <!-- One portrait per focus. rotation_entity_name is read when the panel loads, so each building has its own panel. -->
+            <Panel id="LobbySceneSpike">
+                <Label id="LobbySceneSpikeLabel" text="House and hotel" />
+                <CitadelRotatableScenePanelNew id="LobbySceneHouse" class="LobbyScenePanel" map="hl_monopolis_buildings.vmap" rotate="AnyMouseMove" rotation_entity_name="house" yawmin="180.0" yawmax="-180.0" passive_rotation_speed="25" hittest="true" />
+                <CitadelRotatableScenePanelNew id="LobbySceneHotel" class="LobbyScenePanel Hidden" map="hl_monopolis_buildings.vmap" rotate="AnyMouseMove" rotation_entity_name="hotel" yawmin="180.0" yawmax="-180.0" passive_rotation_speed="25" hittest="true" />
+            </Panel>
         </Panel>
     </Panel>
 </root>

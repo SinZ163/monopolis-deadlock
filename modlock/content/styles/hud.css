@@ -1256,6 +1256,23 @@
     background-color: #0b0d10d0;
     border-radius: 6px;
 }
+#LobbySceneSpike {
+    flow-children: down;
+    horizontal-align: right;
+    vertical-align: center;
+    margin-right: 80px;
+    width: 640px;
+}
+#LobbySceneSpikeLabel {
+    font-size: 18px;
+    color: #f0d080;
+    horizontal-align: center;
+    margin-bottom: 8px;
+}
+.LobbyScenePanel {
+    width: 640px;
+    height: 640px;
+}
 #LobbyTitle {
     font-size: 40px;
     color: white;
