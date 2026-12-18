@@ -327,368 +327,351 @@
             </Panel>
         </snippet>
     </snippets>
-    <!-- Panorama layouts take exactly one top-level panel: the board HUD and the lobby share this root. -->
-    <Panel id="MonopolisRoot" hittest="false" class="MainHud">
-        <Panel id="MonopolisHud" hittest="false" class="MainHud">
-            <Panel id="TopStack" hittest="false">
-                <Panel id="TaskPanel">
-                    <Label id="TaskRibbon" />
-                    <Label id="TaskSubtitle" />
-                    <Label id="TaskDebtLine" class="Hidden" />
-                    <Label id="TaskDebtRaise" class="Hidden" />
-                    <Label id="TaskRemaining" class="Hidden" />
-                    <Label id="TaskPausedNote" class="Hidden" />
-                </Panel>
-                <Panel id="DiceRoll" class="OnDiceroll OnLandingAux">
-                    <Label id="dice1" text="-1" />
-                    <Label id="dice2" text="-1" />
-                </Panel>
+    <Panel id="MonopolisHud" hittest="false" class="MainHud">
+        <Panel id="TopStack" hittest="false">
+            <Panel id="TaskPanel">
+                <Label id="TaskRibbon" />
+                <Label id="TaskSubtitle" />
+                <Label id="TaskDebtLine" class="Hidden" />
+                <Label id="TaskDebtRaise" class="Hidden" />
+                <Label id="TaskRemaining" class="Hidden" />
+                <Label id="TaskPausedNote" class="Hidden" />
             </Panel>
-            <Panel id="BottomBar">
-                <Panel id="RollDiceButton" class="ButtonContainer green OnCanRoll">
-                    <Button class="Choice" onactivate="RollDice()">
-                        <Label text="Roll Dice" />
-                    </Button>
-                </Panel>
-                <Panel id="BuyPropertyButton" class="ButtonContainer green OnCanBuy">
-                    <Button class="Choice" onactivate="BuyProperty()">
-                        <Label id="buypropertyLabel" text="Buy {s:property}" html="true" />
-                    </Button>
-                </Panel>
-                <Panel id="AuctionButton" class="ButtonContainer red OnCanBuy">
-                    <Button class="Choice" onactivate="Auction()">
-                        <Label text="Auction" />
-                    </Button>
-                </Panel>
-                <Panel id="PayRentButton" class="ButtonContainer red OnShowPay">
-                    <Button class="Choice" onactivate="PayRent()">
-                        <Label id="payrentLabel" text="Pay &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
-                    </Button>
-                </Panel>
-                <Panel id="UseJailCardButton" class="ButtonContainer green OnCanUseJailCard">
-                    <Button class="Choice" onactivate="UseJailCard()">
-                        <Label id="useJailCardLabel" text="Use Get Out of Jail Free" />
-                    </Button>
-                </Panel>
-                <Panel id="EndturnButton" class="ButtonContainer red OnCanEndTurn">
-                    <Button class="Choice" onactivate="Endturn()">
-                        <Label id="endturnLabel" text="End turn" />
-                    </Button>
-                </Panel>
-                <Panel id="MortgageKeepButton" class="ButtonContainer green OnMortgageDecision">
-                    <Button class="Choice" onactivate="MortgageChoice('keep')">
-                        <Label id="mortgageKeepLabel" text="Keep mortgaged &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
-                    </Button>
-                </Panel>
-                <Panel id="MortgageUnmortgageButton" class="ButtonContainer green OnMortgageDecision">
-                    <Button class="Choice" onactivate="MortgageChoice('unmortgage')">
-                        <Label id="mortgageUnmortgageLabel" text="Unmortgage &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
-                    </Button>
-                </Panel>
-                <Panel id="StartTradeButton" class="ButtonContainer green OnCanTrade">
-                    <Button class="Choice" onactivate="StartTrade()">
-                        <Label id="startTradeLabel" text="Start Trade" />
-                    </Button>
-                </Panel>
-                <Panel id="BankruptButton" class="ButtonContainer red OnCanBankrupt OnUIbankrupt_confirm">
-                    <Button class="Choice" onactivate="Bankrupt()">
-                        <Label id="bankruptLabel" text="Bankrupt" />
-                    </Button>
-                </Panel>
-                <Panel id="CancelBankruptButton" class="ButtonContainer OnUIbankrupt_confirm">
-                    <Button class="Choice" onactivate="CancelBankrupt()">
-                        <Label id="cancelBankruptLabel" text="Cancel" />
-                    </Button>
-                </Panel>
-                <!-- Auction controls. Order matters: the four bids, then Withdraw (refreshAuctionBidButtons). -->
-                <Panel id="AuctionButtons" class="OnAuction">
-                    <Panel class="AuctionBtnWrap AuctionBidButton">
-                        <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(1)">
-                            <Panel class="Bottom" />
-                            <Panel class="Top" />
-                            <Panel class="Content">
-                                <Panel class="AuctionBtnText">
-                                    <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;1" html="true" />
-                                    <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
-                                </Panel>
-                            </Panel>
-                        </Button>
-                    </Panel>
-                    <Panel class="AuctionBtnWrap AuctionBidButton">
-                        <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(10)">
-                            <Panel class="Bottom" />
-                            <Panel class="Top" />
-                            <Panel class="Content">
-                                <Panel class="AuctionBtnText">
-                                    <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;10" html="true" />
-                                    <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
-                                </Panel>
-                            </Panel>
-                        </Button>
-                    </Panel>
-                    <Panel class="AuctionBtnWrap AuctionBidButton">
-                        <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(50)">
-                            <Panel class="Bottom" />
-                            <Panel class="Top" />
-                            <Panel class="Content">
-                                <Panel class="AuctionBtnText">
-                                    <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;50" html="true" />
-                                    <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
-                                </Panel>
-                            </Panel>
-                        </Button>
-                    </Panel>
-                    <Panel class="AuctionBtnWrap AuctionBidButton">
-                        <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(100)">
-                            <Panel class="Bottom" />
-                            <Panel class="Top" />
-                            <Panel class="Content">
-                                <Panel class="AuctionBtnText">
-                                    <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;100" html="true" />
-                                    <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
-                                </Panel>
-                            </Panel>
-                        </Button>
-                    </Panel>
-                    <Panel class="AuctionBtnWrap AuctionWithdrawButton">
-                        <Button class="InputButton Fill Warning Large AuctionBtn" onactivate="AuctionWithdraw()">
-                            <Panel class="Bottom" />
-                            <Panel class="Top" />
-                            <Panel class="Content">
-                                <Panel class="AuctionBtnText">
-                                    <Label class="AuctionBidMain" text="Withdraw" html="true" />
-                                </Panel>
-                            </Panel>
-                        </Button>
-                    </Panel>
-                </Panel>
+            <Panel id="DiceRoll" class="OnDiceroll OnLandingAux">
+                <Label id="dice1" text="-1" />
+                <Label id="dice2" text="-1" />
             </Panel>
-            <Panel id="MoneyTable" />
-            <Panel id="PropertyManagement" class="OnCanRenovateSell" />
-            <Panel id="CardScreen" class="OnCardPrompt OnCardResult OnLandingRoll OnLandingAux">
-                <Label id="CardDeckType" />
-                <Panel id="CardResultBody" class="OnCardResult OnLandingRoll OnLandingAux">
-                    <Label id="CardResultText" html="true" />
-                    <Panel id="CardRepairsBreakdown" class="Hidden">
-                        <Label id="CardRepairsHouses" class="Hidden" html="true" />
-                        <Label id="CardRepairsHotels" class="Hidden" html="true" />
-                        <Label id="CardRepairsNone" class="Hidden" html="true" />
-                    </Panel>
-                </Panel>
-                <Image id="CardPromptImage" class="OnCardPrompt" />
-                <Panel id="CardPromptButton" class="ButtonContainer green OnCardPrompt">
-                    <Button class="Choice" onactivate="DrawCard()">
-                        <Label text="Draw Card" />
+        </Panel>
+        <Panel id="BottomBar">
+            <Panel id="RollDiceButton" class="ButtonContainer green OnCanRoll">
+                <Button class="Choice" onactivate="RollDice()">
+                    <Label text="Roll Dice" />
+                </Button>
+            </Panel>
+            <Panel id="BuyPropertyButton" class="ButtonContainer green OnCanBuy">
+                <Button class="Choice" onactivate="BuyProperty()">
+                    <Label id="buypropertyLabel" text="Buy {s:property}" html="true" />
+                </Button>
+            </Panel>
+            <Panel id="AuctionButton" class="ButtonContainer red OnCanBuy">
+                <Button class="Choice" onactivate="Auction()">
+                    <Label text="Auction" />
+                </Button>
+            </Panel>
+            <Panel id="PayRentButton" class="ButtonContainer red OnShowPay">
+                <Button class="Choice" onactivate="PayRent()">
+                    <Label id="payrentLabel" text="Pay &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
+                </Button>
+            </Panel>
+            <Panel id="UseJailCardButton" class="ButtonContainer green OnCanUseJailCard">
+                <Button class="Choice" onactivate="UseJailCard()">
+                    <Label id="useJailCardLabel" text="Use Get Out of Jail Free" />
+                </Button>
+            </Panel>
+            <Panel id="EndturnButton" class="ButtonContainer red OnCanEndTurn">
+                <Button class="Choice" onactivate="Endturn()">
+                    <Label id="endturnLabel" text="End turn" />
+                </Button>
+            </Panel>
+            <Panel id="MortgageKeepButton" class="ButtonContainer green OnMortgageDecision">
+                <Button class="Choice" onactivate="MortgageChoice('keep')">
+                    <Label id="mortgageKeepLabel" text="Keep mortgaged &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
+                </Button>
+            </Panel>
+            <Panel id="MortgageUnmortgageButton" class="ButtonContainer green OnMortgageDecision">
+                <Button class="Choice" onactivate="MortgageChoice('unmortgage')">
+                    <Label id="mortgageUnmortgageLabel" text="Unmortgage &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;{d:price}" html="true" />
+                </Button>
+            </Panel>
+            <Panel id="StartTradeButton" class="ButtonContainer green OnCanTrade">
+                <Button class="Choice" onactivate="StartTrade()">
+                    <Label id="startTradeLabel" text="Start Trade" />
+                </Button>
+            </Panel>
+            <Panel id="BankruptButton" class="ButtonContainer red OnCanBankrupt OnUIbankrupt_confirm">
+                <Button class="Choice" onactivate="Bankrupt()">
+                    <Label id="bankruptLabel" text="Bankrupt" />
+                </Button>
+            </Panel>
+            <Panel id="CancelBankruptButton" class="ButtonContainer OnUIbankrupt_confirm">
+                <Button class="Choice" onactivate="CancelBankrupt()">
+                    <Label id="cancelBankruptLabel" text="Cancel" />
+                </Button>
+            </Panel>
+            <!-- Auction controls. Order matters: the four bids, then Withdraw (refreshAuctionBidButtons). -->
+            <Panel id="AuctionButtons" class="OnAuction">
+                <Panel class="AuctionBtnWrap AuctionBidButton">
+                    <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(1)">
+                        <Panel class="Bottom" />
+                        <Panel class="Top" />
+                        <Panel class="Content">
+                            <Panel class="AuctionBtnText">
+                                <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;1" html="true" />
+                                <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
+                            </Panel>
+                        </Panel>
                     </Button>
                 </Panel>
-                <Panel id="AuxRollDiceButton" class="ButtonContainer green OnLandingRoll">
-                    <Button class="Choice" onactivate="RollDice()">
-                        <Label text="Roll Dice" />
+                <Panel class="AuctionBtnWrap AuctionBidButton">
+                    <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(10)">
+                        <Panel class="Bottom" />
+                        <Panel class="Top" />
+                        <Panel class="Content">
+                            <Panel class="AuctionBtnText">
+                                <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;10" html="true" />
+                                <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
+                            </Panel>
+                        </Panel>
                     </Button>
                 </Panel>
-                <Panel id="CardResultButton" class="ButtonContainer OnCardResult OnLandingAux">
-                    <Button class="Choice" onactivate="AcknowledgeCard()">
-                        <Label id="CardResultButtonText" html="true" />
+                <Panel class="AuctionBtnWrap AuctionBidButton">
+                    <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(50)">
+                        <Panel class="Bottom" />
+                        <Panel class="Top" />
+                        <Panel class="Content">
+                            <Panel class="AuctionBtnText">
+                                <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;50" html="true" />
+                                <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
+                            </Panel>
+                        </Panel>
                     </Button>
                 </Panel>
-            </Panel>
-            <!-- Auction: slanted lot card | podium (one column per seat).
-                 Finalized (AuctionState.result) shows a banner under the podium for ~3s, like the trade confirm screen. -->
-            <Panel id="AuctionScreen" class="OnAuction">
-                <Panel id="AuctionLot">
-                    <Panel id="AuctionLotBadge">
-                        <Label id="AuctionLotBadgeLabel" text="On auction" />
-                    </Panel>
-                    <Panel id="AuctionPropertyShowcase" />
-                    <Panel id="AuctionSetBlock">
-                        <Label id="AuctionSetTitle" class="AuctionSectionTitle" />
-                        <Panel id="AuctionSetRows" />
-                    </Panel>
+                <Panel class="AuctionBtnWrap AuctionBidButton">
+                    <Button class="InputButton Fill CTA Large AuctionBtn" onactivate="AuctionBid(100)">
+                        <Panel class="Bottom" />
+                        <Panel class="Top" />
+                        <Panel class="Content">
+                            <Panel class="AuctionBtnText">
+                                <Label class="AuctionBidMain" text="Bid &lt;img class=&quot;inlinegold&quot; src=&quot;s2r://panorama/images/hud/icons/icon_soul.vsvg&quot; /&gt;100" html="true" />
+                                <Label id="AuctionBidSub" class="AuctionBidSub" html="true" />
+                            </Panel>
+                        </Panel>
+                    </Button>
                 </Panel>
-                <Panel id="AuctionMain">
-                    <Panel id="AuctionHead">
-                        <Panel id="AuctionHeadText">
-                            <Panel id="AuctionAskRow">
-                                <Label id="AuctionAskLabel" text="Ask" />
-                                <Label id="AuctionValueText" html="true" />
-                                <Label id="AuctionLeadText" html="true" />
-                                <Panel id="AuctionStatusPill">
-                                    <Label id="AuctionStatusLabel" />
-                                </Panel>
-                            </Panel>
-                            <Label id="AuctionHint" />
-                        </Panel>
-                        <Panel id="AuctionQueue">
-                            <Label id="AuctionQueueTitle" class="AuctionSectionTitle" />
-                            <Panel id="AuctionQueueChips" />
-                        </Panel>
-                    </Panel>
-                    <Panel id="AuctionPodium">
-                        <Panel id="AuctionSeats" />
-                        <Panel id="AuctionLines" hittest="false">
-                            <Panel id="AuctionListLine" />
-                            <Panel id="AuctionAskLine" />
-                            <Panel id="AuctionListLabel" hittest="false">
-                                <Label id="AuctionListWord" class="AuctionAxisWord" />
-                                <Label id="AuctionListValue" class="AuctionAxisValue" html="true" />
-                            </Panel>
-                            <Panel id="AuctionScaleNote" hittest="false">
-                                <Label id="AuctionScaleWord" class="AuctionAxisWord" />
-                                <Label id="AuctionScaleValue" class="AuctionAxisValue" html="true" />
+                <Panel class="AuctionBtnWrap AuctionWithdrawButton">
+                    <Button class="InputButton Fill Warning Large AuctionBtn" onactivate="AuctionWithdraw()">
+                        <Panel class="Bottom" />
+                        <Panel class="Top" />
+                        <Panel class="Content">
+                            <Panel class="AuctionBtnText">
+                                <Label class="AuctionBidMain" text="Withdraw" html="true" />
                             </Panel>
                         </Panel>
-                    </Panel>
-                    <Panel id="AuctionBanner">
-                        <Panel id="AuctionBannerMark" />
-                        <Label id="AuctionBannerText" html="true" />
-                    </Panel>
-                </Panel>
-            </Panel>
-            <Panel id="MortgageDecisionScreen" class="OnMortgageDecision">
-                <Label id="MortgageDecisionTitle" />
-                <Panel id="MortgagePropertyShowcase" />
-            </Panel>
-            <Panel id="TradeScreen" class="OnUITrade">
-                <Panel id="TradeHeader">
-                    <Panel id="TradeHeaderTitle">
-                        <Label id="TradeTitle" text="Trade" />
-                        <Label id="TradeSubtitle" text="Drag an item onto a player" />
-                    </Panel>
-                    <Panel id="TradeLegend">
-                        <Panel class="TradeLegendItem">
-                            <Panel class="TradeLegendSwatch Leaving">
-                                <Panel class="LeavingDash" hittest="false">
-                                    <Panel class="SegH EdgeTop Slot0" />
-                                    <Panel class="SegH EdgeTop Slot1" />
-                                    <Panel class="SegH EdgeTop Slot2" />
-                                    <Panel class="SegH EdgeTop Slot3" />
-                                    <Panel class="SegH EdgeBot Slot0" />
-                                    <Panel class="SegH EdgeBot Slot1" />
-                                    <Panel class="SegH EdgeBot Slot2" />
-                                    <Panel class="SegH EdgeBot Slot3" />
-                                    <Panel class="SegV EdgeLeft Slot0" />
-                                    <Panel class="SegV EdgeLeft Slot1" />
-                                    <Panel class="SegV EdgeRight Slot0" />
-                                    <Panel class="SegV EdgeRight Slot1" />
-                                </Panel>
-                            </Panel>
-                            <Label text="Leaving" />
-                        </Panel>
-                        <Panel class="TradeLegendItem">
-                            <Panel class="TradeLegendSwatch Arriving" />
-                            <Label text="Arriving" />
-                        </Panel>
-                        <Panel class="TradeLegendItem">
-                            <Panel class="TradeLegendLock">
-                                <Panel class="TradeLegendLockShackle" />
-                                <Panel class="TradeLegendLockBody" />
-                            </Panel>
-                            <Label text="Locked: group has buildings" />
-                        </Panel>
-                    </Panel>
-                </Panel>
-                <Panel id="TradeBody">
-                    <Panel id="TradePlayerSlots" />
-                    <Panel id="TradeSidebar">
-                        <Panel id="TradeSidebarHead">
-                            <Label id="TradeSidebarTitle" text="Offer" />
-                            <Panel id="TradeSidebarHeadSpacer" />
-                            <Panel id="TradeValue">
-                                <Label id="TradeValueLabel" text="Trade value" />
-                                <Panel class="TradeValueAmount">
-                                    <Panel class="TradeValueSoul" />
-                                    <Label id="TradeValueFigure" class="TradeValueFigure" text="0" />
-                                </Panel>
-                            </Panel>
-                        </Panel>
-                        <Panel id="TradeSummary" />
-                        <Label id="TradeValueLegend" hittest="false" text="Value = souls + purchase price. A mortgaged title counts at its mortgage value. Jail cards count as 50." />
-                        <Label id="TradeSidebarNote" html="true" hittest="false" text="Everyone in the trade must accept on the next screen. One rejection cancels it." />
-                        <Panel id="TradeConfirm">
-                            <Panel id="TradeConfirmButton" class="ButtonContainer">
-                                <Button class="Choice" onactivate="TradeConfirm()">
-                                    <Label text="Confirm" />
-                                </Button>
-                            </Panel>
-                            <Panel id="TradeCancelButton" class="ButtonContainer">
-                                <Button class="Choice" onactivate="TradeCancel()">
-                                    <Label text="Cancel" />
-                                </Button>
-                            </Panel>
-                        </Panel>
-                    </Panel>
-                </Panel>
-                <Panel id="TradeConfirmation" class="Hidden">
-                    <Panel id="TradeConfirmHeader">
-                        <Label id="TradeConfirmTitle" text="Confirm trade" />
-                        <Label id="TradeConfirmSubtitle" />
-                        <Panel id="TradeConfirmProgress">
-                            <Label id="TradeConfirmProgressLabel" />
-                            <Panel id="TradeConfirmProgressTrack">
-                                <Panel id="TradeConfirmProgressFill" />
-                            </Panel>
-                        </Panel>
-                    </Panel>
-                    <Panel id="TradeConfirmBlock" class="Hidden">
-                        <Label id="TradeConfirmBlockMark" text="!" />
-                        <Panel class="TradeConfirmBlockCopy">
-                            <Label id="TradeConfirmBlockTitle" />
-                            <Label id="TradeConfirmBlockBody" html="true" />
-                        </Panel>
-                    </Panel>
-                    <Panel id="TradeConfirmationStatus" />
-                    <Panel id="TradeConfirmMoved">
-                        <Panel id="TradeConfirmMovedSpacer" />
-                        <Label class="TradeConfirmMovedLabel" text="Total value moved" />
-                        <Panel class="TradeConfirmMovedValue">
-                            <Panel class="GoldIcon" />
-                            <Label id="TradeConfirmMovedAmount" />
-                        </Panel>
-                    </Panel>
-                    <Panel id="TradeConfirmBar">
-                        <Label id="TradeConfirmMessage" html="true" />
-                        <Panel id="TradeAcceptButtons">
-                            <Panel id="TradeAcceptButton" class="ButtonContainer green" oncontextmenu="TradeConfirm()">
-                                <Button class="Choice" onactivate="TradeAccept()" oncontextmenu="TradeConfirm()">
-                                    <Label text="Accept" hittest="false" />
-                                </Button>
-                            </Panel>
-                            <Panel id="TradeRejectButton" class="ButtonContainer red">
-                                <Button class="Choice" onactivate="TradeReject()">
-                                    <Label text="Reject" />
-                                </Button>
-                            </Panel>
-                        </Panel>
-                    </Panel>
-                </Panel>
-            </Panel>
-            <Panel id="PostGameScreen" class="OnPostGame">
-                <Label text="Hello World" />
-                <CitadelHeroSpotlight id="MVPHeroSpotlight" heroscenestyle="HeroReveal" />
-                <Panel class="MVPTrophySet">
-                    <Panel class="MVPTrophy" />
-                    <Label class="MVPTitle" text="Winner" />
-                </Panel>
-                <CitadelHeroLogo id="MVPHeroLogo" class="ShowHeroLogo" />
-                <Panel id="LeavePostgameButton" class="ButtonContainer green">
-                    <Button class="Choice" onactivate="LeavePostgame()">
-                        <Label text="Back to lobby" />
                     </Button>
                 </Panel>
             </Panel>
         </Panel>
-        <Panel id="LobbyScreen" hittest="false">
-            <Panel id="LobbyCard">
-                <Label id="LobbyTitle" text="Monopolis" />
-                <Label id="LobbyStatus" text="Waiting for everyone to ready up" />
-                <Label id="LobbyPostgamePill" class="Hidden" />
-                <Label id="LobbyLastResult" class="Hidden" />
-                <Panel id="LobbyPlayers" />
-                <Panel id="ReadyButton" class="ButtonContainer green">
-                    <Button class="Choice" onactivate="ToggleReady()">
-                        <Label id="ReadyLabel" text="Ready" />
-                    </Button>
+        <Panel id="MoneyTable" />
+        <Panel id="PropertyManagement" class="OnCanRenovateSell" />
+        <Panel id="CardScreen" class="OnCardPrompt OnCardResult OnLandingRoll OnLandingAux">
+            <Label id="CardDeckType" />
+            <Panel id="CardResultBody" class="OnCardResult OnLandingRoll OnLandingAux">
+                <Label id="CardResultText" html="true" />
+                <Panel id="CardRepairsBreakdown" class="Hidden">
+                    <Label id="CardRepairsHouses" class="Hidden" html="true" />
+                    <Label id="CardRepairsHotels" class="Hidden" html="true" />
+                    <Label id="CardRepairsNone" class="Hidden" html="true" />
                 </Panel>
+            </Panel>
+            <Image id="CardPromptImage" class="OnCardPrompt" />
+            <Panel id="CardPromptButton" class="ButtonContainer green OnCardPrompt">
+                <Button class="Choice" onactivate="DrawCard()">
+                    <Label text="Draw Card" />
+                </Button>
+            </Panel>
+            <Panel id="AuxRollDiceButton" class="ButtonContainer green OnLandingRoll">
+                <Button class="Choice" onactivate="RollDice()">
+                    <Label text="Roll Dice" />
+                </Button>
+            </Panel>
+            <Panel id="CardResultButton" class="ButtonContainer OnCardResult OnLandingAux">
+                <Button class="Choice" onactivate="AcknowledgeCard()">
+                    <Label id="CardResultButtonText" html="true" />
+                </Button>
+            </Panel>
+        </Panel>
+        <!-- Auction: slanted lot card | podium (one column per seat).
+                Finalized (AuctionState.result) shows a banner under the podium for ~3s, like the trade confirm screen. -->
+        <Panel id="AuctionScreen" class="OnAuction">
+            <Panel id="AuctionLot">
+                <Panel id="AuctionLotBadge">
+                    <Label id="AuctionLotBadgeLabel" text="On auction" />
+                </Panel>
+                <Panel id="AuctionPropertyShowcase" />
+                <Panel id="AuctionSetBlock">
+                    <Label id="AuctionSetTitle" class="AuctionSectionTitle" />
+                    <Panel id="AuctionSetRows" />
+                </Panel>
+            </Panel>
+            <Panel id="AuctionMain">
+                <Panel id="AuctionHead">
+                    <Panel id="AuctionHeadText">
+                        <Panel id="AuctionAskRow">
+                            <Label id="AuctionAskLabel" text="Ask" />
+                            <Label id="AuctionValueText" html="true" />
+                            <Label id="AuctionLeadText" html="true" />
+                            <Panel id="AuctionStatusPill">
+                                <Label id="AuctionStatusLabel" />
+                            </Panel>
+                        </Panel>
+                        <Label id="AuctionHint" />
+                    </Panel>
+                    <Panel id="AuctionQueue">
+                        <Label id="AuctionQueueTitle" class="AuctionSectionTitle" />
+                        <Panel id="AuctionQueueChips" />
+                    </Panel>
+                </Panel>
+                <Panel id="AuctionPodium">
+                    <Panel id="AuctionSeats" />
+                    <Panel id="AuctionLines" hittest="false">
+                        <Panel id="AuctionListLine" />
+                        <Panel id="AuctionAskLine" />
+                        <Panel id="AuctionListLabel" hittest="false">
+                            <Label id="AuctionListWord" class="AuctionAxisWord" />
+                            <Label id="AuctionListValue" class="AuctionAxisValue" html="true" />
+                        </Panel>
+                        <Panel id="AuctionScaleNote" hittest="false">
+                            <Label id="AuctionScaleWord" class="AuctionAxisWord" />
+                            <Label id="AuctionScaleValue" class="AuctionAxisValue" html="true" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+                <Panel id="AuctionBanner">
+                    <Panel id="AuctionBannerMark" />
+                    <Label id="AuctionBannerText" html="true" />
+                </Panel>
+            </Panel>
+        </Panel>
+        <Panel id="MortgageDecisionScreen" class="OnMortgageDecision">
+            <Label id="MortgageDecisionTitle" />
+            <Panel id="MortgagePropertyShowcase" />
+        </Panel>
+        <Panel id="TradeScreen" class="OnUITrade">
+            <Panel id="TradeHeader">
+                <Panel id="TradeHeaderTitle">
+                    <Label id="TradeTitle" text="Trade" />
+                    <Label id="TradeSubtitle" text="Drag an item onto a player" />
+                </Panel>
+                <Panel id="TradeLegend">
+                    <Panel class="TradeLegendItem">
+                        <Panel class="TradeLegendSwatch Leaving">
+                            <Panel class="LeavingDash" hittest="false">
+                                <Panel class="SegH EdgeTop Slot0" />
+                                <Panel class="SegH EdgeTop Slot1" />
+                                <Panel class="SegH EdgeTop Slot2" />
+                                <Panel class="SegH EdgeTop Slot3" />
+                                <Panel class="SegH EdgeBot Slot0" />
+                                <Panel class="SegH EdgeBot Slot1" />
+                                <Panel class="SegH EdgeBot Slot2" />
+                                <Panel class="SegH EdgeBot Slot3" />
+                                <Panel class="SegV EdgeLeft Slot0" />
+                                <Panel class="SegV EdgeLeft Slot1" />
+                                <Panel class="SegV EdgeRight Slot0" />
+                                <Panel class="SegV EdgeRight Slot1" />
+                            </Panel>
+                        </Panel>
+                        <Label text="Leaving" />
+                    </Panel>
+                    <Panel class="TradeLegendItem">
+                        <Panel class="TradeLegendSwatch Arriving" />
+                        <Label text="Arriving" />
+                    </Panel>
+                    <Panel class="TradeLegendItem">
+                        <Panel class="TradeLegendLock">
+                            <Panel class="TradeLegendLockShackle" />
+                            <Panel class="TradeLegendLockBody" />
+                        </Panel>
+                        <Label text="Locked: group has buildings" />
+                    </Panel>
+                </Panel>
+            </Panel>
+            <Panel id="TradeBody">
+                <Panel id="TradePlayerSlots" />
+                <Panel id="TradeSidebar">
+                    <Panel id="TradeSidebarHead">
+                        <Label id="TradeSidebarTitle" text="Offer" />
+                        <Panel id="TradeSidebarHeadSpacer" />
+                        <Panel id="TradeValue">
+                            <Label id="TradeValueLabel" text="Trade value" />
+                            <Panel class="TradeValueAmount">
+                                <Panel class="TradeValueSoul" />
+                                <Label id="TradeValueFigure" class="TradeValueFigure" text="0" />
+                            </Panel>
+                        </Panel>
+                    </Panel>
+                    <Panel id="TradeSummary" />
+                    <Label id="TradeValueLegend" hittest="false" text="Value = souls + purchase price. A mortgaged title counts at its mortgage value. Jail cards count as 50." />
+                    <Label id="TradeSidebarNote" html="true" hittest="false" text="Everyone in the trade must accept on the next screen. One rejection cancels it." />
+                    <Panel id="TradeConfirm">
+                        <Panel id="TradeConfirmButton" class="ButtonContainer">
+                            <Button class="Choice" onactivate="TradeConfirm()">
+                                <Label text="Confirm" />
+                            </Button>
+                        </Panel>
+                        <Panel id="TradeCancelButton" class="ButtonContainer">
+                            <Button class="Choice" onactivate="TradeCancel()">
+                                <Label text="Cancel" />
+                            </Button>
+                        </Panel>
+                    </Panel>
+                </Panel>
+            </Panel>
+            <Panel id="TradeConfirmation" class="Hidden">
+                <Panel id="TradeConfirmHeader">
+                    <Label id="TradeConfirmTitle" text="Confirm trade" />
+                    <Label id="TradeConfirmSubtitle" />
+                    <Panel id="TradeConfirmProgress">
+                        <Label id="TradeConfirmProgressLabel" />
+                        <Panel id="TradeConfirmProgressTrack">
+                            <Panel id="TradeConfirmProgressFill" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+                <Panel id="TradeConfirmBlock" class="Hidden">
+                    <Label id="TradeConfirmBlockMark" text="!" />
+                    <Panel class="TradeConfirmBlockCopy">
+                        <Label id="TradeConfirmBlockTitle" />
+                        <Label id="TradeConfirmBlockBody" html="true" />
+                    </Panel>
+                </Panel>
+                <Panel id="TradeConfirmationStatus" />
+                <Panel id="TradeConfirmMoved">
+                    <Panel id="TradeConfirmMovedSpacer" />
+                    <Label class="TradeConfirmMovedLabel" text="Total value moved" />
+                    <Panel class="TradeConfirmMovedValue">
+                        <Panel class="GoldIcon" />
+                        <Label id="TradeConfirmMovedAmount" />
+                    </Panel>
+                </Panel>
+                <Panel id="TradeConfirmBar">
+                    <Label id="TradeConfirmMessage" html="true" />
+                    <Panel id="TradeAcceptButtons">
+                        <Panel id="TradeAcceptButton" class="ButtonContainer green" oncontextmenu="TradeConfirm()">
+                            <Button class="Choice" onactivate="TradeAccept()" oncontextmenu="TradeConfirm()">
+                                <Label text="Accept" hittest="false" />
+                            </Button>
+                        </Panel>
+                        <Panel id="TradeRejectButton" class="ButtonContainer red">
+                            <Button class="Choice" onactivate="TradeReject()">
+                                <Label text="Reject" />
+                            </Button>
+                        </Panel>
+                    </Panel>
+                </Panel>
+            </Panel>
+        </Panel>
+        <Panel id="PostGameScreen" class="OnPostGame">
+            <Label text="Hello World" />
+            <CitadelHeroSpotlight id="MVPHeroSpotlight" heroscenestyle="HeroReveal" />
+            <Panel class="MVPTrophySet">
+                <Panel class="MVPTrophy" />
+                <Label class="MVPTitle" text="Winner" />
+            </Panel>
+            <CitadelHeroLogo id="MVPHeroLogo" class="ShowHeroLogo" />
+            <Panel id="LeavePostgameButton" class="ButtonContainer green">
+                <Button class="Choice" onactivate="LeavePostgame()">
+                    <Label text="Back to lobby" />
+                </Button>
             </Panel>
         </Panel>
     </Panel>

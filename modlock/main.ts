@@ -264,7 +264,7 @@ command("monopolis_debug", (player, args) => {
   if (game) runDebugCommand(game.CreateDebugHost(), player, args);
 });
 
-// Lobby commands. The HUD sends these through Modlock.press (see hud.tsx); the console
+// Lobby commands. The panorama layouts send these through Modlock.press (see hud.tsx); the console
 // commands are the fallback and are handy from chat (/monopolis_ready).
 let lastLiveMatchId = -1;
 let lastFrameTime = 0;

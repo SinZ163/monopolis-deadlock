@@ -57,8 +57,8 @@
 })();
 
 /**
- * The current value of a route as JSON, or {} when there is none. A route the server cleared (pregame
- * routes undefined for the match tables) leaves the attribute as "", which JSON.parse would throw on.
+ * The current value of a route as JSON, or {} when there is none. A route the server has not sent (or
+ * sent as undefined) leaves the attribute as "", which JSON.parse would throw on.
  */
 function ReadRoute(name: string): any {
     const raw = $.GetContextPanel().GetAttributeString(`modlock_route_${name}`, "");
@@ -80,8 +80,8 @@ Modlock.route("price_definition", (priceDefs) => {
         }
         let tile = tileStr as PurchasableTiles;
 
-        // price_definition arrives again for every match (pregame clears the match routes) and after a
-        // hot reload, so reuse the panels built last time instead of appending duplicates by id.
+        // price_definition can arrive again on a loaded HUD (a script hot reload keeps the panels),
+        // so reuse the panels built last time instead of appending duplicates by id.
         let panel = $("#PropertyManagement").FindChild(`PropertyManagement_${tile}`);
         if (!panel) {
             panel = $.CreatePanel("Panel", $("#PropertyManagement"), `PropertyManagement_${tile}`);
@@ -1835,153 +1835,18 @@ function RemoveHouse(tile: PurchasableTiles) {
     $.DispatchEvent('CitadelConCommand', `monopolis_requestrenovation ${JSON.stringify({property: tile, houseCount: property.houseCount - 1})}`);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Session / lobby (route "session", see modlock/session.ts). The phase class on the root decides
-// which screen shows: Phase_pregame -> #LobbyScreen, Phase_postgame -> the podium of the match
-// this player finished, Phase_ingame / Phase_spectating -> the board HUD (spectators get no buttons).
-// ---------------------------------------------------------------------------------------------
-
-
-const PHASE_LABEL: Record<SessionPhase, string> = {
-    pregame: "In lobby",
-    ingame: "Playing",
-    spectating: "Watching",
-    postgame: "Viewing results",
-};
-
-/** Clears what the last match left on the HUD, so a player back in the lobby doesn't see its turn state. */
-function ResetMatchHud() {
-    const root = $.GetContextPanel();
-    root.SwitchClass("turnType", "lobby");
-    root.SwitchClass("landing", "landing_none");
-    root.RemoveClass("landing_aux");
-    // Switch to "none" rather than removing by hand: SwitchClass remembers the slot's value and would not
-    // add the same Turn_<pID> back after a manual remove.
-    root.SwitchClass("turnPlayer", "Turn_none");
-    root.RemoveClass("JailDice");
-    root.SetAttributeInt("currentturn", -1);
-    $("#MoneyTable").AddClass("Hidden");
-    for (const row of $("#MoneyTable").Children()) {
-        row.AddClass("Hidden");
-        row.RemoveClass("CurrentTurn");
-        row.RemoveClass("Acting");
-    }
-    root.RemoveClass("HasTask");
-    root.RemoveClass("HasTurn");
-    root.RemoveClass("IsActor");
-    root.RemoveClass("Watching");
-    root.RemoveClass("ToolsActing");
-    root.SwitchClass("taskType", "Task_none");
-    root.SetAttributeInt("actingpid", -1);
-    latestTaskQueue = { tasks: [] };
-    latestAuction = undefined;
-    root.RemoveClass("AuctionFinalized");
-    for (const slot of $("#TradePlayerSlots").Children()) slot.AddClass("Hidden");
-    $("#MVPHeroSpotlight").RemoveClass("ShowingHero");
-    latestTurnState = undefined;
-}
-
 Modlock.route("session", (view: SessionView | undefined) => {
     // Breadcrumbs: the client has crashed right after connect, so log each step to console.log.
     $.Msg("Session view ", view ? view.you.phase : "none");
     if (!view) return;
-    const previous = latestSession;
     latestSession = view;
-    const root = $.GetContextPanel();
-    root.SwitchClass("phase", `Phase_${view.you.phase}`);
-
-    // Back in the lobby from a match or podium: wipe the old match's HUD state. Pregame gets no
-    // match routes, so nothing overwrites this afterwards. Joining a match never resets here: that
-    // match's routes may already have been applied (current_turn only re-sends on change), and
-    // resetting would clobber them with turnType "lobby". Its own routes replace the old values.
-    // Skipped on the very first view: there is no old match state to clear yet.
-    const changedMatch = previous !== undefined && previous.you.matchId !== view.you.matchId;
-    if (previous !== undefined && view.you.phase === "pregame" && (changedMatch || previous.you.phase !== "pregame")) {
-        ResetMatchHud();
-        $.Msg("Session: reset match HUD");
-    }
-
-    DrawLobby(view);
-    $.Msg("Session: lobby drawn");
+    $.GetContextPanel().SwitchClass("phase", `Phase_${view.you.phase}`);
     refreshCaps();
 });
 
-/**
- * Text-only rows, created once per player and updated in place. No native avatar panels and no
- * delete-and-recreate on every update (the first version rebuilt CitadelAvatarImage rows on each
- * route change, a suspect for the access violation right after connect).
- */
-function DrawLobby(view: SessionView) {
-    const list = $("#LobbyPlayers");
-    const seen: Record<string, boolean> = {};
-    for (const p of view.players) {
-        const id = `LobbyPlayer_${p.key.replace(/[^A-Za-z0-9_]/g, "_")}`;
-        seen[id] = true;
-        let row = list.FindChild(id);
-        if (!row) {
-            row = $.CreatePanel("Panel", list, id);
-            row.AddClass("LobbyPlayerRow");
-            const name = $.CreatePanel("Label", row, "LobbyPlayerName");
-            name.AddClass("LobbyPlayerName");
-            const status = $.CreatePanel("Label", row, "LobbyPlayerStatus");
-            status.AddClass("LobbyPlayerStatus");
-        }
-        row.SwitchClass("lobbyphase", `LobbyPhase_${p.phase}`);
-        row.SetHasClass("LobbyReady", p.ready);
-        row.SetHasClass("LobbyAway", p.away);
-        row.SetHasClass("LobbyYou", p.key === view.you.key);
-        (row.FindChild("LobbyPlayerName") as LabelPanel).text = p.bot ? `${p.name} (bot)` : p.name;
-        let text = PHASE_LABEL[p.phase];
-        if (p.phase === "pregame" && p.ready) text = "Ready";
-        // Humans only: bots get their hero assigned for them.
-        if (p.phase === "pregame" && !p.bot && p.heroId === 0) text = locale["lobby_picking_hero"];
-        // Joined the spectator team on purpose: not picking a hero, not waited for.
-        if (p.phase === "pregame" && p.spectating) text = locale["lobby_spectating"];
-        if (p.away) text += " (away)";
-        (row.FindChild("LobbyPlayerStatus") as LabelPanel).text = text;
-    }
-    for (const row of list.Children()) {
-        if (!seen[row.id]) row.DeleteAsync(0);
-    }
-
-    const pill = $("#LobbyPostgamePill") as LabelPanel;
-    pill.SetHasClass("Hidden", view.postgameCount === 0);
-    pill.text = view.postgameCount === 1 ? "1 player still viewing results" : `${view.postgameCount.toFixed(0)} players still viewing results`;
-
-    const status = $("#LobbyStatus") as LabelPanel;
-    if (view.liveMatchId !== -1) status.text = "A match is in progress";
-    else if (view.countdown >= 0) status.text = `Starting in ${view.countdown.toFixed(0)}...`;
-    else status.text = "Waiting for everyone to ready up";
-
-    const last = $("#LobbyLastResult") as LabelPanel;
-    last.SetHasClass("Hidden", !view.lastResult || view.lastResult.winnerName === "");
-    if (view.lastResult) last.text = `Last match won by ${view.lastResult.winnerName}`;
-
-    ($("#ReadyLabel") as LabelPanel).text = view.you.ready ? "Not ready" : "Ready";
-    const readyButton = $("#ReadyButton");
-    readyButton.SetHasClass("IsReady", view.you.ready);
-    // Readying up needs a hero (the server refuses it too); un-readying is always allowed.
-    const canReady = view.you.ready || (view.you.hasHero && !view.you.spectating);
-    readyButton.SetHasClass("poor", !canReady);
-    readyButton.enabled = canReady;
-    // Spectators have nothing to ready up for, so the button isn't shown at all.
-    readyButton.SetHasClass("Hidden", view.you.spectating);
-    for (const child of readyButton.Children()) child.enabled = canReady;
-}
-
-/** Lobby actions go through Modlock.press (authenticated, only while this HUD is shown); the console command is the fallback. */
-function SendLobbyAction(action: string, fallbackCommand: string) {
-    if (!Modlock.press(action)) {
-        $.DispatchEvent('CitadelConCommand', fallbackCommand);
-    }
-}
-
+/** Goes through Modlock.press (authenticated, only while this HUD is shown); the console command is the fallback. */
 function LeavePostgame() {
-    SendLobbyAction("leave_postgame", "monopolis_leavepostgame");
-}
-
-function ToggleReady() {
-    const ready = latestSession?.you.ready ?? false;
-    if (!ready && (!latestSession?.you.hasHero || latestSession.you.spectating)) return;
-    SendLobbyAction(ready ? "unready" : "ready", ready ? "monopolis_unready" : "monopolis_ready");
+    if (!Modlock.press("leave_postgame")) {
+        $.DispatchEvent('CitadelConCommand', "monopolis_leavepostgame");
+    }
 }

@@ -1,23 +1,17 @@
 import { players, route, show, type Player } from "modlock";
 import { session } from "./session";
 
-/** Routes that carry a match's net tables; cleared while the player is in pregame. */
-const MATCH_ROUTES = ["current_turn", "ui_state", "auction", "trade", "price_definition", "property_ownership", "player_state", "task_queue"] as const;
-/** Player slots that currently hold match routes, so pregame clears them once rather than every frame. */
-const hasMatchRoutes = new Set<number>();
-
 export function drawHud() {
     for (const connection of players()) {
         const player = connection.player;
+        const view = session.viewFor(player);
         // Each player sees the tables of the match the session maps them to: the live match
         // (ingame/spectating) or the finished one whose podium they are still on (postgame).
-        // In pregame the match routes are removed (see below) and the HUD hides the match panels by phase.
-        // The session view goes first, so the HUD switches phase (and clears a finished match when
-        // going back to the lobby) before the new match's tables arrive, never after.
-        route(player, "session", session.viewFor(player));
+        // In pregame the board HUD is not shown at all, so each match loads a fresh hud.xml with
+        // that match's tables already routed in the same frame.
+        route(player, "session", view);
         const state = session.viewedGame(player)?.net.state;
         if (state) {
-            hasMatchRoutes.add(player.slot);
             // player_state first: the price_definition / property_ownership handlers read it to
             // build and colour each player's property tiles.
             route(player, "player_state", state.player_state && Object.fromEntries(
@@ -35,14 +29,8 @@ export function drawHud() {
             route(player, "price_definition", state.misc?.price_definition);
 
             route(player, "property_ownership", state.property_ownership);
-        } else if (hasMatchRoutes.delete(player.slot)) {
-            // Pregame: drop the last match's routes. modlock only re-sends a route whose value
-            // changed, and the client's ResetMatchHud wiped what they drew; without this the next
-            // match's identical values (e.g. current_turn {type:"postgame"} again under
-            // autoGameEnd) would never be sent, leaving Phase_postgame with turnType "lobby".
-            for (const name of MATCH_ROUTES) route(player, name, undefined);
         }
-        show(player, <Hud />)
+        show(player, view?.you.phase === "pregame" ? <Lobby /> : <Hud />)
     }
 }
 
@@ -50,6 +38,12 @@ export function drawHud() {
 function onHudAction(player: Player, action: string, _payload: unknown) {
     switch (action) {
         case "leave_postgame": session.leavePostgame(player); break;
+    }
+}
+
+/** Presses from lobby.xml's script (Modlock.press). */
+function onLobbyAction(player: Player, action: string, _payload: unknown) {
+    switch (action) {
         case "ready": session.setReady(player, true); break;
         case "unready": session.setReady(player, false); break;
     }
@@ -59,6 +53,14 @@ function Hud() {
     return (
         <panel style={{width: "100%", height: "100%"}}>
             <layout src="hud.xml" onAction={onHudAction} />
+        </panel>
+    )
+}
+
+function Lobby() {
+    return (
+        <panel style={{width: "100%", height: "100%"}}>
+            <layout src="lobby.xml" onAction={onLobbyAction} />
         </panel>
     )
 }

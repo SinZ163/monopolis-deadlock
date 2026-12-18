@@ -41,7 +41,7 @@ function readHud(page) {
             const el = [...document.querySelectorAll(`#stage [data-id="${id}"]`)].find(visible);
             if (el) buttons[id] = { disabled: el.classList.contains("disabled") };
         }
-        const root = document.querySelector("#stage [data-id=MonopolisHud]")?.parentElement;
+        const root = document.querySelector("#stage [data-id=BottomBar]")?.parentElement;
         const text = document.querySelector("#stage")?.innerText ?? "";
         const slots = {};
         for (let p = 0; p < 6; p++) {
@@ -210,11 +210,12 @@ try {
     const pageErrors = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
     await page.goto(url);
-    await page.waitForSelector("#stage [data-id=MonopolisHud]", { state: "attached", timeout: 30000 }); // hidden until the match starts
+    await page.waitForSelector("#stage [data-id=LobbyCard]", { state: "attached", timeout: 30000 }); // pregame shows lobby.xml, not the HUD
     await sleep(3000); // bots join
     dev.send("/monopolis_ready");
     const live = await until(async () => mismatches({ turn: "start" }, await snapshot()), 30000);
     if (live.length) throw new Error(`match did not start: ${live.join("; ")}`);
+    await page.waitForSelector("#stage [data-id=BottomBar]", { state: "attached", timeout: 30000 });
 
     for (const scenario of scenarios) {
         if (only && !scenario.name.includes(only)) continue;
@@ -396,7 +397,7 @@ async function runContextMenuTest(page, dev) {
     const waitClientTrade = async (part) => {
         const problems = await until(async () => {
             const raw = await page.evaluate(() => {
-                let node = document.querySelector('#stage [data-id="MonopolisHud"]');
+                let node = document.querySelector('#stage [data-id="BottomBar"]');
                 while (node) {
                     const panel = node.panel;
                     if (panel && typeof panel.GetAttributeString === "function") {

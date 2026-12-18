@@ -1,0 +1,26 @@
+<root>
+    <styles>
+        <include src="s2r://panorama/styles/citadel_base_styles.vcss" />
+        <include src="file://{resources}/styles/{addon}/bottombar.css" />
+        <include src="file://{resources}/styles/{addon}/lobby.css" />
+    </styles>
+    <scripts>
+        <include src="file://{resources}/scripts/modlock/layout.js" />
+        <include src="file://{resources}/scripts/{addon}/common/common.js" />
+        <include src="file://{resources}/scripts/{addon}/panorama/lobby.js" />
+    </scripts>
+    <Panel id="LobbyRoot" class="LobbyRoot" hittest="false">
+        <Panel id="LobbyCard">
+            <Label id="LobbyTitle" text="Monopolis" />
+            <Label id="LobbyStatus" text="Waiting for everyone to ready up" />
+            <Label id="LobbyPostgamePill" class="Hidden" />
+            <Label id="LobbyLastResult" class="Hidden" />
+            <Panel id="LobbyPlayers" />
+            <Panel id="ReadyButton" class="ButtonContainer green">
+                <Button class="Choice" onactivate="ToggleReady()">
+                    <Label id="ReadyLabel" text="Ready" />
+                </Button>
+            </Panel>
+        </Panel>
+    </Panel>
+</root>
