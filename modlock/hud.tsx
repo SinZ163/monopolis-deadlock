@@ -30,12 +30,20 @@ export function drawHud() {
 
             route(player, "property_ownership", state.property_ownership);
         }
-        show(player, view?.you.phase === "pregame" ? <Lobby /> : <Hud />)
+        show(player, screenForPhase(view?.you.phase));
     }
 }
 
-/** Presses from hud.xml's script (Modlock.press). The server already knows which player sent each one. */
-function onHudAction(player: Player, action: string, _payload: unknown) {
+function screenForPhase(phase: string | undefined) {
+    switch (phase) {
+        case "pregame": return <Lobby />;
+        case "postgame": return <PostGame />;
+        default: return <Hud />;
+    }
+}
+
+/** Presses from postgame.xml's script (Modlock.press). The server already knows which player sent each one. */
+function onPostGameAction(player: Player, action: string, _payload: unknown) {
     switch (action) {
         case "leave_postgame": session.leavePostgame(player); break;
     }
@@ -52,7 +60,15 @@ function onLobbyAction(player: Player, action: string, _payload: unknown) {
 function Hud() {
     return (
         <panel style={{width: "100%", height: "100%"}}>
-            <layout src="hud.xml" onAction={onHudAction} />
+            <layout src="hud.xml" />
+        </panel>
+    )
+}
+
+function PostGame() {
+    return (
+        <panel style={{width: "100%", height: "100%"}}>
+            <layout src="postgame.xml" onAction={onPostGameAction} />
         </panel>
     )
 }

@@ -1373,18 +1373,6 @@ function renderTurn(turnState: TurnState) {
                 moneyContainer.RemoveClass("Hidden");
             }
             break;
-        case "postgame":
-            if (turnState.type !== "postgame") break;
-            const spotlightContainer = $("#MVPHeroSpotlight");
-            spotlightContainer.AddClass("ShowingHero");
-            spotlightContainer.SwitchClass("hero", turnState.winner_hero);
-            const heroPanel = spotlightContainer.FindChildTraverse("HeroScenePanel") as CitadelHeroScenePanelNewPanel;
-            // Should always exist but preview UI doesn't know what the CitadelHeroSpotlight would be and misses it
-            if (heroPanel) {
-                heroPanel.heroid = playerState.heroId;
-            }
-            ($("#MVPHeroLogo") as CitadelHeroLogoPanel).heroid = playerState.heroId;
-            break;
         case "jailed":
             $("#payrentLabel").SetDialogVariableInt("price", 50);
             break;
@@ -1843,10 +1831,3 @@ Modlock.route("session", (view: SessionView | undefined) => {
     $.GetContextPanel().SwitchClass("phase", `Phase_${view.you.phase}`);
     refreshCaps();
 });
-
-/** Goes through Modlock.press (authenticated, only while this HUD is shown); the console command is the fallback. */
-function LeavePostgame() {
-    if (!Modlock.press("leave_postgame")) {
-        $.DispatchEvent('CitadelConCommand', "monopolis_leavepostgame");
-    }
-}

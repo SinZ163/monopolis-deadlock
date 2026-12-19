@@ -320,12 +320,6 @@
                 <Label id="ChipName" class="AuctionChipName" />
             </Panel>
         </snippet>
-        <snippet name="PostGameHeroSpotlight">
-            <Panel class="PostGameHeroSpotlight">
-                <ParticleScenePanel particleName="particles/ui/ui_commend_persistent.vpcf" fov="20" cameraOrigin="200 0 0" lookAt="0 0 0" squarePixels="true" renderdeferred="true" deferredalpha="true" />
-                <CitadelHeroScenePanelNew id="HeroScenePanel" heroscenestyle="Shop" rotate="MouseInteract" acceleration="0.75" rotation_entity_name="hero" />
-            </Panel>
-        </snippet>
     </snippets>
     <Panel id="MonopolisHud" hittest="false" class="MainHud">
         <Panel id="TopStack" hittest="false">
@@ -658,20 +652,6 @@
                         </Panel>
                     </Panel>
                 </Panel>
-            </Panel>
-        </Panel>
-        <Panel id="PostGameScreen" class="OnPostGame">
-            <Label text="Hello World" />
-            <CitadelHeroSpotlight id="MVPHeroSpotlight" heroscenestyle="HeroReveal" />
-            <Panel class="MVPTrophySet">
-                <Panel class="MVPTrophy" />
-                <Label class="MVPTitle" text="Winner" />
-            </Panel>
-            <CitadelHeroLogo id="MVPHeroLogo" class="ShowHeroLogo" />
-            <Panel id="LeavePostgameButton" class="ButtonContainer green">
-                <Button class="Choice" onactivate="LeavePostgame()">
-                    <Label text="Back to lobby" />
-                </Button>
             </Panel>
         </Panel>
     </Panel>

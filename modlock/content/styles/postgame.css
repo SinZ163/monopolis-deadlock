@@ -1,0 +1,71 @@
+.PostGameScreen {
+    width: 100%;
+    height: 100%;
+    background-image: url("s2r://panorama/images/post_game/postgame_bg_psd.vtex");
+    background-size: cover;
+    background-position: cover;
+}
+
+#MVPHeroSpotlight {
+    width: 100%;
+    height: 100%;
+    opacity-mask: url("s2r://panorama/images/post_game/mvp_scene_psd.vtex");
+    transform: translateX( -600px );
+    horizontal-align: right;
+}
+
+.MVPTrophySet {
+    margin-top: 456px;
+    margin-left: -80px;
+    overflow: noclip;
+    pre-transform-rotate2d: -3deg;
+    transition-property: opacity, transform;
+    transition-duration: 0.5s;
+    transition-delay: 2.0s;
+    transition-timing-function: ease-in-out;
+    flow-children: right;
+}
+
+.MVPTrophySet .MVPTitle {
+    font-size: 72px;
+    text-align: left;
+    color: eggshell;
+    margin-top: 20px;
+    font-family: oracle;
+    font-weight: bold;
+    text-shadow: 0px 0px 20 #070707;
+    opacity-mask: url("s2r://panorama/images/post_game/hero_logo_mask_psd.vtex") 0.2;
+    opacity-mask-scale: 100% 100%;
+    padding: 4px;
+}
+
+.MVPTrophySet .MVPTrophy {
+    background-image: url("s2r://panorama/images/post_game/mvp_trophy.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    horizontal-align: left;
+    brightness: 1.9;
+    saturation: 0.9;
+    opacity: 1;
+    width: 180px;
+    height: 240px;
+    img-shadow: 0px 0px 4px #00000088;
+    ui-scale: 50%;
+}
+
+#MVPHeroLogo {
+    horizontal-align: center;
+    vertical-align: bottom;
+    opacity-mask: url("s2r://panorama/images/post_game/hero_logo_mask_psd.vtex") 0.8;
+    opacity-mask-scale: 100% 100%;
+    min-width: 400px;
+    max-width: 600px;
+    height: 160px;
+}
+
+#LeavePostgameButton {
+    horizontal-align: right;
+    vertical-align: bottom;
+    margin: 0px 60px 60px 0px;
+}
