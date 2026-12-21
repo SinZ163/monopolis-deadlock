@@ -1,0 +1,12 @@
+<root class="PotRoot" hittest="false">
+    <styles>
+        <include src="s2r://panorama/styles/citadel_base_styles.vcss" />
+        <include src="file://{resources}/styles/{addon}/free_parking_pot.css" />
+    </styles>
+    <Panel class="PotPill" hittest="false">
+        <Panel class="PotRow" hittest="false">
+            <Panel class="PotGlyph" />
+            <Label class="PotAmount" text="{s:text_label}" />
+        </Panel>
+    </Panel>
+</root>

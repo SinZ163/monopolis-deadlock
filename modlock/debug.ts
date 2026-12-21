@@ -40,6 +40,10 @@ export interface DebugHost {
     OpenAuctionTable(property: PurchasableTiles, firstBidder: PlayerID): void;
     /** Stop a hero walk in progress (reset only). */
     StopActivePuppet(): void;
+    /** The Free Parking pot and whether its soul pile is in the world. */
+    FreeParkingView(): { amount: number; shown: boolean; label: number | null };
+    /** Empty the pot and clear the pile (reset). */
+    ClearFreeParking(): void;
 }
 
 /** Everything a test asserts on, in one JSON-able object (see modlock/tests/scenarios.ts). */
@@ -62,6 +66,8 @@ export interface DebugSnapshot {
     trade: { initiator: PlayerID; participants: PlayerID[]; offers: TradeOffers[]; status: TradeStateStatus; confirmations: Partial<Record<PlayerID, boolean>> } | null;
     /** Queued tasks in order (head first), without ids. */
     queue: Array<Omit<QueueTask, "id">>;
+    /** Free Parking pot. `shown` is the soul pile; `label` is the amount on its pill, or null when the pile is down. */
+    freeParking: { amount: number; shown: boolean; label: number | null };
 }
 
 function tradeSnapshot(game: DebugHost): DebugSnapshot["trade"] {
@@ -103,6 +109,7 @@ export function buildSnapshot(game: DebugHost): DebugSnapshot {
         money, location, jailed, alive, owner, houses,
         trade: tradeSnapshot(game),
         queue: getTaskQueue(game.net).tasks.map(({ id, ...task }) => task),
+        freeParking: game.FreeParkingView(),
     };
 }
 
@@ -147,6 +154,7 @@ function debugReset(game: DebugHost, args: string[]): void {
         ps.location = 0;
         game.SavePlayer(ps);
     }
+    game.ClearFreeParking();
     game.net.SetTableValue("misc", "current_turn", { type: "transition", pID, rolls: [] });
     game.StartTurn();
     print("reset", "turn", pID);

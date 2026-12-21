@@ -20,6 +20,8 @@ export interface CustomNetTableDeclarations {
         trade: TradeState,
         ui_state: UIState,
         task_queue: TaskQueueState,
+        /** Free Parking pot. `shown` is the soul pile on the tile (rule on and amount > 0). */
+        free_parking: { amount: number; shown: boolean },
     }
 }
 

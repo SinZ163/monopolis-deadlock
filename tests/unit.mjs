@@ -12,7 +12,7 @@ import { mismatches } from "../modlock/tests/scenarios.ts";
 const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
 const context = vm.createContext({ console });
 vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), context, { filename: "common.ts" });
-const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning } = context.MonopolisCommon;
+const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot } = context.MonopolisCommon;
 
 // --- fixtures -------------------------------------------------------------------------------------
 const players = (over = {}) => [0, 1, 2, 3].map((pID) => ({
@@ -120,6 +120,28 @@ check(
     !tradeGroupLocked(TilesObj.brown1, 1, of) && !tradeGroupLocked(TilesObj.brown2, 1, of) && !tradeGroupLocked(TilesObj.orange1, 0, of),
     "brown or another player was locked",
 );
+check(
+    "free parking opens at 500 when the rule is on",
+    openingFreeParkingPot(true) === 500 && openingFreeParkingPot(false) === 0,
+    `on ${openingFreeParkingPot(true)}, off ${openingFreeParkingPot(false)}`,
+);
+let pot = 0;
+pot = nextFreeParkingPot(pot, "tax", 200, false);
+check("free parking off ignores a tax", pot === 0, `pot ${pot}`);
+pot = nextFreeParkingPot(0, "tax", 200, true);
+pot = nextFreeParkingPot(pot, "card_fee", 50, true);
+pot = nextFreeParkingPot(pot, "repairs", 100, true);
+pot = nextFreeParkingPot(pot, "jail_fine", 50, true);
+check("free parking banks tax, card fees, repairs, and the jail fine", pot === 400, `pot ${pot}`);
+pot = nextFreeParkingPot(pot, "mortgage_fee", 3, true);
+pot = nextFreeParkingPot(pot, "tax", 0, true);
+check("free parking skips mortgage fees and empty payments", pot === 400, `pot ${pot}`);
+const parked = takeFreeParkingPot(pot, false);
+check("free parking off does not pay the pot out", parked.payout === 0 && parked.pot === 400, JSON.stringify(parked));
+const paid = takeFreeParkingPot(pot, true);
+check("free parking pays the whole pot and resets it", paid.payout === 400 && paid.pot === 0, JSON.stringify(paid));
+const empty = takeFreeParkingPot(0, true);
+check("an empty free parking pot pays nothing", empty.payout === 0 && empty.pot === 0, JSON.stringify(empty));
 console.log(`unit: ${total - failed} passed, ${failed} failed`);
 
 const debtor = (money, name = "Ada") => ({ pID: 0, money, name });

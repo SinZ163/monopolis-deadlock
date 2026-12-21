@@ -1243,6 +1243,40 @@ function isTradeParticipant(participants: readonly PlayerID[] | undefined, pID: 
 }
 
 /**
+ * Money that leaves a player for the bank, and whether the Free Parking house rule banks it.
+ * In the pot: Income/Luxury Tax, Chance/Community Chest fees paid to the bank (`card_fee`),
+ * street repairs and general repairs, and the $50 jail fine.
+ * Not in the pot: mortgage interest (keep, unmortgage, and the trade keep fee). Purchases,
+ * buildings, auctions, and cash lost in a bankruptcy are not fees and are not in this list.
+ */
+const FREE_PARKING_SOURCES = ["tax", "card_fee", "repairs", "jail_fine", "mortgage_fee"] as const;
+type FreeParkingSource = (typeof FREE_PARKING_SOURCES)[number];
+
+/** Opening pot while the house rule is still a flag. A real house-rules system can replace this. */
+const FREE_PARKING_SEED = 500;
+
+/** 500 when the rule is on, otherwise an empty pot (vanilla Free Parking). */
+function openingFreeParkingPot(enabled: boolean): number {
+    return enabled ? FREE_PARKING_SEED : 0;
+}
+
+function feedsFreeParking(source: FreeParkingSource): boolean {
+    return source === "tax" || source === "card_fee" || source === "repairs" || source === "jail_fine";
+}
+
+/** The pot after one bank payment. Unchanged when the rule is off, the amount is empty, or the source is not in the pot. */
+function nextFreeParkingPot(pot: number, source: FreeParkingSource, amount: number, enabled: boolean): number {
+    if (!enabled || !(amount > 0) || !feedsFreeParking(source)) return pot;
+    return pot + amount;
+}
+
+/** Landing on Free Parking. The rule pays the whole pot and clears it; otherwise the pot stays put. */
+function takeFreeParkingPot(pot: number, enabled: boolean): { pot: number; payout: number } {
+    if (!enabled || !(pot > 0)) return { pot, payout: 0 };
+    return { pot: 0, payout: pot };
+}
+
+/**
  * A developed monopoly cannot be traded: any house or hotel on the colour group locks every title in it
  * for that owner. A building on a set the player does not fully own does not lock, and other players' cards
  * are not locked.
@@ -1278,5 +1312,8 @@ declare var MonopolisCommon: {
     tradeTotalValue: typeof tradeTotalValue;
     tradeDebtBreakdown: typeof tradeDebtBreakdown;
     tradeKeepFeeWarning: typeof tradeKeepFeeWarning;
+    nextFreeParkingPot: typeof nextFreeParkingPot;
+    takeFreeParkingPot: typeof takeFreeParkingPot;
+    openingFreeParkingPot: typeof openingFreeParkingPot;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot };

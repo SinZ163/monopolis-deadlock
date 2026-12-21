@@ -9,6 +9,7 @@ import { MonopolisProbe } from './tests/probe';
 import { FreshMatchRun } from './tests/freshMatch';
 import { session } from './session';
 import { applyArgs, describeFlags, flag, FROM_COMMAND, setFlag, toolsEverEnabled } from './flags';
+import { FREE_PARKING_RESOURCES } from './freeParkingVisual';
 import {
   addonResources,
   addonResourcesUnresolved,
@@ -55,6 +56,8 @@ onStart(() => {
         resources: [
             res.destRing,
             res.goSquare,
+            // Soul-orb cluster, breakable-drop beam/ring, and collect burst. Not item_xp.
+            ...FREE_PARKING_RESOURCES,
             "models/buildings_background/background_building01a.vmdl",
             "models/backdrop/buildings/backdrop_building_dock_hotel.vmdl",
             res.tileCard125,

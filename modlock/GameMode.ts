@@ -1,10 +1,11 @@
-import { after, Connection, createEntity, createModel, createParticle, entityPosition, findEntitiesByName, findHero, FrameEvent, heroes, killEntity, MovementSample, pawns, Player, readField, toast, Vector, vector, WorldObject } from "modlock";
+import { after, Connection, createModel, createParticle, entityPosition, findEntitiesByName, findHero, FrameEvent, heroes, killEntity, MovementSample, pawns, Player, readField, toast, Vector, vector, WorldObject } from "modlock";
 import { addonResources } from "./resources";
 import { Puppet } from "modlock/kit";
 import { CustomNetTables, ServerPlayerState } from "./CustomNetTables";
 import LocalNetTables from "./LocalNetTables";
 import { clearTaskQueue, completeHeadTask, enqueueTask, getTaskQueue, insertTasksAt, isQueueEmpty, newTaskId, removeActorTasks, removeBirthdayPayDebts, setQueueResume, unshiftTasks } from "./taskQueue";
 import { flag } from "./flags";
+import { FreeParkingVisual } from "./freeParkingVisual";
 import type { DebugHost } from "./debug";
 
 import "../src/common/common";
@@ -68,7 +69,7 @@ function localToWorld(origin: Vector, yawDeg: number, local: Vector): Vector {
 }
 
 // The shared file is a Panorama script, not an ES module with named exports.
-const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, tradeDebtBreakdown } = globalThis.MonopolisCommon;
+const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, tradeDebtBreakdown, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot } = globalThis.MonopolisCommon;
 
 const TilesReverseLookup: Record<number,Tiles> = Object.fromEntries(Object.entries(TilesObj).map<[number, Tiles]>(val => [val[1].index, val[0] as Tiles]));
 
@@ -162,6 +163,8 @@ export class GameMode {
             DefaultQueueResume: () => this.DefaultQueueResume(),
             CompleteQueueTask: () => this.CompleteQueueTask(),
             OpenAuctionTable: (property, firstBidder) => this.OpenAuctionTable(property, firstBidder),
+            FreeParkingView: () => this.FreeParkingView(),
+            ClearFreeParking: () => this.ClearFreeParking(),
             StopActivePuppet: () => {
                 this.activePuppet?.pause();
                 this.activePuppet = undefined;
@@ -212,6 +215,7 @@ export class GameMode {
                 this.SavePlayer(localPlayer);
             }
         }
+        this.SyncFreeParkingGate();
     }
     
     private currentDecks: Record<"chance"|"communitychest", CardAction[]> = {
@@ -227,6 +231,7 @@ export class GameMode {
     private destPos: Vector | undefined;
     private goParticle: WorldObject | undefined;
     private goBounds: {minX: number, minY: number, maxX: number, maxY: number} | undefined;
+    private readonly freeParkingVisual = new FreeParkingVisual();
     public activePuppet: Puppet | undefined;
 
     public readonly net = new CustomNetTables();
@@ -732,6 +737,7 @@ export class GameMode {
                 return;
             case "money_lose":
                 current.money -= card.value;
+                this.BankTook(card.value, "card_fee");
                 this.SavePlayer(current);
                 break;
             case "money_lose_others":
@@ -755,6 +761,7 @@ export class GameMode {
                 const repairsDue = result.repairs.amount;
                 if (repairsDue > 0) {
                     current.money -= repairsDue;
+                    this.BankTook(repairsDue, "repairs");
                     this.SavePlayer(current);
                 }
                 break;
@@ -811,10 +818,12 @@ export class GameMode {
         current.money -= outcome.amount;
         this.SavePlayer(current);
         if (outcome.creditor !== -1) {
-            // A tax tile is rent owed to the bank: the money leaves the player and goes nowhere.
             const owner = this.playerState.GetValue(outcome.creditor);
             owner.money += outcome.amount;
             this.SavePlayer(owner);
+        } else {
+            // A tax tile is rent owed to the bank. With the house rule on, that payment joins the Free Parking pot.
+            this.BankTook(outcome.amount, "tax");
         }
         this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: turn.rolls});
     }
@@ -1639,6 +1648,7 @@ export class GameMode {
 
         if (turnState.type === "jailed") {
             current.money -= 50;
+            this.BankTook(50, "jail_fine");
             this.SavePlayer(current);
             this.LeaveJail();
             current = this.GetCurrentPlayerState();
@@ -1725,6 +1735,7 @@ export class GameMode {
         print("Game starting!");
         this.net.SetTableValue("misc", "price_definition", TilesObj);
         this.net.SetTableValue("misc", "housing_market", {houses: 32, hotels: 12});
+        this.SetFreeParkingAmount(openingFreeParkingPot(flag("freeParking")));
         this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
         this.net.SetTableValue("misc", "task_queue", {tasks: []});
         this.currentDecks = {
@@ -2085,6 +2096,10 @@ export class GameMode {
         } else if (tile.type === "tax") {
             // Income / Luxury Tax: landed, resolving to rent owed to the bank (resolveLanding).
             this.net.SetTableValue("misc", "current_turn", {pID: current.pID, type: "landed", rolls: turn.rolls, property: tile.id});
+        } else if (tile.id === "freeparking") {
+            this.CollectFreeParking(current);
+            this.SavePlayer(current);
+            this.net.SetTableValue("misc", "current_turn", {type: "endturn", pID: current.pID, rolls: turn.rolls});
         } else if (tile.type === "card") {
             this.net.SetTableValue("misc", "current_turn", {type: "card_prompt", pID: current.pID, rolls: turn.rolls, deck: tile.deck});
         } else if (tile.id === "gotojail") {
@@ -2191,6 +2206,7 @@ export class GameMode {
         this.goParticle?.remove();
         this.goParticle = undefined;
         this.goBounds = undefined;
+        this.freeParkingVisual.clear();
         this.destParticle?.remove();
         this.destParticle = undefined;
         this.destPos = undefined;
@@ -2527,6 +2543,9 @@ export class GameMode {
             return;
         }
         actor.money -= cost;
+        // Keep is the 10% fee. Unmortgage pays the mortgage back plus that same 10%; only the fee could be a pot payment.
+        const interest = choice === "keep" ? cost : cost - mortgage;
+        this.BankTook(interest, "mortgage_fee");
         if (choice === "unmortgage") {
             propertyState.houseCount = 0;
             this.propertyOwnership.SetValue(property, propertyState);
@@ -2593,6 +2612,59 @@ export class GameMode {
         DeepPrintTable(savedTurn);
         this.net.SetTableValue("misc", "current_turn", savedTurn);
         this.StartTurn();
+    }
+
+    /** Pot the HUD and the debug snapshot read. `shown` is the soul pile actually in the world. */
+    public FreeParkingView(): { amount: number; shown: boolean; label: number | null } {
+        return {
+            amount: flag("freeParking") ? this.FreeParkingAmount() : 0,
+            shown: this.freeParkingVisual.shown,
+            label: this.freeParkingVisual.labelValue,
+        };
+    }
+    /** Put the pot back to its opening amount: 500 while the rule is on, otherwise empty. */
+    public ClearFreeParking(): void {
+        this.SetFreeParkingAmount(openingFreeParkingPot(flag("freeParking")));
+    }
+    /** A bank payment. Taxes, card fees, repairs, and the jail fine grow the pot; mortgage interest is recorded and skipped. */
+    private BankTook(amount: number, source: FreeParkingSource): void {
+        const pot = this.FreeParkingAmount();
+        const next = nextFreeParkingPot(pot, source, amount, flag("freeParking"));
+        if (next === pot) return;
+        print("FreeParking", source, "+", amount, "pot", next);
+        this.SetFreeParkingAmount(next);
+    }
+    /** Landed on Free Parking. Pays the whole pot and plays the native soul-pickup collect burst. */
+    private CollectFreeParking(player: ServerPlayerState): void {
+        const taken = takeFreeParkingPot(this.FreeParkingAmount(), flag("freeParking"));
+        if (taken.payout <= 0) return;
+        this.freeParkingVisual.collect();
+        player.money += taken.payout;
+        print("FreeParking", player.pID, "collected", taken.payout);
+        toast(player.connection.player, `Free Parking pays ${taken.payout}`, 8);
+        this.SetFreeParkingAmount(taken.pot);
+    }
+    /** Hide the pile when the rule is off or the pot is empty, and refresh the pill when the pot changes. */
+    private SyncFreeParkingGate(): void {
+        const enabled = flag("freeParking");
+        const published = this.net.GetTableValue("misc", "free_parking");
+        const amount = enabled ? (published?.amount ?? 0) : 0;
+        if (!enabled && (published?.amount ?? 0) !== 0) {
+            this.SetFreeParkingAmount(0);
+            return;
+        }
+        if (this.freeParkingVisual.stale(amount) || !published || published.amount !== amount || published.shown !== this.freeParkingVisual.shown) {
+            this.SetFreeParkingAmount(amount);
+        }
+    }
+    /** `misc.free_parking.amount` is the pot. Visuals follow that value. */
+    private FreeParkingAmount(): number {
+        return this.net.GetTableValue("misc", "free_parking")?.amount ?? 0;
+    }
+    private SetFreeParkingAmount(amount: number): void {
+        this.freeParkingVisual.sync(amount);
+        // `shown` follows the pile that actually spawned, so a failed particle does not claim the pot is on the tile.
+        this.net.SetTableValue("misc", "free_parking", { amount, shown: this.freeParkingVisual.shown });
     }
 }
 

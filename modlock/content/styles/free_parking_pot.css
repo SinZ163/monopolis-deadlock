@@ -1,0 +1,48 @@
+/* Render pixels are world size × dpi: 22×12 = 264 wide, 12×12 = 144 tall.
+   Half the height is 72px, which rounds the ends into a pill. 50% would be an ellipse.
+   The quad is a rectangle. Anything outside the pill has to be clear, or the
+   four corners read as a square plate and catch the beam. */
+.PotRoot {
+    width: 100%;
+    height: 100%;
+    background-color: #00000000;
+}
+
+.PotPill {
+    width: 100%;
+    height: 100%;
+    background-color: #071016cc;
+    border-radius: 72px;
+    border: 0px solid #00000000;
+    overflow: clip;
+}
+
+.PotRow {
+    flow-children: right;
+    horizontal-align: center;
+    vertical-align: center;
+    padding: 0px 10px;
+}
+
+/* Portrait, same 20×36 proportion as the HUD soul glyph. */
+.PotGlyph {
+    width: 52px;
+    height: 94px;
+    vertical-align: center;
+    background-image: url("s2r://panorama/images/hud/icons/icon_soul.vsvg");
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    wash-color: #7ef6ee;
+}
+
+.PotAmount {
+    color: #e9fffc;
+    font-size: 72px;
+    font-weight: bold;
+    font-family: oracle;
+    vertical-align: center;
+    text-align: left;
+    margin-left: 8px;
+    text-shadow: 0px 0px 8px 2.0 #062428cc;
+}

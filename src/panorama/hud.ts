@@ -1309,6 +1309,12 @@ function showJailDice(turnState: TurnState, playerState: PanoramaPlayerState[Pla
     }
 }
 
+// Test hook only. The HUD draws nothing from this route. UI scenarios look for
+// .FreeParkingPot on the root while the Free Parking soul pile is in the world.
+Modlock.route("free_parking", (pot: { amount: number; shown: boolean } | undefined) => {
+    $.GetContextPanel().SetHasClass("FreeParkingPot", !!pot?.shown);
+});
+
 Modlock.route("current_turn", (turnState: TurnState) => {
     $.Msg("CurrentTurn", turnState);
     if (!turnState) return;

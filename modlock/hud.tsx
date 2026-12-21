@@ -26,6 +26,7 @@ export function drawHud() {
             route(player, "auction", state.misc?.auction);
             route(player, "trade", state.misc?.trade);
             route(player, "task_queue", state.misc?.task_queue);
+            route(player, "free_parking", state.misc?.free_parking);
             route(player, "price_definition", state.misc?.price_definition);
 
             route(player, "property_ownership", state.property_ownership);

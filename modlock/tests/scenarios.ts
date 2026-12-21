@@ -101,6 +101,27 @@ const TRADE_TURN: Step[] = [
 
 const WALK = 20; // seconds a hero walk may take in the sandbox
 
+/**
+ * Player 0 is on an end turn. Pass the other three seats so player 0 can roll again.
+ * Each walks from GO to Jail with 4+6, which is just visiting and not doubles.
+ */
+const PASS_OTHER_TURNS: Step[] = [
+    "monopolis_endturn",
+    { expect: { turn: "start", pID: 1 }, within: 10 },
+    "monopolis_requestdiceroll 4 6",
+    { expect: { turn: "endturn", pID: 1, location: { 1: 10 } }, within: WALK },
+    "monopolis_endturn",
+    { expect: { turn: "start", pID: 2 }, within: 10 },
+    "monopolis_requestdiceroll 4 6",
+    { expect: { turn: "endturn", pID: 2, location: { 2: 10 } }, within: WALK },
+    "monopolis_endturn",
+    { expect: { turn: "start", pID: 3 }, within: 10 },
+    "monopolis_requestdiceroll 4 6",
+    { expect: { turn: "endturn", pID: 3, location: { 3: 10 } }, within: WALK },
+    "monopolis_endturn",
+    { expect: { turn: "start", pID: 0 }, within: 10 },
+];
+
 export const scenarios: Scenario[] = [
     {
         name: "start-roll-only",
@@ -1008,6 +1029,56 @@ export const scenarios: Scenario[] = [
             'monopolis_trade {"type":"confirm"}',
             'monopolis_trade {"type":"confirm"}',
             { expect: { ui: "n/a", trade: null, turn: "endturn", debt: null, money: { 0: 0, 1: 3000 } }, within: 5 },
+        ],
+    },
+    {
+        // Flag off: a tax still leaves the player, and Free Parking still pays nothing. No pile.
+        name: "free-parking-vanilla",
+        steps: [
+            "monopolis_requestdiceroll 1 3",
+            { expect: { turn: "landed", location: { 0: 4 }, debt: { amount: 200, reason: "tax" } }, within: WALK },
+            "monopolis_requestpayrent",
+            { expect: { turn: "endturn", money: { 0: 1300 }, freeParking: { amount: 0, shown: false, label: null } },
+              ui: { notClasses: ["FreeParkingPot"], buttons: ["EndturnButton", "StartTradeButton"] } },
+            ...PASS_OTHER_TURNS,
+            // From tile 4, 11+5 reaches Free Parking (20) without passing GO.
+            "monopolis_requestdiceroll 11 5",
+            { expect: { turn: "endturn", location: { 0: 20 }, money: { 0: 1300 }, freeParking: { amount: 0, shown: false, label: null } }, within: WALK,
+              ui: { classes: ["endturn"], notClasses: ["FreeParkingPot"], buttons: ["EndturnButton", "StartTradeButton"] } },
+        ],
+    },
+    {
+        // House rule on. The pot opens at 500, with the soul pile up. Tax, a bank fee, the jail fine,
+        // and street repairs add to it. Landing on Free Parking pays the whole pot and clears the pile.
+        freshMatch: true,
+        flags: ["freeParking"],
+        name: "free-parking-pot",
+        steps: [
+            { expect: { turn: "start", money: { 0: 1500 }, freeParking: { amount: 500, shown: true, label: 500 } },
+              ui: { classes: ["FreeParkingPot"] } },
+            "monopolis_requestdiceroll 1 3",
+            { expect: { turn: "landed", location: { 0: 4 }, debt: { amount: 200, reason: "tax" } }, within: WALK },
+            "monopolis_requestpayrent",
+            { expect: { turn: "endturn", money: { 0: 1300 }, freeParking: { amount: 700, shown: true, label: 700 } },
+              ui: { classes: ["FreeParkingPot"] } },
+            "monopolis_debug draw communitychest COMMUNITYCHEST_Doctor",
+            "monopolis_acknowledgecard",
+            { expect: { turn: "endturn", money: { 0: 1250 }, freeParking: { amount: 750, shown: true, label: 750 } },
+              ui: { classes: ["FreeParkingPot", "endturn"] } },
+            ...PASS_OTHER_TURNS,
+            // From tile 4, 11+5 reaches Free Parking (20) without passing GO.
+            "monopolis_requestdiceroll 11 5",
+            { expect: { turn: "endturn", location: { 0: 20 }, money: { 0: 2000 }, freeParking: { amount: 0, shown: false, label: null } }, within: WALK,
+              ui: { classes: ["endturn"], notClasses: ["FreeParkingPot"], buttons: ["EndturnButton", "StartTradeButton"] } },
+            "monopolis_debug jail 0",
+            "monopolis_requestpayrent",
+            { expect: { money: { 0: 1950 }, freeParking: { amount: 50, shown: true, label: 50 } }, within: 6,
+              ui: { classes: ["FreeParkingPot"] } },
+            "monopolis_debug own 0 brown1 houses 1",
+            "monopolis_debug draw communitychest COMMUNITYCHEST_StreetRepairs",
+            "monopolis_acknowledgecard",
+            { expect: { turn: "endturn", money: { 0: 1910 }, houses: { brown1: 1 }, freeParking: { amount: 90, shown: true, label: 90 } },
+              ui: { classes: ["FreeParkingPot", "endturn"] } },
         ],
     },
 ];
