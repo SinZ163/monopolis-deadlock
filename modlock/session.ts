@@ -1,6 +1,6 @@
 import {
     type Angles, type Connection, findEntities, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
-    onPlayerReturn, onSpawn, type Player, players, preferredHero, readField, type Vector, vector,
+    heroes, onPlayerReturn, onSpawn, type Player, players, preferredHero, readField, type Vector, vector,
 } from "modlock";
 import { flag } from "./flags";
 import { GameMode, GetBoardTileLocation, type MatchResult } from "./GameMode";
@@ -32,6 +32,8 @@ export interface SessionPlayer {
     setupPending: boolean;
     /** Respawned after setup (bankruptcy): held by spawned(), settled by tryPark. */
     revived: boolean;
+    /** Last real hero id. A corpse can report hero 0, and Respawn cannot revive hero 0. */
+    heroId: number;
 }
 
 export function playerKey(connection: Connection): string {
@@ -156,7 +158,7 @@ export class Session {
             rec = {
                 key, connection, bot: connection.bot, away: false, ready: false, standSlot: this.reserved.get(slot) ?? this.freeStandSlot(),
                 game: connection.bot ? null : this.live ?? this.newestFinished() ?? null,
-                parkPending: true, setupPending: true, revived: false,
+                parkPending: true, setupPending: true, revived: false, heroId: 0,
             };
             this.reserved.delete(slot);
             this.players.set(key, rec);
@@ -256,9 +258,15 @@ export class Session {
         const player = rec.connection.player;
         const pawn = player.pawn();
         const slots = this.standSlots();
-        if (!rec.parkPending || !pawn || pawn.hero === 0 || !slots) return;
-        if (pawn.health <= 0 && revive) { 
-            player.respawn(); 
+        if (!rec.parkPending || !pawn || !slots) return;
+        if (pawn.hero !== 0) rec.heroId = pawn.hero;
+        // A dead hero can report hero 0, and Respawn cannot revive hero 0. SelectHero gives the last hero back.
+        if (pawn.hero === 0 || pawn.health <= 0) {
+            if (revive) {
+                const hero = rec.heroId || heroes[0]?.id;
+                if (pawn.hero === 0 && hero) player.selectHero(hero, 2);
+                else if (pawn.health <= 0) player.respawn();
+            }
             return;
         }
         // Bots park after their free camera: before it their brain turns the hero straight back.
@@ -300,6 +308,11 @@ export class Session {
         const seated = pregame.filter(rec => !rec.away && !this.isSpectating(rec)).sort((a, b) => a.connection.player.slot - b.connection.player.slot);
         if (!force && !seated.some(rec => !rec.bot)) return "nobody is in the lobby";
         if (seated.length < MIN_PLAYERS && !(force && flag("tools"))) return `need ${MIN_PLAYERS} players, have ${seated.length}`;
+        for (const rec of seated) {
+            const pawn = rec.connection.player.pawn();
+            // A corpse can be teleported onto the board but cannot walk, so the next match waits until the hero is alive.
+            if (!pawn || pawn.health <= 0 || pawn.hero === 0) return "a seated hero is not ready";
+        }
         this.countdownEndsAt = undefined;
         const game = new GameMode(this.nextMatchId++, seated.map(rec => ({ key: rec.key, connection: rec.connection })), {
             onPostgame: (finished, result) => this.postgame(finished, result),
@@ -373,6 +386,8 @@ export class Session {
                 const pawn = rec.connection.player.pawn();
                 if (pawn && pawn.hero !== 0 && pawn.health > 0) this.spawns.set(rec.connection.player.slot, { entity: pawn.entity, at: timeSeconds });
             }
+            const livePawn = rec.connection.player.pawn();
+            if (livePawn && livePawn.hero !== 0) rec.heroId = livePawn.hero;
             this.tryPark(rec, sweep);
             this.trySetup(rec);
             this.syncSpectatorHud(rec);
