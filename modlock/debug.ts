@@ -283,6 +283,10 @@ export function runDebugCommand(game: DebugHost, player: Player, arg: string): v
     debugBankruptPlayer(game, args.slice(1));
     return;
   }
+  if (args[0] === "bankrupteveryone" || args[0] === "bankruptchairman") {
+    debugBankruptEveryone(game, args.slice(1));
+    return;
+  }
   if (args[0] === "forfeit") {
     debugForfeit(game, args.slice(1));
     return;
@@ -652,6 +656,116 @@ function debugBankruptPlayer(game: DebugHost, args: string[]): void {
         "jailCard", grantedDeck,
         "expectedBuildingCash", 100,
         "expectedCashToCreditor", 105,
+        "market", JSON.stringify(market),
+    );
+}
+
+/**
+ * Put `pID` (default: official turn player) on an unaffordable Chairman card_result, with a known
+ * mix of mortgaged / vacant / built titles plus a jail card, ready for confirm-bankrupt → everyone.
+ */
+function debugBankruptEveryone(game: DebugHost, args: string[]): void {
+    const current = game.GetCurrentPlayerState();
+    const pID = args[0] !== undefined && args[0] !== "" ? Number(args[0]) : current.pID;
+    if (!Number.isFinite(pID)) {
+        print("Usage: monopolis_debug bankrupteveryone [pID]");
+        return;
+    }
+    const target = game.playerState.GetValue(pID);
+    if (!target || !target.alive) {
+        print("No alive player", pID);
+        return;
+    }
+    const grants: Array<[PurchasableTiles, -1 | 0 | 2]> = [
+        ["magenta1", 2],
+        ["brown1", -1],
+        ["railroad1", 0],
+    ];
+    for (const [id] of grants) {
+        if (!game.IsPurchasableTile(TilesObj[id])) {
+            print("bankrupteveryone: missing tile", id);
+            return;
+        }
+    }
+    const desired = new Set(grants.map(([id]) => id));
+    const market = game.net.GetTableValue("misc", "housing_market");
+    const returnBuildings = (id: PurchasableTiles, state: PropertyOwnership) => {
+        if (state.houseCount === 5) {
+            market.hotels += 1;
+        } else if (state.houseCount > 0) {
+            market.houses += state.houseCount;
+        }
+        game.ClearOwnedTileProps(id);
+    };
+    for (const [id, state] of Object.entries(game.propertyOwnership.GetAllValues()) as [PurchasableTiles, PropertyOwnership][]) {
+        if (state.owner === target.pID || desired.has(id)) {
+            returnBuildings(id, state);
+            if (!desired.has(id)) {
+                game.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
+            }
+        }
+    }
+    for (const [id, houseCount] of grants) {
+        if (houseCount > 0) {
+            market.houses = Math.max(0, market.houses - houseCount);
+        }
+        game.propertyOwnership.SetValue(id, { owner: target.pID, houseCount });
+    }
+    game.net.SetTableValue("misc", "housing_market", market);
+
+    const held = [...(target.jailCards ?? [])];
+    let grantedDeck: Deck | undefined;
+    if (held.indexOf("chance") >= 0) {
+        grantedDeck = "chance";
+    } else if (held.indexOf("communitychest") >= 0) {
+        grantedDeck = "communitychest";
+    } else {
+        for (const deck of ["chance", "communitychest"] as Deck[]) {
+            const index = game.decks[deck].findIndex((card) => card.type === "fuckjail");
+            if (index >= 0) {
+                game.decks[deck].splice(index, 1);
+                grantedDeck = deck;
+                break;
+            }
+        }
+        if (!grantedDeck) {
+            grantedDeck = "chance";
+        }
+        target.jailCards = [...held, grantedDeck];
+    }
+
+    // Cash 6 makes estate 476 among 3 others (base 158, rem 2) so round-robin odd dollars differ from
+    // dumping the whole remainder on the drawer's left.
+    target.money = 6;
+    game.SavePlayer(target);
+
+    const others = Object.values(game.playerState.GetAllValues()).filter(
+        (ps) => ps.alive && ps.pID !== target.pID,
+    );
+    const perPlayer = 50;
+    const amount = perPlayer * others.length;
+    // brown1 mortgaged buyback 30 + railroad1 200 + magenta1 vacant after houses sold:
+    // houses 2 * housePrice 100 / 2 = 100 building cash; magenta buyback 140; total buyback 370 + buildings 100 + cash 6.
+    game.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+    game.net.SetTableValue("misc", "current_turn", {
+        pID: target.pID,
+        type: "card_result",
+        rolls: current.turnState.rolls,
+        deck: "chance",
+        card: { type: "money_lose_others", value: perPlayer, text: "CHANCE_Chairman" },
+    });
+    print(
+        "bankrupteveryone",
+        target.pID,
+        "debt", amount,
+        "others", others.map((ps) => ps.pID).join(","),
+        "money", 6,
+        "titles magenta1 houses 2, brown1 mortgaged, railroad1 vacant",
+        "jailCard", grantedDeck,
+        "expectedBuildingCash", 100,
+        "expectedBuyback", 30 + 200 + 140,
+        "expectedEstate", 6 + 100 + 370,
+        "expectedShares", "159,159,158",
         "market", JSON.stringify(market),
     );
 }

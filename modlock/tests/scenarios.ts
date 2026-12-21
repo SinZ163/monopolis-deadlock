@@ -538,6 +538,31 @@ export const scenarios: Scenario[] = [
         ],
     },
     {
+        // Orbanes Chairman ruling: buildings @½, bank buys titles (face / half if mortgaged), split cash
+        // evenly with remainder +1 each from the drawer's left around the table, then auction clear titles.
+        // Estate: cash 6 + magenta houses (2×100/2=100) + buybacks brown1 30 + railroad1 200 + magenta1 140 = 476.
+        // Among players 1,2,3: base 158, odd 2 → 159, 159, 158 (round-robin from left).
+        freshMatch: true,
+        name: "chairman-bankrupt-to-everyone",
+        steps: [
+            "monopolis_debug bankrupteveryone 0",
+            { expect: { turn: "card_result", pID: 0, debt: { amount: 150, creditor: -1, reason: "chairman" }, caps: { bankrupt: true, pay: false } } },
+            "monopolis_requestbankrupt",
+            { expect: { ui: "bankrupt_confirm" } },
+            "monopolis_requestbankrupt",
+            { expect: {
+                alive: { 0: false, 1: true, 2: true, 3: true },
+                owner: { magenta1: -1, brown1: -1, railroad1: -1 },
+                money: { 0: 0, 1: 1659, 2: 1659, 3: 1658 },
+                queue: [
+                    { type: "auction", property: "brown1", firstBidder: 1 },
+                    { type: "auction", property: "railroad1", firstBidder: 1 },
+                    { type: "auction", property: "magenta1", firstBidder: 1 },
+                ],
+            }, within: 5 },
+        ],
+    },
+    {
         // The initiator forfeits: the whole trade is cancelled (ui_state cleared). Fresh match, because the
         // first match ended with players 0, 2 and 3 out.
         freshMatch: true,

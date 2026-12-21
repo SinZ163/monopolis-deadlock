@@ -567,6 +567,7 @@ const locale: Record<string,string> = {
     "task_debt_line_you": "You owe ${d:amount} to {s:creditor} — you have ${d:cash}",
     "task_debt_bank": "the bank",
     "task_debt_birthday": "the birthday player",
+    "task_debt_everyone": "every other player",
     "task_debt_raise": "They must raise funds (trade, sell, or mortgage) or go bankrupt.",
     "task_debt_raise_you": "You must raise funds (trade, sell, or mortgage) or go bankrupt.",
     "task_debt_ready": "Ready",
@@ -714,8 +715,8 @@ enum TradeStateStatus {
 
 interface DebtInfo {
     amount: number;
-    creditor: PlayerID; // -1 = bank
-    reason: "payrent" | "tax" | "card_fee" | "auxroll" | "jail_fine" | "repairs" | "mortgage_interest" | "birthday";
+    creditor: PlayerID; // -1 = bank (or multi-creditor chairman; see reason)
+    reason: "payrent" | "tax" | "card_fee" | "auxroll" | "jail_fine" | "repairs" | "mortgage_interest" | "birthday" | "chairman";
 }
 
 /** Title ownership as the server and the HUD both hold it. */
@@ -840,6 +841,7 @@ function debtReasonLabel(reason: DebtInfo["reason"] | undefined): string {
         case "repairs": return "Repairs";
         case "mortgage_interest": return "Mortgage interest";
         case "birthday": return "Birthday";
+        case "chairman": return "Chairman";
         default: return "Debt";
     }
 }
@@ -1087,7 +1089,13 @@ function getDebt(
     }
     if (turn.type === "card_result") {
         const amount = moneyLoseAmount(turn, players);
-        if (amount > 0) return { amount, creditor: -1, reason: "card_fee" };
+        if (amount > 0) {
+            // Chairman: pay each other player; bankruptcy uses BankruptToEveryone, not the bank.
+            if (turn.card.type === "money_lose_others") {
+                return { amount, creditor: -1, reason: "chairman" };
+            }
+            return { amount, creditor: -1, reason: "card_fee" };
+        }
     }
     // Mandatory jail fine only; optional early pay (!preRolled) does not force debt/bankruptcy.
     if (turn.type === "jailed" && turn.modifiers?.preRolled) {

@@ -1033,6 +1033,8 @@ function refreshTaskChrome() {
             let creditor = locale["task_debt_bank"];
             if (debt.reason === "birthday") {
                 creditor = debt.creditor >= 0 ? playerName(debt.creditor) : locale["task_debt_birthday"];
+            } else if (debt.reason === "chairman") {
+                creditor = locale["task_debt_everyone"];
             } else if (debt.creditor >= 0) {
                 creditor = playerName(debt.creditor);
             }

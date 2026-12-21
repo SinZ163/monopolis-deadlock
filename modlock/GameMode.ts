@@ -1109,14 +1109,9 @@ export class GameMode {
             return;
         }
 
-        // Same creditor rule as a mid-match leave: an underlying player debt (paused rent, pending pay_debt) wins
-        // over the bank 10% of a mortgage_decision in front. debt.creditor alone would say the bank there.
-        const creditor = this.BankruptcyCreditorOf(actor.pID);
-        if (creditor !== -1) {
-            this.BankruptToPlayer(actor, creditor);
-            return;
-        }
-        this.BankruptToTheBank(actor);
+        // Same disposition rule as a mid-match leave: an underlying player debt (paused rent, pending
+        // pay_debt) wins over the bank 10% of a mortgage_decision in front; Chairman owes everyone.
+        this.ApplyBankruptcyDisposition(actor);
     }
     /** Next alive seat after `pID` in turn order, wrapping. */
     private NextAliveAfter(pID: PlayerID): PlayerID | undefined {
@@ -1369,6 +1364,54 @@ export class GameMode {
         return { afterLiveAuction };
     }
 
+    /** Face-value bank buyback for a clear title; half face while mortgaged (Orbanes Chairman ruling). */
+    private TitleBankBuyback(id: PurchasableTiles, houseCount: PropertyOwnership["houseCount"]): number {
+        const tile = TilesObj[id];
+        if (!tile || !("purchasePrice" in tile)) {
+            return 0;
+        }
+        return houseCount === -1 ? tile.purchasePrice / 2 : tile.purchasePrice;
+    }
+
+    /**
+     * Queue clear-title auctions for `titles` after a bank-style bankruptcy. Returns false when there
+     * is no next alive bidder (match already finished). Empty titles still settle resume / auction turn.
+     */
+    private SettleTitleAuctionFollowUps(
+        debtor: ServerPlayerState & { turnState: TurnState },
+        ctx: BankruptcyEliminationContext,
+        titles: PurchasableTiles[],
+        logPrefix: string,
+    ): void {
+        const firstBidder = this.NextAliveAfter(debtor.pID);
+        if (firstBidder === undefined) {
+            const alive = Object.values(this.playerState.GetAllValues()).filter((ps) => ps.alive);
+            clearTaskQueue(this.net);
+            this.Finish(alive[0]);
+            return;
+        }
+
+        const followUps: AuctionTask[] = titles.map((property) => ({
+            id: newTaskId(),
+            type: "auction",
+            property,
+            firstBidder,
+        }));
+        const { afterLiveAuction } = this.SettleBankruptcyFollowUps(debtor, ctx, followUps);
+        if (titles.length === 0) {
+            return;
+        }
+
+        const q = getTaskQueue(this.net);
+        print(
+            logPrefix,
+            "firstBidder", firstBidder,
+            "afterLiveAuction", afterLiveAuction,
+            "resume", q.resume?.mode ?? "(none)",
+            "tasks", JSON.stringify(q.tasks),
+        );
+    }
+
     /**
      * Bank bankruptcy: buildings sell at half and go back to the market; cash is lost;
      * jail cards return to their decks; mortgages are cancelled;
@@ -1405,33 +1448,82 @@ export class GameMode {
             return;
         }
 
-        const firstBidder = this.NextAliveAfter(debtor.pID);
-        if (firstBidder === undefined) {
-            const alive = Object.values(this.playerState.GetAllValues()).filter((ps) => ps.alive);
-            clearTaskQueue(this.net);
-            this.Finish(alive[0]);
-            return;
+        this.SettleTitleAuctionFollowUps(debtor, ctx, titles, "BankruptToTheBank queued");
+    }
+
+    /**
+     * Chairman (and any debt owed to every other player): Orbanes tournament ruling —
+     * sell buildings @½, bank buys titles at face (half if mortgaged), split the cash as evenly
+     * as possible (remainder +1 each starting from the drawer's left and going around), return
+     * jail cards to their decks, then auction the titles the bank bought.
+     */
+    private BankruptToEveryone(debtor: ServerPlayerState & { turnState: TurnState }): void {
+        const { estate, buildingsReturned, buildingCash } = this.LiquidateDebtorBuildings(debtor);
+        const titles: PurchasableTiles[] = [];
+        let buybackCash = 0;
+        for (const { id, houseCount } of estate) {
+            const price = this.TitleBankBuyback(id, houseCount);
+            buybackCash += price;
+            debtor.money += price;
+            titles.push(id);
+            this.propertyOwnership.SetValue(id, { owner: -1, houseCount: 0 });
         }
 
-        const followUps: AuctionTask[] = titles.map((property) => ({
-            id: newTaskId(),
-            type: "auction",
-            property,
-            firstBidder,
-        }));
-        const { afterLiveAuction } = this.SettleBankruptcyFollowUps(debtor, ctx, followUps);
-        if (titles.length === 0) {
-            return;
+        const jailCards = [...(debtor.jailCards ?? [])];
+        this.ReturnHeldJailCards(debtor);
+
+        const recipients: ServerPlayerState[] = [];
+        let cursor = this.NextAliveAfter(debtor.pID);
+        const first = cursor;
+        while (cursor !== undefined) {
+            const other = this.playerState.GetValue(cursor);
+            if (other && other.alive && other.pID !== debtor.pID) {
+                recipients.push(other);
+            }
+            cursor = this.NextAliveAfter(cursor);
+            if (cursor === first) {
+                break;
+            }
         }
 
-        const q = getTaskQueue(this.net);
+        const estateCash = debtor.money;
+        const shares: Array<{ pID: PlayerID; amount: number }> = [];
+        if (recipients.length > 0) {
+            const base = Math.floor(estateCash / recipients.length);
+            const odd = estateCash - base * recipients.length;
+            for (let i = 0; i < recipients.length; i++) {
+                // Remainder dollars: +1 each starting from the drawer's left, round-robin.
+                const amount = base + (i < odd ? 1 : 0);
+                recipients[i].money += amount;
+                this.SavePlayer(recipients[i]);
+                shares.push({ pID: recipients[i].pID, amount });
+            }
+        }
+        debtor.money = 0;
+
+        const ctx = this.EliminateBankruptPlayer(debtor, () => {
+            debtor.connection.player.kill();
+        });
+        titles.sort((a, b) => this.BoardIndexOf(a) - this.BoardIndexOf(b));
         print(
-            "BankruptToTheBank queued",
-            "firstBidder", firstBidder,
-            "afterLiveAuction", afterLiveAuction,
-            "resume", q.resume?.mode ?? "(none)",
-            "tasks", JSON.stringify(q.tasks),
+            "BankruptToEveryone",
+            debtor.pID,
+            "buildingCash", buildingCash,
+            "buybackCash", buybackCash,
+            "estateCash", estateCash,
+            "shares", shares.map((s) => `${s.pID}:${s.amount}`).join(",") || "(none)",
+            "titles", titles.join(",") || "(none)",
+            "buildingsReturned", buildingsReturned,
+            "jailCards", jailCards.join(",") || "(none)",
+            "cancelledTasks", ctx.cancelled.map((t) => t.id).join(",") || "(none)",
+            "wasTurnPlayer", ctx.wasTurnPlayer,
         );
+
+        if (this.FinishIfFewAlive()) {
+            return;
+        }
+
+        this.SettleTitleAuctionFollowUps(debtor, ctx, titles, "BankruptToEveryone queued");
     }
 
     private BankruptToPlayer(debtor: ServerPlayerState & { turnState: TurnState }, creditor: PlayerID): void {
@@ -2130,20 +2222,36 @@ export class GameMode {
         if (!state || !state.alive) return;
         const official = this.net.GetTableValue("misc", "current_turn");
         const debtor = { ...state, turnState: official };
-        const creditor = this.BankruptcyCreditorOf(debtor.pID);
-        print("Forfeit", debtor.pID, key, "creditor", creditor);
-        if (creditor !== -1) {
-            this.BankruptToPlayer(debtor, creditor);
+        const disposition = this.BankruptcyDispositionOf(debtor.pID);
+        print("Forfeit", debtor.pID, key, "disposition", JSON.stringify(disposition));
+        this.ApplyBankruptcyDisposition(debtor, disposition);
+    }
+
+    private ApplyBankruptcyDisposition(
+        debtor: ServerPlayerState & { turnState: TurnState },
+        disposition = this.BankruptcyDispositionOf(debtor.pID),
+    ): void {
+        if (disposition.kind === "player") {
+            this.BankruptToPlayer(debtor, disposition.creditor);
+            return;
+        }
+        if (disposition.kind === "everyone") {
+            this.BankruptToEveryone(debtor);
             return;
         }
         this.BankruptToTheBank(debtor);
     }
 
     /**
-     * Creditor of a bankruptcy, whether by the Bankrupt button or a mid-match leave. A player creditor wins over a bank 10%; 
-     * no debt, or a debt only to the bank, goes to the bank.
+     * Where a bankruptcy's estate goes (Bankrupt button or mid-match leave).
+     * A player creditor (paused rent / pay_debt) wins over a bank 10% mortgage_decision in front.
+     * Chairman (money_lose_others) goes to every other alive player via BankruptToEveryone.
+     * No debt, or a debt only to the bank, goes to the bank.
      */
-    private BankruptcyCreditorOf(debtor: PlayerID): PlayerID {
+    private BankruptcyDispositionOf(debtor: PlayerID):
+        | { kind: "player"; creditor: PlayerID }
+        | { kind: "everyone" }
+        | { kind: "bank" } {
         const official = this.net.GetTableValue("misc", "current_turn");
         const players = Object.values(this.playerState.GetAllValues());
         const q = getTaskQueue(this.net);
@@ -2152,7 +2260,7 @@ export class GameMode {
             if (task.type === "pay_debt" && task.actor === debtor && task.creditor >= 0) {
                 const creditorState = this.playerState.GetValue(task.creditor);
                 if (creditorState?.alive) {
-                    return task.creditor;
+                    return { kind: "player", creditor: task.creditor };
                 }
             }
         }
@@ -2160,23 +2268,26 @@ export class GameMode {
         const isTurnPayer = official?.pID === debtor;
         if (isTurnPayer && official) {
             const turnDebt = getDebt(official, players, this.propertyOwnership.GetAllValues());
+            if (turnDebt?.reason === "chairman") {
+                return { kind: "everyone" };
+            }
             if (turnDebt && turnDebt.creditor >= 0) {
                 const creditorState = this.playerState.GetValue(turnDebt.creditor);
                 if (creditorState?.alive) {
-                    return turnDebt.creditor;
+                    return { kind: "player", creditor: turnDebt.creditor };
                 }
             }
             if (turnDebt) {
-                return -1;
+                return { kind: "bank" };
             }
         }
 
         for (const task of q.tasks) {
             if (task.type === "mortgage_decision" && task.actor === debtor) {
-                return -1;
+                return { kind: "bank" };
             }
         }
-        return -1;
+        return { kind: "bank" };
     }
 
     private IsQueueBusy(): boolean {
