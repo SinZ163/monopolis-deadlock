@@ -85,6 +85,8 @@ function readHud(page) {
         for (const el of document.querySelectorAll("#stage [data-id^='TradeProperty_'], #stage [data-id^='JailKeycard_']")) {
             flow[el.getAttribute("data-id")] = markOf(el);
         }
+        const market = document.querySelector("#stage [data-id=HousingMarket]");
+        const housingMarket = shown(market);
         const confirmRoot = document.querySelector("#stage [data-id=TradeConfirmation]");
         const blockEl = document.querySelector("#stage [data-id=TradeConfirmBlock]");
         const confirm = {
@@ -94,7 +96,7 @@ function readHud(page) {
             progress: (document.querySelector("#stage [data-id=TradeConfirmProgressLabel]")?.textContent ?? "").replace(/\u2060/g, ""),
             acceptDisabled: document.querySelector("#stage [data-id=TradeAcceptButton]")?.classList.contains("disabled") === true,
         };
-        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells, flow, confirm };
+        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells, flow, confirm, housingMarket };
     }, BUTTONS);
 }
 
@@ -121,6 +123,9 @@ function uiMismatches(ui, hud) {
         }
     }
     if (ui.toast && !toastShown(ui.toast, hud.text)) out.push(`toast missing: ${ui.toast}`);
+    if (ui.housingMarket !== undefined && hud.housingMarket !== ui.housingMarket) {
+        out.push(`HousingMarket shown=${hud.housingMarket}, expected ${ui.housingMarket}`);
+    }
     if (ui.tradeIn) {
         const want = new Set(ui.tradeIn);
         for (let p = 0; p < 6; p++) {

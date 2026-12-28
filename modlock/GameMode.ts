@@ -69,7 +69,7 @@ function localToWorld(origin: Vector, yawDeg: number, local: Vector): Vector {
 }
 
 // The shared file is a Panorama script, not an ES module with named exports.
-const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, tradeDebtBreakdown, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot } = globalThis.MonopolisCommon;
+const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, tradeDebtBreakdown, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot, buildingSupplyAction } = globalThis.MonopolisCommon;
 
 const TilesReverseLookup: Record<number,Tiles> = Object.fromEntries(Object.entries(TilesObj).map<[number, Tiles]>(val => [val[1].index, val[0] as Tiles]));
 
@@ -162,7 +162,7 @@ export class GameMode {
             EnqueueMortgageDecisions: (actor, properties, source, resume) => this.EnqueueMortgageDecisions(actor, properties, source, resume),
             DefaultQueueResume: () => this.DefaultQueueResume(),
             CompleteQueueTask: () => this.CompleteQueueTask(),
-            OpenAuctionTable: (property, firstBidder) => this.OpenAuctionTable(property, firstBidder),
+            OpenAuctionTable: (lot, firstBidder) => this.OpenAuctionTable(lot, firstBidder),
             FreeParkingView: () => this.FreeParkingView(),
             ClearFreeParking: () => this.ClearFreeParking(),
             StopActivePuppet: () => {
@@ -613,7 +613,7 @@ export class GameMode {
         const serial = auctionState.serial;
         auctionState.result = result;
         this.net.SetTableValue("misc", "auction", auctionState);
-        print("Auction finalized", auctionState.property, result.type, result.type === "sold" ? `${result.pID}:${result.amount}` : "");
+        print("Auction finalized", auctionState.building ?? auctionState.property, result.type, result.type === "sold" ? `${result.pID}:${result.amount}` : "");
         after(3, () => {
             if (this.status !== "live") return;
             const liveHead = this.GetQueueHead();
@@ -624,12 +624,24 @@ export class GameMode {
                 const bidder = this.playerState.GetValue(result.pID);
                 if (bidder && bidder.alive) {
                     bidder.money -= result.amount;
-                    let property = this.propertyOwnership.GetValue(live.property);
-                    property.owner = result.pID;
-                    this.propertyOwnership.SetValue(live.property, property);
+                    if (live.building) {
+                        const pending = this.PendingCounts(bidder);
+                        if (live.building === "house") pending.houses += 1;
+                        else pending.hotels += 1;
+                        this.SetPending(bidder, pending);
+                        const market = this.net.GetTableValue("misc", "housing_market");
+                        if (live.building === "house") market.houses = Math.max(0, market.houses - 1);
+                        else market.hotels = Math.max(0, market.hotels - 1);
+                        this.net.SetTableValue("misc", "housing_market", market);
+                        print("Auction: winner", result.pID, "holds an unplaced", live.building);
+                    } else if (live.property) {
+                        let property = this.propertyOwnership.GetValue(live.property);
+                        property.owner = result.pID;
+                        this.propertyOwnership.SetValue(live.property, property);
+                    }
                     this.SavePlayer(bidder);
                 } else {
-                    print("Auction: winner", result.pID, "is gone, property stays unowned");
+                    print("Auction: winner", result.pID, "is gone,", live.building ? `${live.building} stays in the supply` : "property stays unowned");
                 }
             }
             this.CompleteQueueTask();
@@ -877,8 +889,11 @@ export class GameMode {
 
         const { debt, caps } = this.GetActionContext(current);
         const isBuy = event.houseCount > propertyState.houseCount;
+        // Placing a won building spends nothing, so it is allowed while raising money in debt.
+        // Buying from the bank, or auctioning the last one, still needs a solvent build.
+        const placingPending = isBuy && this.IsPendingPlacement(current, event, propertyState, tile);
         if (isBuy) {
-            if (!caps.renovateBuy) {
+            if (!caps.renovateBuy && !(placingPending && caps.placePending)) {
                 if (debt && caps.renovateSell) {
                     toast(current.connection.player, "#monopolis_property_debt");
                 }
@@ -938,24 +953,31 @@ export class GameMode {
             let market = this.net.GetTableValue("misc", "housing_market");
             
             DeepPrintTable({propertyState, event, delta, market, tile});
-            // If you want houses and aren't going to a hotel, needs to have houses in the market
-            if (event.houseCount != 5 && delta > 0 && market.houses < delta) {
+            // A buy of the last house, or the last hotel, is auctioned instead of sold at list price.
+            // Houses and hotels are separate. A building already won is placed for free before the bank is touched.
+            // None left still refuses. Selling a hotel back into four houses still needs four houses in the bank.
+            const buyingHotel = event.houseCount === 5 && delta > 0;
+            const buyingHouse = !buyingHotel && delta > 0 && event.houseCount > 0 && propertyState.houseCount !== -1;
+            let placedFromPending = false;
+            if (buyingHouse || buyingHotel) {
+                const kind = buyingHotel ? "hotel" : "house";
+                const action = buildingSupplyAction(kind, market, this.PendingCounts(current));
+                if (action === "shortage") {
+                    toast(current.connection.player, "#monopolis_property_marketcrash");
+                    return;
+                }
+                if (action === "auction") {
+                    this.StartBuildingAuction(kind, current, event.property);
+                    return;
+                }
+                if (action === "place") {
+                    placedFromPending = true;
+                } else if (current.money < tile.housePrice) {
+                    toast(current.connection.player, "#monopolis_property_broke");
+                    return;
+                }
+            } else if (delta === -1 && propertyState.houseCount === 5 && market.houses < 4) {
                 toast(current.connection.player, "#monopolis_property_marketcrash");
-                return;
-            }
-            // If you want a hotel, need a hotel in the market
-            if (event.houseCount === 5 && delta > 0 && market.hotels < 1) {
-                toast(current.connection.player, "#monopolis_property_marketcrash");
-                return;
-            }
-            // If you are only removing the hotel and replacing with 4 houses, 4 houses need to be in the market
-            if (delta === -1 && propertyState.houseCount === 5 && market.houses < 4) {
-                toast(current.connection.player, "#monopolis_property_marketcrash");
-                return;
-            }
-            // if you want a house/hotel and are poor, go away
-            if (delta > 0 && current.money < tile.housePrice) {
-                toast(current.connection.player, "#monopolis_property_broke");
                 return;
             }
             const spawnBuilding = (index: 1|2|3|4|5) => {
@@ -994,11 +1016,18 @@ export class GameMode {
                 this.propMap[tile.id].hotel?.remove();
                 this.propMap[tile.id].hotel = undefined;
             }
-            // Buy a hotel (hotels are on the market, delta must be 1 and can afford it)
+            // Buy a hotel, or place one won at auction. The four houses on the lot return to the bank either way.
             else if (event.houseCount === 5 && delta > 0) {
                 propertyState.houseCount = 5;
-                market.hotels -= 1;
                 market.houses += 4;
+                if (placedFromPending) {
+                    const pending = this.PendingCounts(current);
+                    pending.hotels -= 1;
+                    this.SetPending(current, pending);
+                } else {
+                    market.hotels -= 1;
+                    current.money -= tile.housePrice;
+                }
                 spawnBuilding(5);
                 this.propMap[tile.id].house1?.remove();
                 this.propMap[tile.id].house1 = undefined;
@@ -1008,13 +1037,18 @@ export class GameMode {
                 this.propMap[tile.id].house3 = undefined;
                 this.propMap[tile.id].house4?.remove();
                 this.propMap[tile.id].house4 = undefined;
-                current.money -= tile.housePrice;
             }
-            // Buy a house (cant be hotel, houses are on the market, delta must be 1 and can afford it)
+            // Buy a house, or place one won at auction (already paid for, already out of the supply).
             else if (event.houseCount > 0 && propertyState.houseCount !== -1 && delta > 0) {
                 propertyState.houseCount += delta;
-                market.houses -= delta;
-                current.money -= tile.housePrice;
+                if (placedFromPending) {
+                    const pending = this.PendingCounts(current);
+                    pending.houses -= delta;
+                    this.SetPending(current, pending);
+                } else {
+                    market.houses -= delta;
+                    current.money -= tile.housePrice;
+                }
                 let houseCount = event.houseCount;
                 if (houseCount > 0 && houseCount < 5) {
                     // TODO: If delta is allowed to be >1 this needs to also spawn >1
@@ -1060,14 +1094,13 @@ export class GameMode {
         const head = this.GetQueueHead();
         return !!head && head.type === "auction";
     }
-    private OpenAuctionTable(property: PurchasableTiles, firstBidder: PlayerID): void {
+    private OpenAuctionTable(lot: { kind: "property"; property: PurchasableTiles } | { kind: "building"; building: "house" | "hotel"; property?: PurchasableTiles }, firstBidder: PlayerID): void {
         const playerStates: Partial<Record<PlayerID, AuctionPlayerState>> = {};
         for (const player of Object.values(this.playerState.GetAllValues())) {
             playerStates[player.pID] = { hasWithdrawn: !player.alive };
         }
         const previous = this.net.GetTableValue("misc", "auction");
-        this.net.SetTableValue("misc", "auction", {
-            property,
+        const table: AuctionState = {
             current_bid: 10,
             current_owner: -1,
             current_bidder: firstBidder,
@@ -1076,11 +1109,16 @@ export class GameMode {
             first_bidder: firstBidder,
             serial: ((previous && previous.serial) || 0) + 1,
             log: [],
-        });
+        };
+        if (lot.kind === "building") {
+            table.building = lot.building;
+            if (lot.property) table.property = lot.property;
+        } else table.property = lot.property;
+        this.net.SetTableValue("misc", "auction", table);
     }
     /** Leave current_turn as-is (unowned), capture resume as endturn, enqueue the auction task, open the $10 bid table. */
     private StartAuctionTask(property: PurchasableTiles, firstBidder: PlayerID, rolls: Array<{dice1: number, dice2: number}>): void {
-        this.OpenAuctionTable(property, firstBidder);
+        this.OpenAuctionTable({ kind: "property", property }, firstBidder);
         enqueueTask(this.net, {
             id: newTaskId(),
             type: "auction",
@@ -1145,7 +1183,71 @@ export class GameMode {
         if (!head || head.type !== "auction") {
             return;
         }
-        this.OpenAuctionTable(head.property, head.firstBidder);
+        if (head.building) {
+            this.OpenAuctionTable({ kind: "building", building: head.building, property: head.property }, head.firstBidder);
+        } else if (head.property) {
+            this.OpenAuctionTable({ kind: "property", property: head.property }, head.firstBidder);
+        }
+    }
+    /**
+     * Auction the last house or hotel. The buyer opens the bidding and may bid.
+     * The building stays in the supply until the sale applies. No sale leaves it there.
+     * The turn in progress is restored afterwards so the winner can place on that turn.
+     */
+    private StartBuildingAuction(building: "house" | "hotel", actor: ServerPlayerState & { turnState: TurnState }, property: PurchasableTiles): void {
+        if (this.IsQueueBusy()) {
+            print("Building auction rejected: task queue is not empty");
+            toast(actor.connection.player, "Another decision is already open.");
+            return;
+        }
+        print("Building auction", building, "opened by", actor.pID, "on", property);
+        this.OpenAuctionTable({ kind: "building", building, property }, actor.pID);
+        enqueueTask(this.net, {
+            id: newTaskId(),
+            type: "auction",
+            building,
+            property,
+            firstBidder: actor.pID,
+        }, { mode: "restore", turn: actor.turnState });
+    }
+    /** True when this +1 is spending a house or hotel the player already holds, not buying from the bank. */
+    private IsPendingPlacement(
+        player: { pendingBuildings?: { houses: number; hotels: number } },
+        event: { houseCount: number },
+        propertyState: PropertyOwnership,
+        tile: RailroadDefinition | UtilityDefinition | PropertyDefinition,
+    ): boolean {
+        if (tile.type !== "property") return false;
+        if (event.houseCount !== propertyState.houseCount + 1) return false;
+        const pending = this.PendingCounts(player);
+        if (event.houseCount === 5) return pending.hotels > 0;
+        return event.houseCount > 0 && pending.houses > 0;
+    }
+    private PendingCounts(player: { pendingBuildings?: { houses: number; hotels: number } }): { houses: number; hotels: number } {
+        return {
+            houses: player.pendingBuildings?.houses ?? 0,
+            hotels: player.pendingBuildings?.hotels ?? 0,
+        };
+    }
+    private SetPending(player: ServerPlayerState, pending: { houses: number; hotels: number }): void {
+        if (pending.houses <= 0 && pending.hotels <= 0) {
+            delete player.pendingBuildings;
+            return;
+        }
+        player.pendingBuildings = {
+            houses: Math.max(0, pending.houses),
+            hotels: Math.max(0, pending.hotels),
+        };
+    }
+    /** Unplaced auction buildings go back to the supply. They are not on a title, so they pay no cash. */
+    private ReturnPendingBuildings(debtor: ServerPlayerState, market: { houses: number; hotels: number }): number {
+        const pending = this.PendingCounts(debtor);
+        const count = pending.houses + pending.hotels;
+        if (count === 0) return 0;
+        market.houses += pending.houses;
+        market.hotels += pending.hotels;
+        delete debtor.pendingBuildings;
+        return count;
     }
     /**
      * A player is out (forfeit or bankruptcy) while a trade is open. The initiator leaving, or no
@@ -1257,6 +1359,9 @@ export class GameMode {
             this.ClearOwnedTileProps(id);
             estate.push({ id, houseCount });
         }
+        // Unplaced auction buildings are not on a title. Return them on every bankruptcy path,
+        // including Chairman's BankruptToEveryone, with no cash.
+        buildingsReturned += this.ReturnPendingBuildings(debtor, market);
         this.net.SetTableValue("misc", "housing_market", market);
         return { estate, buildingsReturned, buildingCash };
     }

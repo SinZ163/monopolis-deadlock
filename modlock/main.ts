@@ -106,7 +106,7 @@ function replaceTileCardProps(): Map<Tiles, number> {
         { key: "solid", value: { integer: 0 } },
       ],
     });
-    if (handle !== undefined) created.set(tile.name, handle);
+    if (handle !== undefined) created.set(tile.name, handle.entity);
   }
 
   // First map load: capture the expanded addon id so hot reloads keep using

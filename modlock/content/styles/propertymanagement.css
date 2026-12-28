@@ -1,3 +1,18 @@
+#HousingMarket {
+    width: 100%;
+    font-size: 18px;
+    color: #FFEFD7;
+    text-align: center;
+    padding: 8px 8px 4px 8px;
+}
+
+#PendingBuildingsNote {
+    width: 100%;
+    font-size: 18px;
+    color: #FFEFD7;
+    padding: 6px 8px 2px 8px;
+}
+
 #PropertyManagement {
     vertical-align: center;
     horizontal-align: right;

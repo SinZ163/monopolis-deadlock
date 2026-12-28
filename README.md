@@ -6,6 +6,8 @@ Included in the repo is hl_monopolis and hl_monopolis_offscreen. The former uses
 If updating the maps you'll need to copy/move `content/maps/<map>.vmap` into a CSDK12 content folder and compile it with [Source2MapCompiler](https://github.com/Angel-foxxo/Source2MapCompiler) using the CSDK12 bin_cs2 and then copy the resulting `<map>.vpk` to `modlock/maps/`.
 If you use the Change Output functionality, incremental builds will not function as it moves the resulting output.
 
+The auction portraits draw a scene map, not a map the match plays. Its source is `content/maps/buildings.vmap`, stored as binary DMX like the match maps. Compile that source in the CSDK content tree as `maps/scene-monopolis-deadlock/buildings.vmap`, so the archive holds `maps/scene-monopolis-deadlock/buildings.vmap_c`. Keep the filename `buildings`: a longer name that contains `monopolis` makes the compiler rewrite that substring in the embedded path. Copy the compiled `buildings.vpk` to `modlock/content/maps/buildings.vpk`. The build places it at `maps/scene-monopolis-deadlock/buildings.vpk`. The house and hotel props are the same stock models the board places: `models/backdrop/buildings/backdrop_building_dock_hotel.vmdl` and `models/buildings_background/background_building01a.vmdl`. The scene panels load `scene-monopolis-deadlock/buildings`.
+
 ## Panorama Typescript
 Compile panorama side with `npm run build:panorama` or `npm run dev:panorama` for file watching
 

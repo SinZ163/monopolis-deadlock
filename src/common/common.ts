@@ -690,6 +690,17 @@ const locale: Record<string,string> = {
     "auction_status_no_sale": "No sale",
     "auction_banner_sold": "{s:name} won {s:property} for <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:amount}. The deed is theirs.",
     "auction_banner_no_sale": "Nobody bid. {s:property} stays unowned. Nothing changed hands.",
+    "auction_building_house": "House",
+    "auction_building_hotel": "Hotel",
+    "auction_banner_building_sold": "{s:name} won the {s:building} for <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:amount}. They can place it on their turn.",
+    "auction_banner_building_no_sale": "Nobody bid. The {s:building} stays in the bank.",
+    "housing_market": "Houses {d:houses} · Hotels {d:hotels}",
+    "pending_buildings": "You hold {s:what}. Place it on a legal lot for free.",
+    "pending_buildings_other": "{s:name} holds {s:what}. They can place it on a legal lot for free.",
+    "pending_house_one": "a house",
+    "pending_house_many": "{d:count} houses",
+    "pending_hotel_one": "a hotel",
+    "pending_hotel_many": "{d:count} hotels",
     "auction_bid_result": "to <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:amount}",
     "auction_bid_need": "Need <img class=\"inlinegold\" src=\"s2r://panorama/images/hud/icons/icon_soul.vsvg\" />{d:amount}",
 
@@ -728,6 +739,8 @@ interface ActionCaps {
     buy: boolean;           // landed on an unowned title: purchase or auction
     renovateSell: boolean;  // sell houses / mortgage
     renovateBuy: boolean;   // buy houses / unmortgage
+    /** Place a building already won at auction. Free, including while raising money in debt. */
+    placePending: boolean;
     trade: boolean;
     bankrupt: boolean;
     endTurn: boolean;
@@ -1104,6 +1117,11 @@ function getDebt(
     return undefined;
 }
 
+function holdsPendingBuilding(player: PlayerState): boolean {
+    const pending = player.pendingBuildings;
+    return !!pending && ((pending.houses ?? 0) > 0 || (pending.hotels ?? 0) > 0);
+}
+
 function allowedActions(opts: {
     turn: TurnState;
     ui: UIState;
@@ -1118,6 +1136,7 @@ function allowedActions(opts: {
         buy: false,
         renovateSell: false,
         renovateBuy: false,
+        placePending: false,
         trade: false,
         bankrupt: false,
         endTurn: false,
@@ -1137,6 +1156,7 @@ function allowedActions(opts: {
                 ...none,
                 pay: canPayDebt,
                 renovateSell: inDebt,
+                placePending: inDebt && holdsPendingBuilding(opts.player),
                 trade: inDebt,
                 bankrupt: inDebt,
             };
@@ -1146,6 +1166,7 @@ function allowedActions(opts: {
             return {
                 ...none,
                 renovateSell: inDebt,
+                placePending: inDebt && holdsPendingBuilding(opts.player),
                 trade: inDebt,
                 bankrupt: inDebt,
             };
@@ -1170,6 +1191,8 @@ function allowedActions(opts: {
         buy: landing?.kind === "buy",
         renovateSell: opts.turn.type === "endturn" || inDebt,
         renovateBuy: opts.turn.type === "endturn" && !inDebt,
+        // A held building spends no cash, so it can be placed while raising money, then sold.
+        placePending: (opts.turn.type === "endturn" || inDebt) && holdsPendingBuilding(opts.player),
         trade: opts.turn.type === "endturn" || inDebt,
         bankrupt: inDebt,
         endTurn: opts.turn.type === "endturn" || landedFree,
@@ -1281,6 +1304,25 @@ function takeFreeParkingPot(pot: number, enabled: boolean): { pot: number; payou
  * for that owner. A building on a set the player does not fully own does not lock, and other players' cards
  * are not locked.
  */
+/**
+ * What a legal house or hotel purchase does to the supply.
+ * Houses and hotels are counted apart. A held building is placed before the bank is touched.
+ * Exactly one left is auctioned. None left is a shortage. Two or more is a normal purchase.
+ */
+type BuildingSupplyAction = "place" | "auction" | "shortage" | "buy";
+function buildingSupplyAction(
+    kind: "house" | "hotel",
+    market: { houses: number; hotels: number },
+    pending: { houses: number; hotels: number },
+): BuildingSupplyAction {
+    const held = kind === "house" ? pending.houses : pending.hotels;
+    const left = kind === "house" ? market.houses : market.hotels;
+    if (held > 0) return "place";
+    if (left <= 0) return "shortage";
+    if (left === 1) return "auction";
+    return "buy";
+}
+
 function tradeGroupLocked(
     tile: PropertyDefinition | RailroadDefinition | UtilityDefinition,
     owner: PlayerID,
@@ -1315,5 +1357,6 @@ declare var MonopolisCommon: {
     nextFreeParkingPot: typeof nextFreeParkingPot;
     takeFreeParkingPot: typeof takeFreeParkingPot;
     openingFreeParkingPot: typeof openingFreeParkingPot;
+    buildingSupplyAction: typeof buildingSupplyAction;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot, buildingSupplyAction };

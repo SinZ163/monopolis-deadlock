@@ -1,4 +1,4 @@
-import { after, createEntity, createModel, createParticle, emitSound, entityPosition, findEntitiesByName, playModelAnimation, removeEntity, Vector, vector, WorldObject } from "modlock";
+import { after, createEntity, createModel, createParticle, emitSound, entityPosition, findEntitiesByName, playModelAnimation, Entity, Vector, vector, WorldObject } from "modlock";
 import { CDynamicProp, CPointClientUIWorldTextPanel } from "modlock/entities";
 
 const print = console.log;
@@ -46,7 +46,7 @@ export class FreeParkingVisual {
     private fx: WorldObject | undefined;
     private gained: WorldObject | undefined;
     private idol: WorldObject | undefined;
-    private label: number | undefined;
+    private label: Entity | undefined;
     private labelAmount: number | undefined;
 
     /** True while the drop effect is in the world. */
@@ -82,16 +82,14 @@ export class FreeParkingVisual {
             });
             if (model) {
                 this.idol = model;
-                const prop = model.entity();
-                if (prop !== undefined) {
-                    // The graph's only state is Idle, and that clip is the spin.
-                    new CDynamicProp(prop).m_bUseAnimGraph = true;
-                    if (!playModelAnimation(model, "spin_anim", "loop")) print("Free Parking idol spin did not start");
-                }
+                const prop = model.entity;
+                // The graph's only state is Idle, and that clip is the spin.
+                new CDynamicProp(prop).m_bUseAnimGraph = true;
+                if (!playModelAnimation(model, "spin_anim", "loop")) print("Free Parking idol spin did not start");
             } else print("Free Parking idol failed to spawn");
         }
         if (!this.fx) {
-            const idol = this.idol?.entity();
+            const idol = this.idol?.entity;
             this.fx = createParticle({
                 resource: DROP,
                 position: pile,
@@ -108,7 +106,7 @@ export class FreeParkingVisual {
         const place = this.place();
         if (!place) return;
         const at = localToWorld(place.position, place.yaw, vector.at(PILE_LOCAL.x, PILE_LOCAL.y, PILE_LOCAL.z));
-        const idol = this.idol?.entity();
+        const idol = this.idol?.entity;
         if (idol !== undefined) emitSound(idol, "Powerup.Pickup.Souls");
         this.gained?.remove();
         this.gained = createParticle({
@@ -125,7 +123,7 @@ export class FreeParkingVisual {
     }
     private hide(immediate: boolean): void {
         if (this.label !== undefined) {
-            removeEntity(this.label);
+            this.label.remove();
             this.label = undefined;
         }
         this.labelAmount = undefined;
@@ -199,7 +197,7 @@ export class FreeParkingVisual {
             // spawn recreates every client entity and blanks the other panels.
             this.label = handle;
         }
-        new CPointClientUIWorldTextPanel(this.label).inputSetMessage(String(amount));
+        new CPointClientUIWorldTextPanel(this.label.entity).inputSetMessage(String(amount));
         this.labelAmount = amount;
     }
 }

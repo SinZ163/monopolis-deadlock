@@ -275,7 +275,7 @@
                 <Panel id="PropertyColour" />
                 <Label id="PropertyName" />
                 <Label id="PropertyStatus" />
-                <Button id="BuyHouse" class="OnCanRenovateBuy">
+                <Button id="BuyHouse" class="OnCanRenovateBuy OnCanPlacePending">
                     <Label text="+" />
                 </Button>
                 <Button id="SellHouse">
@@ -456,7 +456,10 @@
             </Panel>
         </Panel>
         <Panel id="MoneyTable" />
-        <Panel id="PropertyManagement" class="OnCanRenovateSell" />
+        <Panel id="PropertyManagement" class="OnCanRenovateSell">
+            <Label id="HousingMarket" class="Hidden" text="Houses 32 · Hotels 12" />
+            <Label id="PendingBuildingsNote" class="Hidden" />
+        </Panel>
         <Panel id="CardScreen" class="OnCardPrompt OnCardResult OnLandingRoll OnLandingAux">
             <Label id="CardDeckType" />
             <Panel id="CardResultBody" class="OnCardResult OnLandingRoll OnLandingAux">
@@ -492,6 +495,18 @@
                     <Label id="AuctionLotBadgeLabel" text="On auction" />
                 </Panel>
                 <Panel id="AuctionPropertyShowcase" />
+                <Panel id="AuctionBuildingPortrait" class="PortraitHidden">
+                    <Label id="AuctionBuildingName" />
+                    <!-- One static scene panel per building so rotation_entity_name and camera are bound at layout load. -->
+                    <Panel id="AuctionBuildingFrames">
+                        <Panel id="BuildingPortraitHouseFrame" class="BuildingPortraitFrame">
+                            <CitadelRotatableScenePanelNew id="BuildingPortraitHouse" class="BuildingPortraitPanel BuildingPortraitScaled BuildingPortraitHouseScaled" map="scene-monopolis-deadlock/buildings" camera="camera_house" rotate="AnyMouseMove" rotation_entity_name="house" yawmin="180.0" yawmax="-180.0" passive_rotation_speed="25" hittest="true" />
+                        </Panel>
+                        <Panel id="BuildingPortraitHotelFrame" class="BuildingPortraitFrame">
+                            <CitadelRotatableScenePanelNew id="BuildingPortraitHotel" class="BuildingPortraitPanel Hidden BuildingPortraitScaled BuildingPortraitHotelScaled" map="scene-monopolis-deadlock/buildings" camera="camera_hotel" rotate="AnyMouseMove" rotation_entity_name="hotel" yawmin="180.0" yawmax="-180.0" passive_rotation_speed="25" hittest="false" />
+                        </Panel>
+                    </Panel>
+                </Panel>
                 <Panel id="AuctionSetBlock">
                     <Label id="AuctionSetTitle" class="AuctionSectionTitle" />
                     <Panel id="AuctionSetRows" />

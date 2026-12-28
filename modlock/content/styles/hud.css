@@ -439,6 +439,81 @@
     width: 100%;
     height: fit-children;
 }
+#AuctionBuildingPortrait {
+    width: 100%;
+    height: fit-children;
+    flow-children: down;
+    background-color: rgba(11, 13, 16, 0.98);
+    border: 1px solid #ffffff14;
+    border-radius: 4px;
+    padding: 8px 8px 8px 8px;
+}
+#AuctionScreen.BuildingLot #AuctionLot {
+    margin-right: 16px;
+    pre-transform-rotate2d: 0deg;
+    z-index: 0;
+}
+#AuctionScreen.BuildingLot #AuctionLotBadge {
+    margin-bottom: 6px;
+}
+#AuctionBuildingName {
+    width: 100%;
+    horizontal-align: center;
+    font-family: block;
+    font-size: 20px;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #FFEFD7;
+    background-color: #0b0d10;
+    padding: 6px 8px 8px 8px;
+    text-shadow: 1px 1px 2px #000000;
+}
+#AuctionBuildingFrames {
+    width: 100%;
+    height: 240px;
+}
+
+.BuildingPortraitFrame {
+    width: 100%;
+    height: 100%;
+    overflow: clip;
+}
+
+.BuildingPortraitPanel.BuildingPortraitScaled {
+    width: 400px;
+    height: 400px;
+    horizontal-align: center;
+    vertical-align: center;
+    transform: scale3d(0.5, 0.5, 1);
+}
+
+.BuildingPortraitPanel.BuildingPortraitHouseScaled {
+    transform: scale3d(0.98, 0.98, 1);
+}
+
+.BuildingPortraitPanel.BuildingPortraitHotelScaled {
+    transform: scale3d(0.78, 0.78, 1);
+}
+
+.BuildingPortraitPanel {
+    width: 100%;
+    height: 100%;
+    background-color: transparent;
+    z-index: 0;
+}
+/* Keep the scene panels laid out. Collapse at creation skips the render target. */
+#AuctionBuildingPortrait.PortraitHidden {
+    height: 0px;
+    padding: 0px;
+    border-width: 0px;
+    opacity: 0;
+    overflow: clip;
+}
+#AuctionScreen.BuildingLot #AuctionPropertyShowcase,
+#AuctionScreen.BuildingLot #AuctionSetBlock {
+    visibility: collapse;
+}
 #AuctionPropertyShowcase #AuctionProperty {
     width: 100%;
     height: fit-children;
@@ -1008,6 +1083,7 @@
 .CanTrade .OnCanTrade,
 .CanRenovateSell .OnCanRenovateSell,
 .CanRenovateBuy .OnCanRenovateBuy,
+.CanPlacePending .OnCanPlacePending,
 .CanBankrupt .OnCanBankrupt,
 .UIbankrupt_confirm .OnUIbankrupt_confirm,
 .diceroll .OnDiceroll,

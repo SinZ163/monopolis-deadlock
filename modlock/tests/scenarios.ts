@@ -24,6 +24,8 @@ export interface UiExpect {
     disabled?: string[];
     /** Notice text that must be on screen. `{}` stands in for the giver's name. */
     toast?: string;
+    /** Whether the Houses / Hotels supply banner is on screen. */
+    housingMarket?: boolean;
     /** Hover the debt note and require these strings in the breakdown tooltip. */
     breakdown?: string[];
     /** Trade seats that show "In trade". Every other seat must show "Drop here to add". The opener is not included unless they are a participant. */
@@ -127,7 +129,19 @@ export const scenarios: Scenario[] = [
         name: "start-roll-only",
         steps: [
             { expect: { turn: "start", debt: null, caps: { roll: true, endTurn: false, trade: false } },
-              ui: { classes: ["start", "CanRoll"], buttons: ["RollDiceButton"] } },
+              ui: { classes: ["start", "CanRoll"], buttons: ["RollDiceButton"], housingMarket: false } },
+        ],
+    },
+    {
+        // End turn with no titles still opens property management, but the supply banner stays down.
+        name: "housing-market-hidden-without-property",
+        steps: [
+            "monopolis_debug endturn",
+            { expect: { turn: "endturn", caps: { renovateSell: true, endTurn: true } },
+              ui: { classes: ["endturn", "CanRenovateSell", "CanEndTurn"], buttons: ["EndturnButton", "StartTradeButton"], housingMarket: false } },
+            "monopolis_debug own 0 teal1",
+            { expect: { owner: { teal1: 0 } },
+              ui: { housingMarket: true } },
         ],
     },
     {
@@ -139,7 +153,7 @@ export const scenarios: Scenario[] = [
               ui: { classes: ["landed", "landing_buy", "CanBuy"], notClasses: ["ShowPay"], buttons: ["BuyPropertyButton", "AuctionButton"] } },
             "monopolis_requestpurchase",
             { expect: { turn: "endturn", owner: { teal1: 0 }, money: { 0: 1400 } },
-              ui: { classes: ["endturn", "CanEndTurn"], buttons: ["EndturnButton", "StartTradeButton"] } },
+              ui: { classes: ["endturn", "CanEndTurn"], buttons: ["EndturnButton", "StartTradeButton"], housingMarket: true } },
         ],
     },
     {
@@ -1079,6 +1093,193 @@ export const scenarios: Scenario[] = [
             "monopolis_acknowledgecard",
             { expect: { turn: "endturn", money: { 0: 1910 }, houses: { brown1: 1 }, freeParking: { amount: 90, shown: true, label: 90 } },
               ui: { classes: ["FreeParkingPot", "endturn"] } },
+        ],
+    },
+    {
+        // The last house in the supply is auctioned, not sold at the $50 list price. The buyer bids first.
+        // Winning holds the house unplaced. On the restored end turn it goes on a legal lot for free,
+        // a second house on that lot is refused (build evenly), and selling it back is the normal half price.
+        name: "building-auction-last-house",
+        steps: [
+            "monopolis_debug own 0 brown1",
+            "monopolis_debug own 0 brown2",
+            "monopolis_debug market 1 12",
+            "monopolis_debug endturn",
+            { expect: { turn: "endturn", caps: { renovateBuy: true }, owner: { brown1: 0, brown2: 0 }, houses: { brown1: 0, brown2: 0 }, market: { houses: 1, hotels: 12 }, pending: {} } },
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: {
+                task: "auction", turn: "endturn", pID: 0,
+                queue: [{ type: "auction", building: "house", property: "brown1", firstBidder: 0 }],
+                houses: { brown1: 0 }, money: { 0: 1500 }, market: { houses: 1, hotels: 12 }, pending: {},
+            }, ui: { classes: ["Task_auction", "HasTask", "AuctionBuilding", "AuctionHouse"], notClasses: ["CanBuy", "HasPendingHouse"], buttons: [] } },
+            "monopolis_auctionbid 10",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            { expect: {
+                task: null, queue: [], turn: "endturn", pID: 0,
+                money: { 0: 1480 }, pending: { 0: { houses: 1, hotels: 0 } },
+                market: { houses: 0, hotels: 12 }, houses: { brown1: 0, brown2: 0 },
+            }, within: 10, ui: { classes: ["endturn", "CanEndTurn", "HasPendingHouse"], notClasses: ["HasTask", "AuctionHouse"], buttons: ["EndturnButton", "StartTradeButton"] } },
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: { turn: "endturn", task: null, money: { 0: 1480 }, houses: { brown1: 1, brown2: 0 }, market: { houses: 0 }, pending: {} } },
+            'monopolis_requestrenovation {"property":"brown1","houseCount":2}',
+            { expect: { houses: { brown1: 1, brown2: 0 }, money: { 0: 1480 }, market: { houses: 0 }, pending: {} } },
+            'monopolis_requestrenovation {"property":"brown1","houseCount":0}',
+            { expect: { houses: { brown1: 0 }, money: { 0: 1505 }, market: { houses: 1, hotels: 12 }, pending: {} } },
+        ],
+    },
+    {
+        // Two houses left is still a list-price buy. The supply falling to one does not auction this purchase.
+        name: "building-auction-not-last-house",
+        steps: [
+            "monopolis_debug own 0 brown1",
+            "monopolis_debug own 0 brown2",
+            "monopolis_debug market 2 12",
+            "monopolis_debug endturn",
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: { task: null, turn: "endturn", money: { 0: 1450 }, houses: { brown1: 1 }, market: { houses: 1, hotels: 12 }, pending: {} } },
+        ],
+    },
+    {
+        // An empty house supply still refuses. There is no building to auction.
+        name: "building-auction-no-houses-left",
+        steps: [
+            "monopolis_debug own 0 brown1",
+            "monopolis_debug own 0 brown2",
+            "monopolis_debug market 0 12",
+            "monopolis_debug endturn",
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: { task: null, queue: [], turn: "endturn", money: { 0: 1500 }, houses: { brown1: 0 }, market: { houses: 0, hotels: 12 }, pending: {} } },
+        ],
+    },
+    {
+        // No monopoly: the build is refused before the supply is considered, so the last house is not auctioned.
+        name: "building-auction-needs-monopoly",
+        steps: [
+            "monopolis_debug own 0 brown1",
+            "monopolis_debug market 1 12",
+            "monopolis_debug endturn",
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: { task: null, queue: [], money: { 0: 1500 }, houses: { brown1: 0 }, market: { houses: 1 }, pending: {} } },
+        ],
+    },
+    {
+        // Everyone passes. The house stays in the bank and the buyer is not charged.
+        name: "building-auction-no-bids",
+        steps: [
+            "monopolis_debug own 0 brown1",
+            "monopolis_debug own 0 brown2",
+            "monopolis_debug market 1 12",
+            "monopolis_debug endturn",
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: { task: "auction", queue: [{ type: "auction", building: "house", property: "brown1", firstBidder: 0 }] } },
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            { expect: {
+                task: null, queue: [], turn: "endturn", pID: 0,
+                money: { 0: 1500 }, pending: {}, market: { houses: 1, hotels: 12 }, houses: { brown1: 0 },
+            }, within: 10 },
+        ],
+    },
+    {
+        // The last hotel is its own auction. Placing it is free and returns that lot's four houses to the bank.
+        name: "building-auction-last-hotel",
+        steps: [
+            "monopolis_debug own 0 brown1 houses 4",
+            "monopolis_debug own 0 brown2 houses 4",
+            "monopolis_debug market 10 1",
+            "monopolis_debug endturn",
+            'monopolis_requestrenovation {"property":"brown1","houseCount":5}',
+            { expect: {
+                task: "auction",
+                queue: [{ type: "auction", building: "hotel", property: "brown1", firstBidder: 0 }],
+                houses: { brown1: 4, brown2: 4 }, market: { houses: 10, hotels: 1 }, money: { 0: 1500 }, pending: {},
+            }, ui: { classes: ["Task_auction", "AuctionBuilding", "AuctionHotel"], notClasses: ["AuctionHouse"], buttons: [] } },
+            "monopolis_auctionbid 10",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            "monopolis_auctionwithdraw",
+            { expect: {
+                task: null, turn: "endturn", money: { 0: 1480 },
+                pending: { 0: { houses: 0, hotels: 1 } },
+                market: { houses: 10, hotels: 0 }, houses: { brown1: 4, brown2: 4 },
+            }, within: 10, ui: { classes: ["HasPendingHotel", "endturn"], notClasses: ["HasPendingHouse", "HasTask"] } },
+            'monopolis_requestrenovation {"property":"brown1","houseCount":5}',
+            { expect: { houses: { brown1: 5, brown2: 4 }, money: { 0: 1480 }, market: { houses: 14, hotels: 0 }, pending: {} } },
+        ],
+    },
+    {
+        // A held hotel is not spent on a house. The house is bought from the bank at list price.
+        name: "building-auction-held-hotel-does-not-place-as-house",
+        steps: [
+            "monopolis_debug own 0 brown1",
+            "monopolis_debug own 0 brown2",
+            "monopolis_debug pending 0 0 1",
+            "monopolis_debug market 10 12",
+            "monopolis_debug endturn",
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: {
+                task: null, money: { 0: 1450 }, houses: { brown1: 1 },
+                market: { houses: 9, hotels: 12 }, pending: { 0: { houses: 0, hotels: 1 } },
+            } },
+        ],
+    },
+    {
+        // A held house can be placed while the player is short on a rent, then sold at half price.
+        // Buying from the bank stays refused until they are solvent.
+        name: "building-auction-place-while-in-debt",
+        steps: [
+            "monopolis_debug own 0 brown1",
+            "monopolis_debug own 0 brown2",
+            "monopolis_debug money 0 0",
+            "monopolis_debug owe 0 1 50 teal1",
+            { expect: { turn: "landed", debt: { amount: 6, creditor: 1 }, caps: { renovateBuy: false, placePending: false, renovateSell: true }, money: { 0: 0 }, houses: { brown1: 0 } },
+              ui: { classes: ["CanRenovateSell", "CanBankrupt"], notClasses: ["CanRenovateBuy", "CanPlacePending"], buttons: ["PayRentButton", "StartTradeButton", "BankruptButton"], disabled: ["PayRentButton"] } },
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: { houses: { brown1: 0 }, money: { 0: 0 }, pending: {} } },
+            "monopolis_debug pending 0 1 0",
+            { expect: { caps: { placePending: true, renovateBuy: false }, pending: { 0: { houses: 1, hotels: 0 } } },
+              ui: { classes: ["CanPlacePending", "HasPendingHouse"], notClasses: ["CanRenovateBuy"], buttons: ["PayRentButton", "StartTradeButton", "BankruptButton"], disabled: ["PayRentButton"] } },
+            'monopolis_requestrenovation {"property":"brown1","houseCount":1}',
+            { expect: { houses: { brown1: 1, brown2: 0 }, money: { 0: 0 }, pending: {}, caps: { placePending: false } } },
+            'monopolis_requestrenovation {"property":"brown1","houseCount":0}',
+            { expect: { houses: { brown1: 0 }, money: { 0: 25 }, market: { houses: 33 }, pending: {} } },
+        ],
+    },
+    {
+        // An unplaced house is not on a title. Bankruptcy returns it to the supply and pays nothing for it.
+        // Player 1 goes out, so the suite can still reset player 0 afterwards.
+        name: "building-auction-bankrupt-returns-unplaced",
+        steps: [
+            "monopolis_debug market 4 12",
+            "monopolis_debug pending 1 1 0",
+            "monopolis_debug owe 1 bank 9999 tax1",
+            { expect: { pID: 1, pending: { 1: { houses: 1, hotels: 0 } }, market: { houses: 4, hotels: 12 } } },
+            "monopolis_requestbankrupt",
+            "monopolis_requestbankrupt",
+            { expect: { alive: { 0: true, 1: false }, turn: "start", pID: 2, task: null, queue: [], pending: {}, market: { houses: 5, hotels: 12 }, money: { 0: 1500 } }, within: 5 },
+            // Later HUD checks assume every seat is still in the match. Reset does not bring a dead seat back.
+            "monopolis_debug revive 1",
+        ],
+    },
+    {
+        // Chairman bankruptcy uses the same liquidation spine. The unplaced house still returns
+        // to the supply, and the two houses already on magenta1 come back with it.
+        // Fresh match: the Chairman scenario above leaves player 0 out and title auctions queued.
+        freshMatch: true,
+        name: "building-auction-chairman-returns-unplaced",
+        steps: [
+            "monopolis_debug market 4 12",
+            "monopolis_debug pending 1 1 0",
+            "monopolis_debug bankrupteveryone 1",
+            { expect: { pID: 1, pending: { 1: { houses: 1, hotels: 0 } }, market: { houses: 2, hotels: 12 }, debt: { reason: "chairman" } } },
+            "monopolis_requestbankrupt",
+            "monopolis_requestbankrupt",
+            { expect: { alive: { 0: true, 1: false }, pending: {}, market: { houses: 5, hotels: 12 } }, within: 5 },
+            "monopolis_debug revive 1",
         ],
     },
 ];

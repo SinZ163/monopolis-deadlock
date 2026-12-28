@@ -37,7 +37,7 @@ export interface DebugHost {
     EnqueueMortgageDecisions(actor: PlayerID, properties: PurchasableTiles[], source: "trade" | "bankruptcy", resume: QueueResume): void;
     DefaultQueueResume(): QueueResume;
     CompleteQueueTask(): void;
-    OpenAuctionTable(property: PurchasableTiles, firstBidder: PlayerID): void;
+    OpenAuctionTable(lot: { kind: "property"; property: PurchasableTiles } | { kind: "building"; building: "house" | "hotel"; property?: PurchasableTiles }, firstBidder: PlayerID): void;
     /** Stop a hero walk in progress (reset only). */
     StopActivePuppet(): void;
     /** The Free Parking pot and whether its soul pile is in the world. */
@@ -68,6 +68,10 @@ export interface DebugSnapshot {
     queue: Array<Omit<QueueTask, "id">>;
     /** Free Parking pot. `shown` is the soul pile; `label` is the amount on its pill, or null when the pile is down. */
     freeParking: { amount: number; shown: boolean; label: number | null };
+    /** Houses and hotels still in the bank. */
+    market: { houses: number; hotels: number };
+    /** Unplaced auction buildings, only for players who hold any. */
+    pending: Record<PlayerID, { houses: number; hotels: number }>;
 }
 
 function tradeSnapshot(game: DebugHost): DebugSnapshot["trade"] {
@@ -97,6 +101,12 @@ export function buildSnapshot(game: DebugHost): DebugSnapshot {
         owner[id] = state.owner;
         houses[id] = state.houseCount;
     }
+    const pending: Record<PlayerID, { houses: number; hotels: number }> = {};
+    for (const ps of Object.values(game.playerState.GetAllValues())) {
+        const heldHouses = ps.pendingBuildings?.houses ?? 0;
+        const heldHotels = ps.pendingBuildings?.hotels ?? 0;
+        if (heldHouses > 0 || heldHotels > 0) pending[ps.pID] = { houses: heldHouses, hotels: heldHotels };
+    }
     return {
         turn: current.turnState.type,
         pID: current.pID,
@@ -110,6 +120,8 @@ export function buildSnapshot(game: DebugHost): DebugSnapshot {
         trade: tradeSnapshot(game),
         queue: getTaskQueue(game.net).tasks.map(({ id, ...task }) => task),
         freeParking: game.FreeParkingView(),
+        market: game.net.GetTableValue("misc", "housing_market") ?? { houses: 0, hotels: 0 },
+        pending,
     };
 }
 
@@ -152,6 +164,7 @@ function debugReset(game: DebugHost, args: string[]): void {
         ps.jailed = 0;
         ps.jailCards = [];
         ps.location = 0;
+        delete ps.pendingBuildings;
         game.SavePlayer(ps);
     }
     game.ClearFreeParking();
@@ -321,6 +334,60 @@ export function runDebugCommand(game: DebugHost, player: Player, arg: string): v
   }
   if (args[0] === "queue") {
     debugQueue(game, player, args.slice(1));
+    return;
+  }
+  if (args[0] === "market") {
+    const houses = Number(args[1]);
+    const hotels = Number(args[2]);
+    if (!Number.isInteger(houses) || !Number.isInteger(hotels) || houses < 0 || hotels < 0) {
+      print("Usage: monopolis_debug market <houses> <hotels>");
+      return;
+    }
+    game.net.SetTableValue("misc", "housing_market", { houses, hotels });
+    print("market", houses, hotels);
+    return;
+  }
+  if (args[0] === "endturn") {
+    const current = game.GetCurrentPlayerState();
+    const pID = args[1] !== undefined && args[1] !== "" ? Number(args[1]) : current.pID;
+    const target = game.playerState.GetValue(pID);
+    if (!Number.isFinite(pID) || !target || !target.alive) {
+      print("Usage: monopolis_debug endturn [pID]");
+      return;
+    }
+    game.net.SetTableValue("misc", "current_turn", { type: "endturn", pID: target.pID, rolls: current.turnState.rolls });
+    print("endturn", target.pID);
+    return;
+  }
+  if (args[0] === "revive") {
+    const pID = Number(args[1]);
+    const target = Number.isFinite(pID) ? game.playerState.GetValue(pID) : undefined;
+    if (!target) {
+      print("Usage: monopolis_debug revive <pID>");
+      return;
+    }
+    target.alive = true;
+    if (target.money <= 0) target.money = 1500;
+    target.location = 0;
+    target.jailed = 0;
+    delete target.pendingBuildings;
+    game.SavePlayer(target);
+    print("revive", pID);
+    return;
+  }
+  if (args[0] === "pending") {
+    const pID = Number(args[1]);
+    const houses = Number(args[2]);
+    const hotels = args[3] !== undefined && args[3] !== "" ? Number(args[3]) : 0;
+    const target = game.playerState.GetValue(pID);
+    if (!Number.isFinite(pID) || !target || !Number.isInteger(houses) || !Number.isInteger(hotels) || houses < 0 || hotels < 0) {
+      print("Usage: monopolis_debug pending <pID> <houses> <hotels>");
+      return;
+    }
+    if (houses === 0 && hotels === 0) delete target.pendingBuildings;
+    else target.pendingBuildings = { houses, hotels };
+    game.SavePlayer(target);
+    print("pending", pID, houses, hotels);
     return;
   }
 }
@@ -902,7 +969,11 @@ function debugQueue(game: DebugHost, _player: Player, args: string[]): void {
             : enqueueTask(game.net, parsed.task, resume);
         print(sub, parsed.task.type, parsed.task.id, "count", q.tasks.length, "resume", q.resume?.mode ?? "(none)");
         if (q.tasks[0] && q.tasks[0].id === parsed.task.id && parsed.task.type === "auction") {
-            game.OpenAuctionTable(parsed.task.property, parsed.task.firstBidder);
+            if (parsed.task.building) {
+                game.OpenAuctionTable({ kind: "building", building: parsed.task.building, property: parsed.task.property }, parsed.task.firstBidder);
+            } else if (parsed.task.property) {
+                game.OpenAuctionTable({ kind: "property", property: parsed.task.property }, parsed.task.firstBidder);
+            }
         }
         return;
     }

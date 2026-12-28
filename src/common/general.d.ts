@@ -336,7 +336,10 @@ type AuctionLogEntry =
     | { type: "bankrupt"; pID: PlayerID };
 
 interface AuctionState {
-    property: PurchasableTiles,
+    /** Title on the block. On a building auction, the lot the buyer was building on. */
+    property?: PurchasableTiles,
+    /** Last house or hotel from the supply. Absent for a title auction. */
+    building?: "house" | "hotel",
     current_bid: number,
     current_bidder: PlayerID,
     current_owner: PlayerID,
@@ -369,8 +372,11 @@ type QueueTask =
 interface AuctionTask {
     id: string;
     type: "auction";
-    property: PurchasableTiles;
-    /** Decliner on an unowned landing; next alive after the bankrupt / leaver on a bank-bankruptcy auction. */
+    /** Title auction. On a building auction, the lot the buyer was building on. */
+    property?: PurchasableTiles;
+    /** Building auction: the last house or hotel in the supply. */
+    building?: "house" | "hotel";
+    /** Decliner on an unowned landing; the buyer who hit the last building; next alive after the bankrupt / leaver on a bank-bankruptcy auction. */
     firstBidder: PlayerID;
 }
 
@@ -433,6 +439,11 @@ interface PlayerState {
     jailed: number;
     /** Get Out of Jail Free cards this player is holding, recorded as the deck each came from. */
     jailCards: Deck[];
+    /**
+     * Houses and hotels won at a supply auction and not yet placed.
+     * Absent when the player holds none.
+     */
+    pendingBuildings?: { houses: number; hotels: number };
     alive: boolean;
     heroId: number;
 }

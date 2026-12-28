@@ -222,6 +222,8 @@ let latestPlayerStates: PanoramaPlayerState = {};
 let latestUiState: UIState = { type: "n/a" };
 let latestTaskQueue: TaskQueueState = { tasks: [] };
 let latestSession: SessionView | undefined = undefined;
+let latestAuction: AuctionState | undefined = undefined;
+let latestHousingMarket: { houses: number; hotels: number } | undefined;
 
 Modlock.route("property_ownership", (ownership: Record<PurchasableTiles, PropertyOwnership>) => {
     if (!ownership) return;
@@ -229,6 +231,7 @@ Modlock.route("property_ownership", (ownership: Record<PurchasableTiles, Propert
         OnPropertyChanged(key as PurchasableTiles, property, ownership);
     }
     RefreshTradeGroupLocks();
+    refreshHousingMarket();
     // A landing's outcome (buy / rent / roll / nothing owed) follows the owner, so re-render it.
     if (latestTurnState?.type === "landed") {
         renderTurn(latestTurnState);
@@ -241,8 +244,6 @@ Modlock.route("property_ownership", (ownership: Record<PurchasableTiles, Propert
 function readOwnership(): OwnershipMap {
     return (ReadRoute("property_ownership") as OwnershipMap | undefined) ?? {};
 }
-
-let latestAuction: AuctionState | undefined = undefined;
 
 function ensureAuctionProperty(property: PurchasableTiles) {
     const showcaseContainer = $("#AuctionPropertyShowcase");
@@ -261,12 +262,49 @@ function ensureAuctionProperty(property: PurchasableTiles) {
     }
 }
 
+function buildingLotName(building: "house" | "hotel"): string {
+    return locale[building === "hotel" ? "auction_building_hotel" : "auction_building_house"];
+}
+
+function hideBuildingPortrait() {
+    const wrap = $("#AuctionBuildingPortrait");
+    if (wrap) {
+        wrap.AddClass("PortraitHidden");
+        wrap.SetAttributeString("shown", "");
+    }
+}
+
+/**
+ * Each building has its own static scene panel in hud.xml with camera and
+ * rotation_entity_name bound as XML attributes, so switching lots only toggles
+ * visibility and hit testing.
+ */
+function showBuildingPortrait(which: "house" | "hotel", serial: number) {
+    const wrap = $("#AuctionBuildingPortrait");
+    if (!wrap) return;
+    wrap.RemoveClass("PortraitHidden");
+    const name = $("#AuctionBuildingName") as LabelPanel;
+    if (name) name.text = buildingLotName(which);
+    const token = serial + ":" + which;
+    const house = $("#BuildingPortraitHouse");
+    const hotel = $("#BuildingPortraitHotel");
+    if (house) {
+        house.SetHasClass("Hidden", which !== "house");
+        (house as any).hittest = which === "house";
+    }
+    if (hotel) {
+        hotel.SetHasClass("Hidden", which !== "hotel");
+        (hotel as any).hittest = which === "hotel";
+    }
+    wrap.SetAttributeString("shown", token);
+}
+
 Modlock.route("auction", (auction: AuctionState) => {
     $.Msg("Auction| ", auction);
     if (!auction) return;
     latestAuction = auction;
 
-    if (auction.property) {
+    if (auction.property && !auction.building) {
         ensureAuctionProperty(auction.property);
     }
     $.Schedule(0, refreshCaps);
@@ -305,6 +343,13 @@ function tileGroupClass(tile: PurchasableTiles): string {
 function tileListPrice(tile: PurchasableTiles): number {
     const def = TilesObj[tile] as PropertyDefinition | RailroadDefinition | UtilityDefinition | undefined;
     return def && "purchasePrice" in def ? def.purchasePrice : 0;
+}
+
+/** A building auction lists the house or hotel price of the lot the buyer was building on. */
+function buildingListPrice(property: PurchasableTiles | undefined): number {
+    if (!property) return 0;
+    const def = TilesObj[property] as PropertyDefinition | undefined;
+    return def && def.type === "property" ? def.housePrice : 0;
 }
 
 /** Each bid adds its increment to the running ask, so a seat's standing bid is the running total after its latest entry. */
@@ -372,6 +417,9 @@ function auctionSeatIds(auction: AuctionState): number[] {
 /** The auction table matching the head task, or undefined while the next table has not arrived yet. */
 function currentAuctionFor(task: QueueTask | undefined): AuctionState | undefined {
     if (!task || task.type !== "auction" || !latestAuction) return undefined;
+    if (latestAuction.building || task.building) {
+        return latestAuction.building === task.building ? latestAuction : undefined;
+    }
     if (latestAuction.property !== task.property) return undefined;
     return latestAuction;
 }
@@ -396,19 +444,30 @@ function renderAuction() {
     screen.SetHasClass("Finalized", !!result);
     screen.SetHasClass("Sold", !!result && result.type === "sold");
     screen.SetHasClass("NoSale", !!result && result.type === "no_sale");
+    const buildingLot = !!auction && !!auction.building;
+    root.SetHasClass("AuctionBuilding", buildingLot);
+    root.SetHasClass("AuctionHouse", !!auction && auction.building === "house");
+    root.SetHasClass("AuctionHotel", !!auction && auction.building === "hotel");
+    screen.SetHasClass("BuildingLot", buildingLot);
+    if (!buildingLot) hideBuildingPortrait();
     if (!task || task.type !== "auction" || !auction) return;
 
     // A new table (next queued title, or the same title re-opened) rebuilds the seats so bars grow from 0px again.
     const serial = auction.serial ?? 0;
-    const tableKey = `${serial}:${auction.property}`;
+    const lotKey = auction.building ? `building:${auction.building}` : `property:${auction.property ?? ""}`;
+    const tableKey = `${serial}:${lotKey}`;
     if (screen.GetAttributeString("auctiontable", "") !== tableKey) {
         screen.SetAttributeString("auctiontable", tableKey);
         $("#AuctionSeats").RemoveAndDeleteChildren();
     }
 
     const property = auction.property;
-    const propertyName = locale[`tile_${property}`] ?? property;
-    const listPrice = tileListPrice(property);
+    const propertyName = auction.building
+        ? buildingLotName(auction.building)
+        : (property ? (locale[`tile_${property}`] ?? property) : "");
+    const listPrice = auction.building
+        ? buildingListPrice(property)
+        : (property ? tileListPrice(property) : 0);
     const ask = auction.current_bid;
     const owner = auction.current_owner;
     const tops = auctionSeatTops(auction);
@@ -417,7 +476,11 @@ function renderAuction() {
     const scale = auctionScale(ask, listPrice, lowestBid);
     const seats = auctionSeatIds(auction);
 
-    guarded("property", () => ensureAuctionProperty(property));
+    if (auction.building) {
+        guarded("portrait", () => showBuildingPortrait(auction.building!, serial));
+    } else if (property) {
+        guarded("property", () => ensureAuctionProperty(property));
+    }
     guarded("head", () => renderAuctionHead(auction, propertyName));
     guarded("lot", () => renderAuctionLot(auction));
     guarded("queue", () => renderAuctionQueue());
@@ -513,7 +576,18 @@ function renderAuctionLot(auction: AuctionState) {
     ($("#AuctionLotBadgeLabel") as LabelPanel).text = locale[
         !result ? "auction_lot_badge_open" : (result.type === "sold" ? "auction_lot_badge_sold" : "auction_lot_badge_unsold")
     ];
-    const def = TilesObj[auction.property] as PropertyDefinition | RailroadDefinition | UtilityDefinition | undefined;
+    if (auction.building) {
+        const rows = $("#AuctionSetRows");
+        const title = $("#AuctionSetTitle") as LabelPanel;
+        if (rows) {
+            rows.RemoveAndDeleteChildren();
+            rows.SetAttributeString("titles", "");
+        }
+        if (title) title.text = "";
+        return;
+    }
+    const property = auction.property;
+    const def = property ? TilesObj[property] as PropertyDefinition | RailroadDefinition | UtilityDefinition | undefined : undefined;
     const rows = $("#AuctionSetRows");
     const title = $("#AuctionSetTitle") as LabelPanel;
     if (!def || (def.type !== "property" && def.type !== "railroad" && def.type !== "utility")) {
@@ -521,13 +595,14 @@ function renderAuctionLot(auction: AuctionState) {
         title.text = "";
         return;
     }
-    const group = tileGroupClass(auction.property);
+    if (!property) return;
+    const group = tileGroupClass(property);
     title.text = locale["auction_set_title"].replaceAll("{s:group}", AUCTION_GROUP_NAMES[group] ?? group);
     const ownership = ReadRoute("property_ownership") as Record<PurchasableTiles, PropertyOwnership>;
     const info = getColourGroupInfo(def, -1, (id) => ownership[id] ?? { owner: -1, houseCount: 0 });
     const queued = new Set<string>();
     for (const t of (latestTaskQueue.tasks ?? []).slice(1)) {
-        if (t.type === "auction") queued.add(t.property);
+        if (t.type === "auction" && t.property) queued.add(t.property);
     }
     const wanted = info.titles.map((t) => t.id as string);
     if (rows.GetAttributeString("titles", "") !== wanted.join(",")) {
@@ -547,7 +622,7 @@ function renderAuctionLot(auction: AuctionState) {
         (row.FindChildTraverse("SetName") as LabelPanel).text = locale[`tile_${id}`] ?? id;
         const ownerLabel = row.FindChildTraverse("PlayerName") as LabelPanel;
         const status = row.FindChildTraverse("SetStatus") as LabelPanel;
-        const isLot = id === auction.property;
+        const isLot = id === property;
         row.SetHasClass("Lot", isLot && !result);
         let ownerPID = -1;
         let statusText = "";
@@ -599,9 +674,12 @@ function renderAuctionQueue() {
         const chip = $.CreatePanel("Panel", chips, `QueueChip_${t.id}`);
         chip.BLoadLayoutSnippet("AuctionQueueChip");
         for (const child of chip.Children()) {
-            if (child.BHasClass("AuctionSwatch")) child.AddClass(tileGroupClass(t.property));
+            if (child.BHasClass("AuctionSwatch") && t.property) child.AddClass(tileGroupClass(t.property));
         }
-        (chip.FindChildTraverse("ChipName") as LabelPanel).text = locale[`tile_${t.property}`] ?? t.property;
+        const chipName = t.building
+            ? buildingLotName(t.building)
+            : (t.property ? (locale[`tile_${t.property}`] ?? t.property) : "");
+        (chip.FindChildTraverse("ChipName") as LabelPanel).text = chipName;
     }
 }
 
@@ -706,6 +784,17 @@ function renderAuctionBanner(auction: AuctionState, propertyName: string) {
     const result = auction.result;
     if (!result) {
         text.text = "";
+        return;
+    }
+    if (auction.building) {
+        const building = buildingLotName(auction.building);
+        if (result.type === "sold") {
+            text.text = fillName(locale["auction_banner_building_sold"], playerName(result.pID))
+                .replaceAll("{s:building}", building)
+                .replaceAll("{d:amount}", result.amount.toFixed(0));
+        } else {
+            text.text = locale["auction_banner_building_no_sale"].replaceAll("{s:building}", building);
+        }
         return;
     }
     if (result.type === "sold") {
@@ -819,6 +908,7 @@ const CAP_CLASSES = [
     "CanTrade",
     "CanRenovateSell",
     "CanRenovateBuy",
+    "CanPlacePending",
     "CanBankrupt",
     "CanPay",
     "CanEndTurn",
@@ -1103,17 +1193,76 @@ function refreshTaskChrome() {
     }
 
     applyWatchingChrome(watching, spectatorWatching ? locale["spectator_watching"] : fillName(locale["task_ribbon_waiting"], actorName));
-    if (task && task.type === "auction") {
+    if (task && task.type === "auction" && !task.building && !latestAuction?.building) {
         const property = (latestAuction && latestAuction.property) ? latestAuction.property : task.property;
-        guarded("property", () => ensureAuctionProperty(property));
+        if (property) guarded("property", () => ensureAuctionProperty(property));
     }
     guarded("render", renderAuction);
     refreshMortgageDecisionPanel(task, actor);
     guarded("buttons", refreshAuctionBidButtons);
 }
 
+/** The supply banner is for managing buildings, so it stays down until this turn's player owns a title. */
+function turnPlayerOwnsProperty(): boolean {
+    const pID = latestTurnState?.pID;
+    if (pID === undefined) return false;
+    for (const value of Object.values(readOwnership())) {
+        if (value?.owner === pID) return true;
+    }
+    return false;
+}
+
+function refreshHousingMarket(market?: { houses?: number; hotels?: number }) {
+    const label = $("#HousingMarket") as LabelPanel;
+    if (!label) return;
+    if (typeof market?.houses === "number" && typeof market?.hotels === "number") {
+        latestHousingMarket = { houses: market.houses, hotels: market.hotels };
+    }
+    if (latestHousingMarket) {
+        label.text = locale["housing_market"]
+            .replaceAll("{d:houses}", latestHousingMarket.houses.toFixed(0))
+            .replaceAll("{d:hotels}", latestHousingMarket.hotels.toFixed(0));
+    }
+    label.SetHasClass("Hidden", !turnPlayerOwnsProperty());
+}
+
+Modlock.route("housing_market", (market: { houses: number; hotels: number } | undefined) => {
+    refreshHousingMarket(market);
+});
+
+function refreshPendingBuildingsNote() {
+    const root = $.GetContextPanel();
+    const label = $("#PendingBuildingsNote") as LabelPanel;
+    const task = headTask();
+    const actorPID = queueActorId(task, latestAuction);
+    const pID = (task && actorPID !== undefined) ? actorPID : (latestTurnState ? latestTurnState.pID : undefined);
+    const player = pID !== undefined ? latestPlayerStates[pID] : undefined;
+    const houses = player?.pendingBuildings?.houses ?? 0;
+    const hotels = player?.pendingBuildings?.hotels ?? 0;
+    root.SetHasClass("HasPendingHouse", houses > 0);
+    root.SetHasClass("HasPendingHotel", hotels > 0);
+    if (!label) return;
+    if (houses <= 0 && hotels <= 0) {
+        label.text = "";
+        label.AddClass("Hidden");
+        return;
+    }
+    const parts: string[] = [];
+    if (houses === 1) parts.push(locale["pending_house_one"]);
+    else if (houses > 1) parts.push(locale["pending_house_many"].replaceAll("{d:count}", houses.toFixed(0)));
+    if (hotels === 1) parts.push(locale["pending_hotel_one"]);
+    else if (hotels > 1) parts.push(locale["pending_hotel_many"].replaceAll("{d:count}", hotels.toFixed(0)));
+    const what = parts.join(", ");
+    const localPID = localPlayerId();
+    label.text = localPID !== undefined && localPID === pID
+        ? locale["pending_buildings"].replaceAll("{s:what}", what)
+        : fillName(locale["pending_buildings_other"], playerName(pID!)).replaceAll("{s:what}", what);
+    label.RemoveClass("Hidden");
+}
+
 function refreshCaps() {
     const root = $.GetContextPanel();
+    refreshPendingBuildingsNote();
     if (!latestTurnState || !latestTurnState.type) {
         SyncTradeDebtWarning();
         return;
@@ -1149,6 +1298,7 @@ function refreshCaps() {
     root.SetHasClass("CanTrade", caps.trade);
     root.SetHasClass("CanRenovateSell", caps.renovateSell);
     root.SetHasClass("CanRenovateBuy", caps.renovateBuy);
+    root.SetHasClass("CanPlacePending", caps.placePending);
     root.SetHasClass("CanBankrupt", caps.bankrupt);
     root.SetHasClass("CanPay", caps.pay);
     root.SetHasClass("CanEndTurn", caps.endTurn);
@@ -1331,6 +1481,7 @@ function renderTurn(turnState: TurnState) {
     $.GetContextPanel().SwitchClass("turnType", turnState.type);
     $.GetContextPanel().SwitchClass("landing", landing ? `landing_${landing.kind}` : "landing_none");
     $.GetContextPanel().SetHasClass("landing_aux", isAuxResult);
+    refreshHousingMarket();
 
     let currentTurn = $.GetContextPanel().GetAttributeInt("currentturn", -1);
     if (turnState.pID !== currentTurn) {
