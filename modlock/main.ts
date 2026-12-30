@@ -281,6 +281,8 @@ command("monopolis_test_freshmatch", () => {
 command("monopolis_leavepostgame", (player) => session.leavePostgame(player));
 command("monopolis_ready", (player) => { session.setReady(player, true); saveHandoff(); });
 command("monopolis_unready", (player) => { session.setReady(player, false); saveHandoff(); });
+command("monopolis_spectate", (player) => { session.spectate(player); saveHandoff(); });
+command("monopolis_unspectate", (player) => { void session.unspectate(player); saveHandoff(); });
 
 function start(player?: Player) {
   const why = session.startMatch(true);

@@ -217,6 +217,63 @@ try {
     await page.goto(url);
     await page.waitForSelector("#stage [data-id=LobbyCard]", { state: "attached", timeout: 30000 }); // pregame shows lobby.xml, not the HUD
     await sleep(3000); // bots join
+    await page.locator("#stage").screenshot({ path: path.join(SHOTS, "lobby.png") });
+    if (only === "lobby") {
+        const lobbyProblems = await page.evaluate(() => {
+            const text = document.querySelector("#stage")?.innerText ?? "";
+            const problems = [];
+            if (!document.querySelector("#stage [data-id=CuriosityShop]")) problems.push("Curiosity Shop missing");
+            if (!document.querySelector("#stage [data-id=ActiveRuleList]")) problems.push("Active House Rules missing");
+            if (!text.includes("ACTIVE HOUSE RULES") && !text.includes("Active House Rules")) problems.push("active rules heading missing");
+            if (text.includes("STARTING CASH") || text.includes("Starting Cash")) problems.push("starting cash still shown");
+            if (/\bBOTS\b/.test(text) || text.includes("COUNTDOWN")) problems.push("bots or countdown still shown");
+            if (text.includes("hl_monopolis")) problems.push("map name leaked into the lobby");
+            if (!text.includes("Free Parking Jackpot")) problems.push("Free Parking Jackpot tile missing");
+            if (!text.includes("Trade Must Cover Debt")) problems.push("Trade Must Cover Debt tile missing");
+            if (text.includes("Random Ownership")) problems.push("Random Ownership still listed");
+            if (text.includes("Opening Auction")) problems.push("Opening Auction still listed");
+            if (text.includes("Last-Building Auctions")) problems.push("Last-Building Auctions still listed");
+            if (!text.includes("SPECTATE")) problems.push("SPECTATE button missing");
+            if (text.includes("UNSPECTATE")) problems.push("UNSPECTATE showed while seated");
+            return problems;
+        });
+        const pageErrorText = pageErrors.join(" | ");
+        if (pageErrorText) lobbyProblems.push(`page errors: ${pageErrorText}`);
+        if (lobbyProblems.length) {
+            const lobbyText = await page.evaluate(() => (document.querySelector("#stage")?.innerText ?? "").slice(0, 800));
+            lobbyProblems.push(`text=${JSON.stringify(lobbyText)}`);
+        }
+        if (lobbyProblems.length) {
+            console.log(`FAIL lobby: ${lobbyProblems.join("; ")}`);
+            failed.push("lobby");
+        } else {
+            console.log("PASS lobby");
+            passed++;
+        }
+        await page.locator("#stage [data-id=TabEconomy]").click({ force: true });
+        await sleep(500);
+        await page.locator("#stage").screenshot({ path: path.join(SHOTS, "lobby-economy.png") });
+        const catProblems = await page.evaluate(() => {
+            const cat = document.querySelector("#stage [data-id=CategoryView]");
+            const text = cat?.innerText ?? "";
+            const problems = [];
+            if (!cat || cat.classList.contains("Hidden")) problems.push("Economy catalog stayed hidden");
+            if (!text.includes("HOUSE ECONOMY")) problems.push("Economy masthead missing");
+            if (!text.includes("TIER 4")) problems.push("Experts Only tier missing");
+            return problems;
+        });
+        if (catProblems.length) {
+            console.log(`FAIL lobby-economy: ${catProblems.join("; ")}`);
+            failed.push("lobby-economy");
+        } else {
+            console.log("PASS lobby-economy");
+            passed++;
+        }
+        await browser.close();
+        await dev.stop();
+        console.log(`ui: ${passed} passed, ${failed.length} failed`);
+        process.exit(failed.length ? 1 : 0);
+    }
     dev.send("/monopolis_ready");
     const live = await until(async () => mismatches({ turn: "start" }, await snapshot()), 30000);
     if (live.length) throw new Error(`match did not start: ${live.join("; ")}`);

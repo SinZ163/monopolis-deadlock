@@ -12,11 +12,11 @@ type IntSpec = { readonly kind: "int"; readonly default: number; readonly help: 
 
 const SPEC = {
     tools:              { kind: "bool", default: false, help: "Any player can act for whoever's turn/bid/trade it is" },
-    randomOwnership:    { kind: "bool", default: false, help: "Randomise property ownership at StartGame" },
-    startAuction:       { kind: "bool", default: false, help: "Skip the first roll and auction a random unowned property" },
+    randomOwnership:    { kind: "bool", default: false, help: "Dev/test: randomise property ownership at StartGame" },
+    startAuction:       { kind: "bool", default: false, help: "Dev/test: skip the first roll and auction a random unowned property" },
     tradeAutoConfirm:   { kind: "bool", default: false, help: "A trade 'confirm' accepts for every participant" },
-    tradeMustCoverDebt: { kind: "bool", default: false, help: "House rule: a trade must leave an in-debt player able to pay what they owe" },
-    freeParking:        { kind: "bool", default: false, help: "House rule: Free Parking opens with 500, and taxes, jail fines, repairs, and bank card fees gather there" },
+    tradeMustCoverDebt: { kind: "bool", default: false, help: "Dev/test: a trade must leave an in-debt player able to pay what they owe" },
+    freeParking:        { kind: "bool", default: false, help: "Dev/test: Free Parking opens with 500, and taxes, jail fines, repairs, and bank card fees gather there" },
     bots:               { kind: "int",  default: 0,     help: "Bots to spawn when the world loads" },
     readyCountdown:     { kind: "int",  default: 5,     help: "Seconds after everyone in the lobby is ready before the match starts (0 = at once)" },
     autoStart:          { kind: "bool", default: false, help: "Whether to auto start the game on load" },
@@ -78,6 +78,17 @@ export function toolsEverEnabled(): boolean {
 export function flag<K extends FlagName>(name: K): FlagValue<K> {
     if (!started) console.log(`flags: "${name}" read before onStart, using the default`);
     return values[name];
+}
+
+/** True when `name` is a flag in this build. In-flight house rules stay placeholders until their flag lands. */
+export function flagExists(name: string): name is FlagName {
+    return Object.prototype.hasOwnProperty.call(SPEC, name);
+}
+
+/** Bool/int value of a flag by string name, or undefined when this build has no such flag. */
+export function flagValue(name: string): boolean | number | undefined {
+    if (!flagExists(name)) return undefined;
+    return flag(name);
 }
 
 function splitArg(arg: string): { key: string; raw: string | undefined } {

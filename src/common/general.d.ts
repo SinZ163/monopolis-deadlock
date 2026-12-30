@@ -471,6 +471,40 @@ interface SessionViewPlayer {
     matchId: number;
 }
 
+type HouseRuleCategory = "economy" | "specials" | "board";
+type HouseRuleTier = 1 | 2 | 3 | 4;
+
+/** Catalog entry for the Curiosity Shop. Unimplemented tiles stay placeholders. */
+interface HouseRuleDef {
+    id: string;
+    name: string;
+    category: HouseRuleCategory;
+    tier: HouseRuleTier;
+    /** True when this build actually runs the rule. Independent of dev flags. */
+    implemented?: boolean;
+    glyph: string;
+    blurb: string;
+    /** Shown on the tile and in Active House Rules when the rule is on. */
+    value?: string;
+    stats?: { label: string; value: string }[];
+}
+
+declare const MonopolisHouseRules: {
+    HOUSE_RULES: HouseRuleDef[];
+    HOUSE_RULE_PRESETS: Record<string, readonly string[]>;
+    HOUSE_RULE_PRESET_LABEL: Record<string, string>;
+    HOUSE_RULE_CATEGORY_LABEL: Record<HouseRuleCategory, string>;
+    HOUSE_RULE_TIER_LABEL: Record<HouseRuleTier, string>;
+    houseRuleById(id: string): HouseRuleDef | undefined;
+    houseRulesIn(category: HouseRuleCategory, tier?: HouseRuleTier): HouseRuleDef[];
+    matchingHousePreset(onIds: readonly string[]): string;
+};
+
+interface HouseRuleState {
+    on: boolean;
+    live: boolean;
+}
+
 /** The per-player "session" route: the lobby as this player sees it. */
 interface SessionView {
     /** hasHero is false until a hero is picked; the server refuses "ready" until then. */
@@ -487,4 +521,10 @@ interface SessionView {
     /** Humans still on a podium. */
     postgameCount: number;
     lastResult?: { matchId: number; winnerName: string; winnerHero: string };
+    /** First present human, by slot. Empty when the lobby has no humans. */
+    hostKey: string;
+    youAreHost: boolean;
+    /** Lobby or frozen match house-rule state keyed by id. Placeholders are live:false. */
+    houseRules: Record<string, HouseRuleState>;
+    housePreset: string;
 }

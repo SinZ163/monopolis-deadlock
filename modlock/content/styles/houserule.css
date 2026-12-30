@@ -1,0 +1,113 @@
+#Contents {
+    width: 360px;
+    height: fit-children;
+    overflow: noclip;
+    background-color: none;
+    padding: 0px;
+    border: 0px;
+}
+.Hidden {
+    visibility: collapse;
+}
+
+.HouseRuleTooltip {
+    width: 360px;
+    height: fit-children;
+    flow-children: down;
+    opacity-mask: url("s2r://panorama/images/tooltips/items/tooltip_backer_weapon_mask_psd.vtex");
+}
+.HouseRuleTooltip.CatSpecials {
+    opacity-mask: url("s2r://panorama/images/tooltips/items/tooltip_backer_spirit_mask_psd.vtex");
+}
+.HouseRuleTooltip.CatBoard {
+    opacity-mask: url("s2r://panorama/images/tooltips/items/tooltip_backer_vitality_mask_psd.vtex");
+}
+
+.HouseRuleBacker {
+    ignore-parent-flow: true;
+    width: 100%;
+    height: 100%;
+    background-image: url("s2r://panorama/images/tooltips/items/tooltip_backer_weapon_psd.vtex");
+    background-size: 100% 100%;
+}
+.HouseRuleTooltip.CatSpecials .HouseRuleBacker {
+    background-image: url("s2r://panorama/images/tooltips/items/tooltip_backer_spirit_psd.vtex");
+}
+.HouseRuleTooltip.CatBoard .HouseRuleBacker {
+    background-image: url("s2r://panorama/images/tooltips/items/tooltip_backer_vitality_psd.vtex");
+}
+
+.HouseRuleHeader {
+    width: 100%;
+    height: fit-children;
+    padding: 18px 22px 14px;
+    flow-children: down;
+}
+.HouseRuleHeaderBG {
+    ignore-parent-flow: true;
+    margin: -18px -22px;
+    width: 100%;
+    height: 100%;
+    background-image: url("s2r://panorama/images/shop/catalog/catalog_tooltip_header_weapon_psd.vtex");
+    background-size: 100% 100%;
+}
+.HouseRuleTooltip.CatSpecials .HouseRuleHeaderBG {
+    background-image: url("s2r://panorama/images/shop/catalog/catalog_tooltip_header_spirit_psd.vtex");
+}
+.HouseRuleTooltip.CatBoard .HouseRuleHeaderBG {
+    background-image: url("s2r://panorama/images/shop/catalog/catalog_tooltip_header_vitality_psd.vtex");
+}
+
+.HouseRuleName {
+    width: 100%;
+    font-family: oracle;
+    font-weight: bold;
+    font-size: 28px;
+    color: #FFEFD7;
+    text-shadow: 2px 2px 0px #00000030;
+}
+.HouseRuleSub {
+    width: 100%;
+    font-family: block;
+    font-size: 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD7cc;
+    margin-top: 4px;
+}
+
+.HouseRuleStats {
+    flow-children: right;
+    width: 100%;
+    padding: 8px 22px;
+}
+.HouseRuleStat {
+    flow-children: down;
+    width: fill-parent-flow(1.0);
+}
+.HouseRuleStatKey {
+    font-family: block;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #FFEFD799;
+}
+.HouseRuleStatVal {
+    font-family: oracle;
+    font-size: 16px;
+    color: #FFEFD7;
+}
+
+.HouseRuleBlurb {
+    width: 100%;
+    padding: 8px 22px 6px;
+    font-size: 16px;
+    color: #FFEFD7;
+}
+.HouseRuleHint {
+    width: 100%;
+    padding: 4px 22px 18px;
+    font-family: oracle;
+    font-size: 14px;
+    color: #FFEFD7aa;
+}

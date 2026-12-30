@@ -1360,3 +1360,163 @@ declare var MonopolisCommon: {
     buildingSupplyAction: typeof buildingSupplyAction;
 };
 globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot, buildingSupplyAction };
+// Curiosity Shop catalog. `implemented` marks rules this build actually runs. Placeholders must not
+// invent gameplay. House rules are lobby state, not flags.
+(() => {
+
+const HOUSE_RULES: HouseRuleDef[] = [
+    // Economy
+    { id: "freeParking", name: "Free Parking Jackpot", category: "economy", tier: 1, implemented: true, glyph: "P",
+      blurb: "Landing on Free Parking collects the jackpot pot. Taxes and fines paid to the Bank are added to the pot.",
+      value: "Seed $500", stats: [{ label: "Seed", value: "$500" }, { label: "Pot grows from", value: "Taxes & fines" }] },
+    { id: "doubleOnGo", name: "Double on GO", category: "economy", tier: 1, glyph: "GO",
+      blurb: "Placeholder. Double salary for landing on GO is not in this build.", value: "$400" },
+    { id: "tradeMustCoverDebt", name: "Trade Must Cover Debt", category: "economy", tier: 1, implemented: true, glyph: "=",
+      blurb: "A trade must leave an in-debt player able to pay what they owe. Confirm and Accept stay refused until it does.",
+      stats: [{ label: "Applies to", value: "Trades" }, { label: "Enforced", value: "On confirm" }] },
+    { id: "noRentInJail", name: "No Rent in Jail", category: "economy", tier: 1, glyph: "||",
+      blurb: "Placeholder. Skipping rent while jailed is not in this build." },
+    { id: "salaryBonus", name: "Salary Bonus", category: "economy", tier: 1, glyph: "+",
+      blurb: "Placeholder. Extra salary is not in this build.", value: "+$200" },
+    { id: "bankInterest", name: "Bank Interest", category: "economy", tier: 1, glyph: "%",
+      blurb: "Placeholder. Interest on cash is not in this build.", value: "5%" },
+    { id: "highRollerPurse", name: "High Roller Purse", category: "economy", tier: 2, glyph: "$",
+      blurb: "Placeholder. A larger starting purse is not in this build.", value: "$2,500" },
+    { id: "luxuryTaxRebate", name: "Luxury Tax Rebate", category: "economy", tier: 2, glyph: "=",
+      blurb: "Placeholder. Luxury tax rebates are not in this build." },
+    { id: "mortgageGrace", name: "Mortgage Grace", category: "economy", tier: 2, glyph: "H",
+      blurb: "Placeholder. Mortgage grace periods are not in this build." },
+    { id: "communityChestPlus", name: "Community Chest Plus", category: "economy", tier: 2, glyph: "#",
+      blurb: "Placeholder. Extra Community Chest cards are not in this build." },
+    { id: "chanceWindfall", name: "Chance Windfall", category: "economy", tier: 2, glyph: "*",
+      blurb: "Placeholder. Extra Chance payouts are not in this build." },
+    { id: "loanShark", name: "Loan Shark", category: "economy", tier: 3, glyph: "!",
+      blurb: "Placeholder. Player loans are not in this build." },
+    { id: "propertyTaxHike", name: "Property Tax Hike", category: "economy", tier: 3, glyph: "^",
+      blurb: "Placeholder. Raised property tax is not in this build.", value: "+10%" },
+    { id: "bailBondMarket", name: "Bail Bond Market", category: "economy", tier: 3, glyph: "K",
+      blurb: "Placeholder. Trading bail is not in this build." },
+    { id: "bankRun", name: "Bank Run", category: "economy", tier: 3, glyph: "#",
+      blurb: "Placeholder. Bank-run rules are not in this build." },
+    { id: "debtSpiral", name: "Debt Spiral", category: "economy", tier: 3, glyph: "@",
+      blurb: "Placeholder. Escalating debt is not in this build." },
+    { id: "foreclosureFrenzy", name: "Foreclosure Frenzy", category: "economy", tier: 3, glyph: "H",
+      blurb: "Placeholder. Forced foreclosure is not in this build." },
+    { id: "noDebtMercy", name: "No Debt Mercy", category: "economy", tier: 4, glyph: "X",
+      blurb: "Placeholder. Hard bankruptcy is not in this build." },
+    { id: "inflationSpiral", name: "Inflation Spiral", category: "economy", tier: 4, glyph: "!",
+      blurb: "Placeholder. Rising prices are not in this build.", value: "+10%" },
+    { id: "winnerTakesAll", name: "Winner Takes All", category: "economy", tier: 4, glyph: "W",
+      blurb: "Placeholder. Winner-takes-all payouts are not in this build." },
+    { id: "cashlessEconomy", name: "Cashless Economy", category: "economy", tier: 4, glyph: "O",
+      blurb: "Placeholder. A cashless bank is not in this build." },
+    { id: "hostileLiquidation", name: "Hostile Liquidation", category: "economy", tier: 4, glyph: "!",
+      blurb: "Placeholder. Forced liquidation is not in this build." },
+
+    // Specials
+    { id: "chaosDecks", name: "Chaos Decks", category: "specials", tier: 1, glyph: "=",
+      blurb: "Placeholder. Alternate Chance and Community Chest decks are not in this build." },
+    { id: "cursedAlleyTax", name: "Cursed Alley Tax", category: "specials", tier: 1, glyph: "~",
+      blurb: "Placeholder. Extra alley taxes are not in this build." },
+    { id: "mysteryTokens", name: "Mystery Tokens", category: "specials", tier: 1, glyph: "?",
+      blurb: "Placeholder. Board tokens are not in this build." },
+    { id: "suddenDeath", name: "Sudden Death", category: "specials", tier: 2, glyph: "O",
+      blurb: "Placeholder. A match clock is not in this build.", value: "45 min" },
+    { id: "fortunesWheel", name: "Fortune's Wheel", category: "specials", tier: 2, glyph: "★",
+      blurb: "Placeholder. Fortune's Wheel is not in this build." },
+    { id: "midnightCurfew", name: "Midnight Curfew", category: "specials", tier: 2, glyph: ")",
+      blurb: "Placeholder. Curfew rules are not in this build." },
+    { id: "hauntedHouses", name: "Haunted Houses", category: "specials", tier: 2, glyph: "H",
+      blurb: "Placeholder. Haunted houses are not in this build." },
+    { id: "chairmanRoundRobin", name: "Chairman Round-Robin", category: "specials", tier: 3, glyph: "W",
+      blurb: "Placeholder. Rotating chairman powers are not in this build." },
+    { id: "rentRoulette", name: "Rent Roulette", category: "specials", tier: 3, glyph: "@",
+      blurb: "Placeholder. Randomised rent is not in this build." },
+    { id: "hostileBuyout", name: "Hostile Buyout", category: "specials", tier: 4, glyph: "~",
+      blurb: "Placeholder. Hostile buyouts are not in this build." },
+    { id: "totalEclipse", name: "Total Eclipse", category: "specials", tier: 4, glyph: ")",
+      blurb: "Placeholder. Eclipse rules are not in this build." },
+
+    // Board & Pace
+    { id: "speedDie", name: "Speed Die", category: "board", tier: 1, glyph: "5",
+      blurb: "Placeholder. The Speed Die is not in this build." },
+    { id: "snakeEyesBonus", name: "Snake Eyes Bonus", category: "board", tier: 1, glyph: "★",
+      blurb: "Placeholder. A snake-eyes payout is not in this build.", value: "+$500" },
+    { id: "railroadWarp", name: "Railroad Warp", category: "board", tier: 1, glyph: "#",
+      blurb: "Placeholder. Railroad warps are not in this build." },
+    { id: "jailbreak", name: "Jailbreak", category: "board", tier: 2, glyph: "K",
+      blurb: "Placeholder. Jailbreak is not in this build." },
+    { id: "doublesSprint", name: "Doubles Sprint", category: "board", tier: 2, glyph: ">>",
+      blurb: "Placeholder. Extra doubles movement is not in this build." },
+    { id: "boardPatrol", name: "Board Patrol", category: "board", tier: 2, glyph: "@",
+      blurb: "Placeholder. Board patrol is not in this build." },
+    { id: "goDirectlyExpress", name: "Go Directly Express", category: "board", tier: 2, glyph: ">",
+      blurb: "Placeholder. Express movement is not in this build." },
+    { id: "horseAndCarriage", name: "Horse & Carriage", category: "board", tier: 3, glyph: "N",
+      blurb: "Placeholder. Carriage movement is not in this build." },
+    { id: "shortTimer", name: "Short Timer", category: "board", tier: 3, glyph: "O",
+      blurb: "Placeholder. A short turn timer is not in this build.", value: "20 min" },
+    { id: "finishLineFlags", name: "Finish Line Flags", category: "board", tier: 3, glyph: "F",
+      blurb: "Placeholder. Finish-line flags are not in this build." },
+    { id: "auctionEverything", name: "Auction Everything", category: "board", tier: 4, glyph: "A",
+      blurb: "Placeholder. Auctioning every unowned title is not in this build." },
+    { id: "threeDiceChaos", name: "3-Dice Chaos", category: "board", tier: 4, glyph: "5",
+      blurb: "Placeholder. Three-dice movement is not in this build." },
+];
+
+const HOUSE_RULE_PRESETS: Record<string, readonly string[]> = {
+    classic: [],
+    speed: [],
+    strict: ["tradeMustCoverDebt"],
+};
+
+const HOUSE_RULE_PRESET_LABEL: Record<string, string> = {
+    classic: "Classic",
+    speed: "Speed Monopolis",
+    strict: "Strict Trades",
+    custom: "Custom",
+};
+
+const HOUSE_RULE_CATEGORY_LABEL: Record<HouseRuleCategory, string> = {
+    economy: "Economy",
+    specials: "Specials",
+    board: "Board & Pace",
+};
+
+const HOUSE_RULE_TIER_LABEL: Record<HouseRuleTier, string> = {
+    1: "Tier 1 · Core",
+    2: "Tier 2 · House",
+    3: "Tier 3 · Wild",
+    4: "Tier 4 · Experts Only",
+};
+
+function houseRuleById(id: string): HouseRuleDef | undefined {
+    for (const rule of HOUSE_RULES) if (rule.id === id) return rule;
+    return undefined;
+}
+
+function houseRulesIn(category: HouseRuleCategory, tier?: HouseRuleTier): HouseRuleDef[] {
+    return HOUSE_RULES.filter(rule => rule.category === category && (tier === undefined || rule.tier === tier));
+}
+
+function matchingHousePreset(onIds: readonly string[]): string {
+    const liveOn = onIds.slice().sort().join(",");
+    for (const name of Object.keys(HOUSE_RULE_PRESETS)) {
+        const want = HOUSE_RULE_PRESETS[name].slice().sort().join(",");
+        if (want === liveOn) return name;
+    }
+    return "custom";
+}
+
+(globalThis as any).MonopolisHouseRules = {
+    HOUSE_RULES,
+    HOUSE_RULE_PRESETS,
+    HOUSE_RULE_PRESET_LABEL,
+    HOUSE_RULE_CATEGORY_LABEL,
+    HOUSE_RULE_TIER_LABEL,
+    houseRuleById,
+    houseRulesIn,
+    matchingHousePreset,
+};
+
+})();

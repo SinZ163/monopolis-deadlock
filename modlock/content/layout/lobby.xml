@@ -1,6 +1,7 @@
 <root>
     <styles>
         <include src="s2r://panorama/styles/citadel_base_styles.vcss" />
+        <include src="file://{resources}/styles/{addon}/hero-portrait-gradients.css" />
         <include src="file://{resources}/styles/{addon}/bottombar.css" />
         <include src="file://{resources}/styles/{addon}/lobby.css" />
     </styles>
@@ -9,18 +10,233 @@
         <include src="file://{resources}/scripts/{addon}/common/common.js" />
         <include src="file://{resources}/scripts/{addon}/panorama/lobby.js" />
     </scripts>
+    <snippets>
+        <snippet name="LobbyPlayerRow">
+            <Panel class="LobbySnippetFill">
+                <Panel class="PlayerCardBackground" hittest="false" />
+                <Panel class="HeroImageContainer" hittest="false">
+                    <CitadelHeroImage id="HeroImage" class="LobbyHeroImage" heroimagestyle="vertical" hittest="false" />
+                    <Panel id="Placeholder" class="LobbyHeroPlaceholder">
+                        <Panel class="LobbyHeroSilhouette" hittest="false" />
+                        <Label class="LobbyHeroQuestion" text="?" hittest="false" />
+                    </Panel>
+                </Panel>
+                <Label id="PlayerName" class="LobbyPlayerName" />
+                <Label id="PlayerStatus" class="LobbyPlayerStatus" />
+            </Panel>
+        </snippet>
+        <snippet name="LobbyActiveRule">
+            <Panel class="LobbySnippetFill">
+                <Label id="RuleGlyph" class="ActiveRuleGlyph" hittest="false" />
+                <Label id="RuleName" class="ActiveRuleName" hittest="false" />
+                <Label id="RuleValue" class="ActiveRuleValue Hidden" hittest="false" />
+            </Panel>
+        </snippet>
+        <snippet name="LobbyRuleTile">
+            <Panel class="LobbySnippetFill">
+                <Panel class="RuleTileArt" hittest="false">
+                    <Label id="TileGlyph" class="RuleTileGlyph" hittest="false" />
+                    <Label id="TileValue" class="RuleTileValue Hidden" hittest="false" />
+                    <Label id="TileCheck" class="RuleTileCheck Hidden" text="✓" hittest="false" />
+                </Panel>
+                <Label id="TileName" class="RuleTileName" hittest="false" />
+            </Panel>
+        </snippet>
+    </snippets>
+    <!-- Shown in place of hud.xml while the player is in pregame (modlock/hud.tsx). The live board stays visible. -->
     <Panel id="LobbyRoot" class="LobbyRoot" hittest="false">
-        <Panel id="LobbyCard">
-            <Label id="LobbyTitle" text="Monopolis" />
-            <Label id="LobbyStatus" text="Waiting for everyone to ready up" />
-            <Label id="LobbyPostgamePill" class="Hidden" />
-            <Label id="LobbyLastResult" class="Hidden" />
-            <Panel id="LobbyPlayers" />
-            <Panel id="ReadyButton" class="ButtonContainer green">
-                <Button class="Choice" onactivate="ToggleReady()">
-                    <Label id="ReadyLabel" text="Ready" />
-                </Button>
+        <Panel id="LobbyBanner" class="LobbyBanner Hidden" hittest="false">
+            <Label id="LobbyPostgamePill" class="LobbyPostgamePill Hidden" />
+            <Panel id="LobbyBannerSep" class="LobbyBannerSep Hidden" />
+            <Label id="LobbyLastResult" class="LobbyLastResult Hidden" />
+        </Panel>
+
+        <Panel id="LobbyCard" class="LobbyRail">
+            <Panel class="LobbyRailHead">
+                <Panel class="LobbyRailTitles">
+                    <Label id="LobbyTitle" class="LobbyTitle" text="Monopolis" />
+                    <Label id="LobbyStatus" class="LobbyStatus" text="Waiting for everyone to ready up" />
+                </Panel>
+                <Label id="LobbyCount" class="LobbyCount" text="0 / 0" />
+            </Panel>
+            <Panel id="LobbyPlayers" class="LobbyPlayers" />
+            <Panel class="ActiveBox">
+                <Panel class="ActiveHead">
+                    <Label class="ActiveHeadLabel" text="ACTIVE HOUSE RULES" />
+                    <Label id="ActiveRuleCount" class="ActiveHeadCount" text="0 Active" />
+                </Panel>
+                <Panel id="ActiveRuleList" class="ActiveRuleList" />
+                <Label id="ActiveRuleEmpty" class="ActiveRuleEmpty" text="No house rules equipped" />
+            </Panel>
+            <Panel class="LobbyFoot">
+                <Panel id="ReadyButton" class="LobbyReadyBtn">
+                    <Button class="LobbyReadyHit" onactivate="ToggleReady()">
+                        <Label id="ReadyLabel" text="READY" />
+                    </Button>
+                </Panel>
+                <Panel id="SpectateButton" class="LobbySpectateBtn">
+                    <Button class="LobbySpectateHit" onactivate="ToggleSpectate()">
+                        <Label id="SpectateLabel" text="SPECTATE" />
+                    </Button>
+                </Panel>
+                <Panel id="UnspectateButton" class="LobbyUnspectateBtn Hidden">
+                    <Button class="LobbyUnspectateHit" onactivate="Unspectate()">
+                        <Label id="UnspectateLabel" text="UNSPECTATE" />
+                    </Button>
+                </Panel>
             </Panel>
         </Panel>
+
+        <Panel id="CuriosityShop" class="CuriosityShop">
+            <Panel id="ShopTabs" class="ShopTabs">
+                <Button id="TabAll" class="ShopTab TabAll" onactivate="SelectShopTab('all')" onmouseactivate="SelectShopTab('all')"><Panel class="ShopTabJoin" hittest="false" /><Panel class="ShopTabIcon" hittest="false" /></Button>
+                <Panel class="ShopTabGap" />
+                <Button id="TabEconomy" class="ShopTab TabEconomy" onactivate="SelectShopTab('economy')" onmouseactivate="SelectShopTab('economy')"><Panel class="ShopTabJoin" hittest="false" /><Panel class="ShopTabIcon" hittest="false" /></Button>
+                <Button id="TabSpecials" class="ShopTab TabSpecials" onactivate="SelectShopTab('specials')" onmouseactivate="SelectShopTab('specials')"><Panel class="ShopTabJoin" hittest="false" /><Panel class="ShopTabIcon" hittest="false" /></Button>
+                <Button id="TabBoard" class="ShopTab TabBoard" onactivate="SelectShopTab('board')" onmouseactivate="SelectShopTab('board')"><Panel class="ShopTabJoin" hittest="false" /><Panel class="ShopTabIcon" hittest="false" /></Button>
+            </Panel>
+            <Panel id="ShopSheet" class="ShopSheet">
+                <Panel class="ShopSpine" hittest="false" />
+                <Panel id="AllRulesView" class="AllRulesView">
+                    <Panel id="AllRulesInner" class="AllRulesInner">
+                        <Panel class="ShopFilterBar">
+                        <Panel class="ShopFilterTools">
+                            <TextEntry id="ShopSearch" class="ShopSearch" placeholder="Search rules…" ontextentrychange="OnShopSearch()" />
+                            <Button id="PresetButton" class="ShopPreset" onactivate="CycleHousePreset()"><Label id="PresetLabel" text="PRESET: CLASSIC" /></Button>
+                            <Button id="ResetButton" class="ShopToolBtn" onactivate="ResetHouseRules()"><Label text="RESET" /></Button>
+                            <Button id="HideShopButton" class="ShopToolBtn ShopHideBtn" onactivate="ToggleShopHidden()"><Label text="HIDE SHOP ▸" /></Button>
+                        </Panel>
+                    </Panel>
+                    <Panel class="ShopHostLine">
+                        <Label id="ShopHostLabel" class="ShopHostLabel" text="Host · Click a rule to toggle" />
+                        <Label class="ShopHostNote" text="Other players see changes live" />
+                    </Panel>
+                    <Panel id="ShopScroll" class="ShopScroll">
+                        <Panel id="ShopBannerRow" class="ShopBannerRow">
+                            <Panel class="ShopBannerCell ColEconomy">
+                                <Panel class="ColBanner">
+                                    <Label class="ColBannerName" text="ECONOMY" />
+                                    <Label class="ColBannerTag" text="&quot;Cash flow!&quot;" />
+                                </Panel>
+                            </Panel>
+                            <Panel class="ShopBannerCell ColSpecials">
+                                <Panel class="ColBanner">
+                                    <Label class="ColBannerName" text="SPECIALS" />
+                                    <Label class="ColBannerTag" text="&quot;Big swing!&quot;" />
+                                </Panel>
+                            </Panel>
+                            <Panel class="ShopBannerCell ColBoard">
+                                <Panel class="ColBanner">
+                                    <Label class="ColBannerName" text="BOARD &amp; PACE" />
+                                    <Label class="ColBannerTag" text="&quot;Speed up!&quot;" />
+                                </Panel>
+                            </Panel>
+                        </Panel>
+                        <Panel id="ShopTier1" class="ShopTierRow">
+                            <Panel class="ShopTierCell ColEconomy">
+                                <Label class="TierLabel" text="TIER 1 · CORE" />
+                                <Panel id="TierGrid_economy_1" class="TierGrid" />
+                            </Panel>
+                            <Panel class="ShopTierCell ColSpecials">
+                                <Label class="TierLabel" text="TIER 1 · CORE" />
+                                <Panel id="TierGrid_specials_1" class="TierGrid" />
+                            </Panel>
+                            <Panel class="ShopTierCell ColBoard">
+                                <Label class="TierLabel" text="TIER 1 · CORE" />
+                                <Panel id="TierGrid_board_1" class="TierGrid" />
+                            </Panel>
+                        </Panel>
+                        <Panel id="ShopTier2" class="ShopTierRow">
+                            <Panel class="ShopTierCell ColEconomy">
+                                <Label class="TierLabel" text="TIER 2 · HOUSE" />
+                                <Panel id="TierGrid_economy_2" class="TierGrid" />
+                            </Panel>
+                            <Panel class="ShopTierCell ColSpecials">
+                                <Label class="TierLabel" text="TIER 2 · HOUSE" />
+                                <Panel id="TierGrid_specials_2" class="TierGrid" />
+                            </Panel>
+                            <Panel class="ShopTierCell ColBoard">
+                                <Label class="TierLabel" text="TIER 2 · HOUSE" />
+                                <Panel id="TierGrid_board_2" class="TierGrid" />
+                            </Panel>
+                        </Panel>
+                        <Panel id="ShopTier3" class="ShopTierRow">
+                            <Panel class="ShopTierCell ColEconomy">
+                                <Label class="TierLabel" text="TIER 3 · WILD" />
+                                <Panel id="TierGrid_economy_3" class="TierGrid" />
+                            </Panel>
+                            <Panel class="ShopTierCell ColSpecials">
+                                <Label class="TierLabel" text="TIER 3 · WILD" />
+                                <Panel id="TierGrid_specials_3" class="TierGrid" />
+                            </Panel>
+                            <Panel class="ShopTierCell ColBoard">
+                                <Label class="TierLabel" text="TIER 3 · WILD" />
+                                <Panel id="TierGrid_board_3" class="TierGrid" />
+                            </Panel>
+                        </Panel>
+                        <Panel id="ShopTier4" class="ShopTierRow">
+                            <Panel class="ShopTierCell ColEconomy">
+                                <Label class="TierLabel" text="TIER 4 · EXPERTS ONLY" />
+                                <Panel id="TierGrid_economy_4" class="TierGrid" />
+                            </Panel>
+                            <Panel class="ShopTierCell ColSpecials">
+                                <Label class="TierLabel" text="TIER 4 · EXPERTS ONLY" />
+                                <Panel id="TierGrid_specials_4" class="TierGrid" />
+                            </Panel>
+                            <Panel class="ShopTierCell ColBoard">
+                                <Label class="TierLabel" text="TIER 4 · EXPERTS ONLY" />
+                                <Panel id="TierGrid_board_4" class="TierGrid" />
+                            </Panel>
+                        </Panel>
+                    </Panel>
+                    </Panel>
+                </Panel>
+                <Panel id="CategoryView" class="CategoryView Hidden">
+                    <Panel class="CatMast">
+                        <Panel class="CatMastPlate">
+                            <Label id="CatMastTitle" class="CatMastTitle" text="MONOPOLIS" />
+                            <Label id="CatMastTitle2" class="CatMastTitle" text="MINT" />
+                            <Label id="CatMastSub" class="CatMastSub" text="HOUSE ECONOMY &amp; BANKING" />
+                        </Panel>
+                        <Panel class="CatMastSide">
+                            <Label class="CatMastKey" text="PRESET" />
+                            <Button id="CatPresetButton" class="ShopPreset" onactivate="CycleHousePreset()"><Label id="CatPresetLabel" text="CLASSIC" /></Button>
+                            <Panel class="CatMastRow">
+                                <Button class="ShopToolBtn" onactivate="ResetHouseRules()"><Label text="RESET" /></Button>
+                                <Button class="ShopToolBtn ShopHideBtn" onactivate="ToggleShopHidden()"><Label text="HIDE SHOP ▸" /></Button>
+                            </Panel>
+                            <Label id="CatHostLabel" class="CatHostLabel" text="Host · Click a rule to toggle" />
+                        </Panel>
+                    </Panel>
+                    <Panel class="CatTierGrid">
+                        <Panel class="CatTierCol">
+                            <Panel id="CatTier1" class="CatTierBox CatTier1">
+                                <Label class="CatTierBadge" text="TIER 1" />
+                                <Panel id="CatGrid_1" class="CatTileGrid" />
+                            </Panel>
+                            <Panel id="CatTier3" class="CatTierBox CatTier3">
+                                <Label class="CatTierBadge" text="TIER 3" />
+                                <Panel id="CatGrid_3" class="CatTileGrid" />
+                            </Panel>
+                        </Panel>
+                        <Panel class="CatTierCol">
+                            <Panel id="CatTier2" class="CatTierBox CatTier2">
+                                <Label class="CatTierBadge" text="TIER 2" />
+                                <Panel id="CatGrid_2" class="CatTileGrid" />
+                            </Panel>
+                            <Panel id="CatTier4" class="CatTierBox CatTier4">
+                                <Label class="CatTierBadge" text="TIER 4 · EXPERTS ONLY" />
+                                <Panel id="CatGrid_4" class="CatTileGrid" />
+                            </Panel>
+                        </Panel>
+                    </Panel>
+                </Panel>
+            </Panel>
+        </Panel>
+
+        <Button id="ShowShopButton" class="ShowShopButton Hidden" onactivate="ToggleShopHidden()">
+            <Label text="◂ SHOP" />
+        </Button>
+
     </Panel>
 </root>

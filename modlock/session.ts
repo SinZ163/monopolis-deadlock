@@ -2,8 +2,9 @@ import {
     type Angles, type Connection, findEntities, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
     heroes, onPlayerReturn, onSpawn, type Player, players, preferredHero, readField, type Vector, vector,
 } from "modlock";
-import { flag } from "./flags";
+import { flag, flagExists, flagValue } from "./flags";
 import { GameMode, GetBoardTileLocation, type MatchResult } from "./GameMode";
+import { applyHousePreset, currentHousePreset, houseRuleStates, resetHouseRules, setHouseRule, snapshotLobbyHouseRules, statesFromSnapshot } from "./houseRules";
 
 /** Everyone in pregame ready -> start after this many seconds; the readyCountdown flag (default 5, 0 = at once). */
 /** Fewest seats (humans + bots) a match needs; /start with the tools flag ignores it. */
@@ -320,7 +321,7 @@ export class Session {
                 const rec = this.players.get(entry.key);
                 if (rec) this.park(rec); 
             },
-        });
+        }, snapshotLobbyHouseRules());
         this.games.add(game);
         this.live = game;
         for (const rec of seated) {
@@ -380,11 +381,14 @@ export class Session {
         const sweep = timeSeconds - this.lastSweep >= 0.25; // revive dead heroes at most every 0.25s
         if (sweep) this.lastSweep = timeSeconds;
         for (const rec of this.players.values()) {
-            // A hero picked before onSpawn could report it (selectHero right at join) has no spawn record; adopt it
-            // so heroSettled can pass once the settle time is up, as adoptExisting does on a reload.
-            if (!rec.bot && !this.spawns.has(rec.connection.player.slot)) {
+            // A hero picked before onSpawn could report it (selectHero right at join, or after unspectate)
+            // has no matching spawn record; adopt it so heroSettled can pass once the settle time is up.
+            if (!rec.bot) {
                 const pawn = rec.connection.player.pawn();
-                if (pawn && pawn.hero !== 0 && pawn.health > 0) this.spawns.set(rec.connection.player.slot, { entity: pawn.entity, at: timeSeconds });
+                const spawn = this.spawns.get(rec.connection.player.slot);
+                if (pawn && pawn.hero !== 0 && pawn.health > 0 && spawn?.entity !== pawn.entity) {
+                    this.spawns.set(rec.connection.player.slot, { entity: pawn.entity, at: timeSeconds });
+                }
             }
             const livePawn = rec.connection.player.pawn();
             if (livePawn && livePawn.hero !== 0) rec.heroId = livePawn.hero;
@@ -441,15 +445,98 @@ export class Session {
         }
     }
 
+    /** First present human by slot. Away humans yield to the next present one; bots never host. */
+    hostKey(): string {
+        const humans = [...this.players.values()]
+            .filter(rec => !rec.bot)
+            .sort((a, b) => a.connection.player.slot - b.connection.player.slot);
+        return (humans.find(rec => !rec.away) ?? humans[0])?.key ?? "";
+    }
+
+    isHost(player: Player): boolean {
+        const rec = this.get(player);
+        return !!rec && rec.key === this.hostKey();
+    }
+
+    /** Host-only, pregame-only. Returns why not, or undefined on success. */
+    setLobbyHouseRule(player: Player, id: string, on: boolean): string | undefined {
+        const why = this.houseRuleGate(player);
+        if (why) return why;
+        return setHouseRule(id, on);
+    }
+
+    applyLobbyHousePreset(player: Player, name: string): string | undefined {
+        const why = this.houseRuleGate(player);
+        if (why) return why;
+        return applyHousePreset(name);
+    }
+
+    resetLobbyHouseRules(player: Player): string | undefined {
+        const why = this.houseRuleGate(player);
+        if (why) return why;
+        return resetHouseRules();
+    }
+
+    spectate(player: Player): void {
+        const rec = this.get(player);
+        if (!rec || rec.bot || this.phaseOf(rec) !== "pregame") return;
+        player.spectate();
+        rec.ready = false;
+        this.countdownEndsAt = undefined;
+        this.controllerTeams = undefined;
+        this.spawns.delete(player.slot);
+    }
+
+    /** Seat a lobby spectator again. A hero selection is what leaves the spectator team. */
+    async unspectate(player: Player): Promise<void> {
+        const rec = this.get(player);
+        if (!rec || rec.bot || this.phaseOf(rec) !== "pregame" || !this.isSpectating(rec)) return;
+        const hero = rec.heroId || await preferredHero(player) || heroes[0]?.id;
+        const again = this.get(player);
+        if (!hero || !again || this.phaseOf(again) !== "pregame" || !this.isSpectating(again)) return;
+        player.selectHero(hero, 2);
+        again.ready = false;
+        again.setupPending = true;
+        again.parkPending = true;
+        this.controllerTeams = undefined;
+        this.spawns.delete(player.slot);
+    }
+
+    /** Match rules are frozen; a dev flag can still turn the same behaviour on for testing. */
+    private ruleOn(player: Player, id: string): boolean {
+        const game = this.viewedGame(player);
+        if (game) return game.ruleOn(id);
+        return houseRuleStates()[id]?.on === true;
+    }
+
+    private viewedHouseRules(player: Player): Record<string, HouseRuleState> {
+        const game = this.viewedGame(player);
+        if (!game) return houseRuleStates();
+        const frozen = statesFromSnapshot(game.houseRules);
+        for (const id of Object.keys(frozen)) {
+            if (flagExists(id) && flagValue(id) === true) frozen[id] = { live: frozen[id].live, on: true };
+        }
+        return frozen;
+    }
+
+    private houseRuleGate(player: Player): string | undefined {
+        const rec = this.get(player);
+        if (!rec) return "not in the lobby";
+        if (this.phaseOf(rec) !== "pregame") return "house rules can only change in the lobby";
+        if (!this.isHost(player)) return "only the host can change house rules";
+        return undefined;
+    }
+
     viewFor(player: Player): SessionView | undefined {
         const rec = this.get(player);
         if (!rec) return undefined;
         const roster = this.roster();
         const last = this.lastResult;
+        const hostKey = this.hostKey();
         return {
             you: { key: rec.key, phase: this.phaseOf(rec), ready: rec.ready, hasHero: this.hasHero(rec), spectating: this.isSpectating(rec), matchId: rec.game?.matchId ?? -1 },
             tools: flag("tools"),
-            tradeMustCoverDebt: flag("tradeMustCoverDebt"),
+            tradeMustCoverDebt: this.ruleOn(player, "tradeMustCoverDebt"),
             liveMatchId: this.live?.matchId ?? -1,
             countdown: this.countdownEndsAt === undefined ? -1 : Math.max(0, Math.ceil(this.countdownEndsAt - this.now)),
             players: roster,
@@ -459,6 +546,10 @@ export class Session {
                 winnerName: last.placements.find(p => p.key === last.winnerKey)?.name ?? "",
                 winnerHero: last.winnerHero ?? "",
             },
+            hostKey,
+            youAreHost: rec.key === hostKey,
+            houseRules: this.viewedHouseRules(player),
+            housePreset: currentHousePreset(),
         };
     }
 

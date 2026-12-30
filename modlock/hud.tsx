@@ -52,10 +52,23 @@ function onPostGameAction(player: Player, action: string, _payload: unknown) {
 }
 
 /** Presses from lobby.xml's script (Modlock.press). */
-function onLobbyAction(player: Player, action: string, _payload: unknown) {
+function onLobbyAction(player: Player, action: string, payload: unknown) {
     switch (action) {
         case "ready": session.setReady(player, true); break;
         case "unready": session.setReady(player, false); break;
+        case "spectate": session.spectate(player); break;
+        case "unspectate": void session.unspectate(player); break;
+        case "house_rule": {
+            const body = payload as { id?: string; on?: boolean } | undefined;
+            if (body?.id) session.setLobbyHouseRule(player, body.id, !!body.on);
+            break;
+        }
+        case "house_preset": {
+            const body = payload as { name?: string } | undefined;
+            if (body?.name) session.applyLobbyHousePreset(player, body.name);
+            break;
+        }
+        case "house_reset": session.resetLobbyHouseRules(player); break;
     }
 }
 

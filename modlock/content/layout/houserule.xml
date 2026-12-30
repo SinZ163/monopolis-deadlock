@@ -1,0 +1,21 @@
+<root>
+    <styles>
+        <include src="s2r://panorama/styles/citadel_base_styles.vcss" />
+        <include src="file://{resources}/styles/{addon}/houserule.css" />
+    </styles>
+    <scripts>
+        <include src="file://{resources}/scripts/{addon}/common/common.js" />
+        <include src="file://{resources}/scripts/{addon}/panorama/houserule.js" />
+    </scripts>
+    <Panel id="HouseRuleTooltip" class="HouseRuleTooltip OuterHouseRuleTooltip" ontooltiploaded="onHouseRuleTooltip()" hittest="false">
+        <Panel class="HouseRuleBacker" hittest="false" />
+        <Panel class="HouseRuleHeader">
+            <Panel class="HouseRuleHeaderBG" hittest="false" />
+            <Label id="HouseRuleName" class="HouseRuleName" text="House Rule" />
+            <Label id="HouseRuleSub" class="HouseRuleSub" text="Economy · Tier 1" />
+        </Panel>
+        <Panel id="HouseRuleStats" class="HouseRuleStats" />
+        <Label id="HouseRuleBlurb" class="HouseRuleBlurb" text="" />
+        <Label id="HouseRuleHint" class="HouseRuleHint" text="" />
+    </Panel>
+</root>

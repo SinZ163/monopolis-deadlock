@@ -13,6 +13,7 @@ const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
 const context = vm.createContext({ console });
 vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), context, { filename: "common.ts" });
 const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot, buildingSupplyAction } = context.MonopolisCommon;
+const { HOUSE_RULES, houseRuleById, houseRulesIn, matchingHousePreset } = context.MonopolisHouseRules;
 
 // --- fixtures -------------------------------------------------------------------------------------
 const players = (over = {}) => [0, 1, 2, 3].map((pID) => ({
@@ -366,4 +367,19 @@ checkKeep(
     "except did not skip them",
 );
 console.log(`trade-keep-fee: ${keepTotal - keepFailed} passed, ${keepFailed} failed`);
-process.exit(failed || debtFailed || valueFailed || keepFailed ? 1 : 0);
+
+let houseFailed = 0;
+let houseTotal = 0;
+function checkHouse(name, ok, detail) {
+    houseTotal++;
+    if (ok) console.log(`PASS ${name}`);
+    else { houseFailed++; console.log(`FAIL ${name}: ${detail}`); }
+}
+checkHouse("implemented rules are in the catalog", ["tradeMustCoverDebt", "freeParking"].every(id => houseRuleById(id)?.implemented === true), "missing live rule");
+checkHouse("removed rules are gone from the catalog", ["lastBuildingAuctions", "randomOwnership", "startAuction"].every(id => houseRuleById(id) === undefined), "removed rule still listed");
+checkHouse("classic is the empty rule set", matchingHousePreset([]) === "classic", matchingHousePreset([]));
+checkHouse("placeholders are not implemented", HOUSE_RULES.filter(r => r.implemented !== true).length > 0 && HOUSE_RULES.filter(r => r.blurb.indexOf("Placeholder") === 0).every(r => r.implemented !== true), "placeholder copy");
+checkHouse("each category has four tiers", ["economy", "specials", "board"].every(cat => [1, 2, 3, 4].every(tier => houseRulesIn(cat, tier).length > 0)), "empty tier");
+checkHouse("strict is trade must cover debt", matchingHousePreset(["tradeMustCoverDebt"]) === "strict", matchingHousePreset(["tradeMustCoverDebt"]));
+console.log(`house-rules: ${houseTotal - houseFailed} passed, ${houseFailed} failed`);
+process.exit(failed || debtFailed || valueFailed || keepFailed || houseFailed ? 1 : 0);

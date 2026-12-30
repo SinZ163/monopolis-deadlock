@@ -4,7 +4,7 @@ import { Puppet } from "modlock/kit";
 import { CustomNetTables, ServerPlayerState } from "./CustomNetTables";
 import LocalNetTables from "./LocalNetTables";
 import { clearTaskQueue, completeHeadTask, enqueueTask, getTaskQueue, insertTasksAt, isQueueEmpty, newTaskId, removeActorTasks, removeBirthdayPayDebts, setQueueResume, unshiftTasks } from "./taskQueue";
-import { flag } from "./flags";
+import { flag, flagExists, flagValue } from "./flags";
 import { FreeParkingVisual } from "./freeParkingVisual";
 import type { DebugHost } from "./debug";
 
@@ -239,14 +239,25 @@ export class GameMode {
     public status: MatchStatus = "created";
     public result: MatchResult | undefined;
 
+    /** Lobby house rules frozen at match start. Flags can still force the same behaviour for testing. */
+    public readonly houseRules: Readonly<Record<string, boolean>>;
+
     constructor(
         public readonly matchId: number,
         public readonly roster: readonly RosterEntry[],
         private readonly hooks: MatchHooks,
+        houseRules: Readonly<Record<string, boolean>> = {},
     ) {
+        this.houseRules = Object.freeze({ ...houseRules });
         this.propertyOwnership = new LocalNetTables(this.net, "property_ownership");
         this.playerState = new LocalNetTables(this.net, "player_state");
         this.miscState = new LocalNetTables(this.net, "misc");
+    }
+
+    /** Frozen lobby rule, or a matching dev flag toggled for testing. */
+    public ruleOn(id: string): boolean {
+        if (this.houseRules[id]) return true;
+        return flagExists(id) && flagValue(id) === true;
     }
 
     /** True when `player` holds a seat in this match (same slot and generation as when it started). */
@@ -335,7 +346,7 @@ export class GameMode {
     }
     /** Toast when `tradeMustCoverDebt` refuses `offers`. Keep fees on titles the debtor is taking are part of that total. */
     private TradeDebtShortfall(offers: readonly TradeOffers[]): string | undefined {
-        if (!flag("tradeMustCoverDebt")) return undefined;
+        if (!this.ruleOn("tradeMustCoverDebt")) return undefined;
         const current = this.GetCurrentPlayerState();
         const { debt, actor } = this.GetActionContext(current);
         return tradeDebtBreakdown({
@@ -1840,7 +1851,7 @@ export class GameMode {
         print("Game starting!");
         this.net.SetTableValue("misc", "price_definition", TilesObj);
         this.net.SetTableValue("misc", "housing_market", {houses: 32, hotels: 12});
-        this.SetFreeParkingAmount(openingFreeParkingPot(flag("freeParking")));
+        this.SetFreeParkingAmount(openingFreeParkingPot(this.ruleOn("freeParking")));
         this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
         this.net.SetTableValue("misc", "task_queue", {tasks: []});
         this.currentDecks = {
@@ -2722,26 +2733,26 @@ export class GameMode {
     /** Pot the HUD and the debug snapshot read. `shown` is the soul pile actually in the world. */
     public FreeParkingView(): { amount: number; shown: boolean; label: number | null } {
         return {
-            amount: flag("freeParking") ? this.FreeParkingAmount() : 0,
+            amount: this.ruleOn("freeParking") ? this.FreeParkingAmount() : 0,
             shown: this.freeParkingVisual.shown,
             label: this.freeParkingVisual.labelValue,
         };
     }
     /** Put the pot back to its opening amount: 500 while the rule is on, otherwise empty. */
     public ClearFreeParking(): void {
-        this.SetFreeParkingAmount(openingFreeParkingPot(flag("freeParking")));
+        this.SetFreeParkingAmount(openingFreeParkingPot(this.ruleOn("freeParking")));
     }
     /** A bank payment. Taxes, card fees, repairs, and the jail fine grow the pot; mortgage interest is recorded and skipped. */
     private BankTook(amount: number, source: FreeParkingSource): void {
         const pot = this.FreeParkingAmount();
-        const next = nextFreeParkingPot(pot, source, amount, flag("freeParking"));
+        const next = nextFreeParkingPot(pot, source, amount, this.ruleOn("freeParking"));
         if (next === pot) return;
         print("FreeParking", source, "+", amount, "pot", next);
         this.SetFreeParkingAmount(next);
     }
     /** Landed on Free Parking. Pays the whole pot and plays the native soul-pickup collect burst. */
     private CollectFreeParking(player: ServerPlayerState): void {
-        const taken = takeFreeParkingPot(this.FreeParkingAmount(), flag("freeParking"));
+        const taken = takeFreeParkingPot(this.FreeParkingAmount(), this.ruleOn("freeParking"));
         if (taken.payout <= 0) return;
         this.freeParkingVisual.collect();
         player.money += taken.payout;
@@ -2751,7 +2762,7 @@ export class GameMode {
     }
     /** Hide the pile when the rule is off or the pot is empty, and refresh the pill when the pot changes. */
     private SyncFreeParkingGate(): void {
-        const enabled = flag("freeParking");
+        const enabled = this.ruleOn("freeParking");
         const published = this.net.GetTableValue("misc", "free_parking");
         const amount = enabled ? (published?.amount ?? 0) : 0;
         if (!enabled && (published?.amount ?? 0) !== 0) {
