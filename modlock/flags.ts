@@ -16,7 +16,7 @@ const SPEC = {
     startAuction:       { kind: "bool", default: false, help: "Dev/test: skip the first roll and auction a random unowned property" },
     tradeAutoConfirm:   { kind: "bool", default: false, help: "A trade 'confirm' accepts for every participant" },
     tradeMustCoverDebt: { kind: "bool", default: false, help: "Dev/test: a trade must leave an in-debt player able to pay what they owe" },
-    freeParking:        { kind: "bool", default: false, help: "Dev/test: Free Parking opens with 500, and taxes, jail fines, repairs, and bank card fees gather there" },
+    freeParking:        { kind: "bool", default: false, help: "Dev/test: Free Parking starts empty, and taxes, jail fines, repairs, and bank card fees gather there" },
     bots:               { kind: "int",  default: 0,     help: "Bots to spawn when the world loads" },
     readyCountdown:     { kind: "int",  default: 5,     help: "Seconds after everyone in the lobby is ready before the match starts (0 = at once)" },
     autoStart:          { kind: "bool", default: false, help: "Whether to auto start the game on load" },

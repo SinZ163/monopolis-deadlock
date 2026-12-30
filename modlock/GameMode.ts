@@ -69,7 +69,7 @@ function localToWorld(origin: Vector, yawDeg: number, local: Vector): Vector {
 }
 
 // The shared file is a Panorama script, not an ES module with named exports.
-const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, tradeDebtBreakdown, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot, buildingSupplyAction } = globalThis.MonopolisCommon;
+const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, tradeDebtBreakdown, nextFreeParkingPot, takeFreeParkingPot, buildingSupplyAction } = globalThis.MonopolisCommon;
 
 const TilesReverseLookup: Record<number,Tiles> = Object.fromEntries(Object.entries(TilesObj).map<[number, Tiles]>(val => [val[1].index, val[0] as Tiles]));
 
@@ -1851,7 +1851,7 @@ export class GameMode {
         print("Game starting!");
         this.net.SetTableValue("misc", "price_definition", TilesObj);
         this.net.SetTableValue("misc", "housing_market", {houses: 32, hotels: 12});
-        this.SetFreeParkingAmount(openingFreeParkingPot(this.ruleOn("freeParking")));
+        this.SetFreeParkingAmount(0);
         this.net.SetTableValue("misc", "ui_state", {type: "n/a"});
         this.net.SetTableValue("misc", "task_queue", {tasks: []});
         this.currentDecks = {
@@ -2738,9 +2738,9 @@ export class GameMode {
             label: this.freeParkingVisual.labelValue,
         };
     }
-    /** Put the pot back to its opening amount: 500 while the rule is on, otherwise empty. */
+    /** Empty the pot and clear the pile. */
     public ClearFreeParking(): void {
-        this.SetFreeParkingAmount(openingFreeParkingPot(this.ruleOn("freeParking")));
+        this.SetFreeParkingAmount(0);
     }
     /** A bank payment. Taxes, card fees, repairs, and the jail fine grow the pot; mortgage interest is recorded and skipped. */
     private BankTook(amount: number, source: FreeParkingSource): void {
@@ -2750,7 +2750,7 @@ export class GameMode {
         print("FreeParking", source, "+", amount, "pot", next);
         this.SetFreeParkingAmount(next);
     }
-    /** Landed on Free Parking. Pays the whole pot and plays the native soul-pickup collect burst. */
+    /** Landed on Free Parking. Pays the whole pot and plays the native soul-pickup collect burst. An empty pot is a no-op: no $0 payout, toast, or burst. */
     private CollectFreeParking(player: ServerPlayerState): void {
         const taken = takeFreeParkingPot(this.FreeParkingAmount(), this.ruleOn("freeParking"));
         if (taken.payout <= 0) return;

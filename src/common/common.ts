@@ -1275,14 +1275,6 @@ function isTradeParticipant(participants: readonly PlayerID[] | undefined, pID: 
 const FREE_PARKING_SOURCES = ["tax", "card_fee", "repairs", "jail_fine", "mortgage_fee"] as const;
 type FreeParkingSource = (typeof FREE_PARKING_SOURCES)[number];
 
-/** Opening pot while the house rule is still a flag. A real house-rules system can replace this. */
-const FREE_PARKING_SEED = 500;
-
-/** 500 when the rule is on, otherwise an empty pot (vanilla Free Parking). */
-function openingFreeParkingPot(enabled: boolean): number {
-    return enabled ? FREE_PARKING_SEED : 0;
-}
-
 function feedsFreeParking(source: FreeParkingSource): boolean {
     return source === "tax" || source === "card_fee" || source === "repairs" || source === "jail_fine";
 }
@@ -1293,7 +1285,7 @@ function nextFreeParkingPot(pot: number, source: FreeParkingSource, amount: numb
     return pot + amount;
 }
 
-/** Landing on Free Parking. The rule pays the whole pot and clears it; otherwise the pot stays put. */
+/** Landing on Free Parking. The rule pays the whole pot and resets it to $0. An empty pot pays nothing. */
 function takeFreeParkingPot(pot: number, enabled: boolean): { pot: number; payout: number } {
     if (!enabled || !(pot > 0)) return { pot, payout: 0 };
     return { pot: 0, payout: pot };
@@ -1356,10 +1348,9 @@ declare var MonopolisCommon: {
     tradeKeepFeeWarning: typeof tradeKeepFeeWarning;
     nextFreeParkingPot: typeof nextFreeParkingPot;
     takeFreeParkingPot: typeof takeFreeParkingPot;
-    openingFreeParkingPot: typeof openingFreeParkingPot;
     buildingSupplyAction: typeof buildingSupplyAction;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, openingFreeParkingPot, buildingSupplyAction };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, buildingSupplyAction };
 // Curiosity Shop catalog. `implemented` marks rules this build actually runs. Placeholders must not
 // invent gameplay. House rules are lobby state, not flags.
 (() => {
@@ -1367,8 +1358,8 @@ globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allo
 const HOUSE_RULES: HouseRuleDef[] = [
     // Economy
     { id: "freeParking", name: "Free Parking Jackpot", category: "economy", tier: 1, implemented: true, glyph: "P",
-      blurb: "Landing on Free Parking collects the jackpot pot. Taxes and fines paid to the Bank are added to the pot.",
-      value: "Seed $500", stats: [{ label: "Seed", value: "$500" }, { label: "Pot grows from", value: "Taxes & fines" }] },
+      blurb: "Landing on Free Parking collects the jackpot pot. The pot starts empty and grows from taxes and fines paid to the Bank.",
+      stats: [{ label: "Starts at", value: "$0" }, { label: "Pot grows from", value: "Taxes & fines" }] },
     { id: "doubleOnGo", name: "Double on GO", category: "economy", tier: 1, glyph: "GO",
       blurb: "Placeholder. Double salary for landing on GO is not in this build.", value: "$400" },
     { id: "tradeMustCoverDebt", name: "Trade Must Cover Debt", category: "economy", tier: 1, implemented: true, glyph: "=",
