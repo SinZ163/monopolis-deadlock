@@ -22,6 +22,8 @@ export interface CustomNetTableDeclarations {
         task_queue: TaskQueueState,
         /** Free Parking pot. `shown` is the soul pile on the tile (rule on and amount > 0). */
         free_parking: { amount: number; shown: boolean },
+        /** Match clock. Sent at start, on a debug shorten, and at expiry. Clients count down locally. */
+        match_clock: MatchClockState,
     }
 }
 

@@ -19,6 +19,37 @@
     visibility: collapse;
 }
 
+#MatchClock {
+    horizontal-align: right;
+    vertical-align: top;
+    margin-top: 4%;
+    margin-right: 3%;
+    flow-children: down;
+    padding: 8px 14px;
+    background-color: #000000aa;
+    z-index: 20;
+}
+#MatchClockTime {
+    font-size: 28px;
+    color: #f4efe4;
+    horizontal-align: center;
+    text-shadow: 0px 0px 4px 2 #000000;
+}
+#MatchClock.Expired #MatchClockTime {
+    color: #ffb4a8;
+}
+/* Trade fills the HUD. Sit the clock in the header gap so it stays readable. */
+.UItrade #MatchClock {
+    horizontal-align: center;
+    margin-top: 1.2%;
+    margin-right: 0;
+}
+.MatchClockNote {
+    font-size: 14px;
+    color: #ffb4a8;
+    horizontal-align: center;
+}
+
 /* Task panel and dice share one top stack so they never overlap: the dice
    drop below the panel, or sit at the top when the panel is collapsed. */
 #TopStack {

@@ -26,6 +26,8 @@ export interface UiExpect {
     toast?: string;
     /** Whether the Houses / Hotels supply banner is on screen. */
     housingMarket?: boolean;
+    /** Match clock has a box and is the topmost panel at its center. */
+    clockOnTop?: boolean;
     /** Hover the debt note and require these strings in the breakdown tooltip. */
     breakdown?: string[];
     /** Trade seats that show "In trade". Every other seat must show "Drop here to add". The opener is not included unless they are a participant. */
@@ -1294,6 +1296,47 @@ export const scenarios: Scenario[] = [
             "monopolis_requestbankrupt",
             { expect: { alive: { 0: true, 1: false }, pending: {}, market: { houses: 5, hotels: 12 } }, within: 5 },
             "monopolis_debug revive 1",
+        ],
+    },
+    {
+        name: "match-timer-short",
+        freshMatch: true,
+        flags: ["shortTimer"],
+        steps: [
+            { expect: { clock: { active: true, duration: 1200, expired: false, tradesLocked: false, rule: "shortTimer" } },
+              ui: { classes: ["MatchClockOn"] } },
+            "monopolis_debug owe 0 1 50 teal1",
+            "monopolis_debug own -1 teal1",
+            "monopolis_requestpurchase",
+            { expect: { turn: "endturn", caps: { trade: true } } },
+            "monopolis_requesttrade",
+            { expect: { ui: "trade", clock: { active: true, expired: false } },
+              ui: { classes: ["MatchClockOn", "UItrade"], clockOnTop: true } },
+            "monopolis_trade {\"type\":\"cancel\"}",
+            { expect: { ui: "n/a", trade: null } },
+            "monopolis_debug timer 1",
+            { expect: { clock: { active: true, expired: true, tradesLocked: true }, caps: { trade: false, endTurn: true } }, within: 4,
+              ui: { classes: ["MatchClockOn", "MatchClockExpired"] } },
+            "monopolis_requesttrade",
+            { expect: { ui: "n/a", trade: null, clock: { tradesLocked: true } } },
+            "monopolis_debug timer 600",
+            { expect: { clock: { active: true, expired: false, tradesLocked: false }, caps: { trade: true } } },
+        ],
+    },
+    {
+        name: "match-timer-both-flags",
+        freshMatch: true,
+        flags: ["shortTimer", "suddenDeath"],
+        steps: [
+            { expect: { clock: { active: true, duration: 1200, rule: "shortTimer", expired: false } } },
+        ],
+    },
+    {
+        name: "match-timer-off",
+        freshMatch: true,
+        steps: [
+            { expect: { clock: { active: false, expired: false, tradesLocked: false } },
+              ui: { notClasses: ["MatchClockOn"] } },
         ],
     },
 ];

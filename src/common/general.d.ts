@@ -444,8 +444,23 @@ interface PlayerState {
      * Absent when the player holds none.
      */
     pendingBuildings?: { houses: number; hotels: number };
+    /** What was paid for each unplaced auction building, in the same order they were won. */
+    pendingPaid?: { houses: number[]; hotels: number[] };
     alive: boolean;
     heroId: number;
+}
+
+/** Match clock published once at start, again if the debug hook shortens it, and again at expiry. */
+interface MatchClockState {
+    active: boolean;
+    /** Unix milliseconds when the clock hits zero. Clients count down from this. */
+    deadlineMs: number;
+    duration: number;
+    expired: boolean;
+    tradesLocked: boolean;
+    /** Bumps when the clock is armed or shortened, so a HUD reload can tell a new clock from the old one. */
+    run: number;
+    rule: "shortTimer" | "suddenDeath" | "";
 }
 
 interface PropertyOwnership {

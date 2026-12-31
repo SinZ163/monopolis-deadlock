@@ -1129,6 +1129,7 @@ function allowedActions(opts: {
     players: readonly PlayerState[];
     ownership: OwnershipMap;
     task?: QueueTask;
+    tradesLocked?: boolean;
 }): ActionCaps {
     const none: ActionCaps = {
         pay: false,
@@ -1157,7 +1158,7 @@ function allowedActions(opts: {
                 pay: canPayDebt,
                 renovateSell: inDebt,
                 placePending: inDebt && holdsPendingBuilding(opts.player),
-                trade: inDebt,
+                trade: !opts.tradesLocked && inDebt,
                 bankrupt: inDebt,
             };
         }
@@ -1167,7 +1168,7 @@ function allowedActions(opts: {
                 ...none,
                 renovateSell: inDebt,
                 placePending: inDebt && holdsPendingBuilding(opts.player),
-                trade: inDebt,
+                trade: !opts.tradesLocked && inDebt,
                 bankrupt: inDebt,
             };
         }
@@ -1193,7 +1194,7 @@ function allowedActions(opts: {
         renovateBuy: opts.turn.type === "endturn" && !inDebt,
         // A held building spends no cash, so it can be placed while raising money, then sold.
         placePending: (opts.turn.type === "endturn" || inDebt) && holdsPendingBuilding(opts.player),
-        trade: opts.turn.type === "endturn" || inDebt,
+        trade: !opts.tradesLocked && (opts.turn.type === "endturn" || inDebt),
         bankrupt: inDebt,
         endTurn: opts.turn.type === "endturn" || landedFree,
         roll: opts.turn.type === "start" ||
@@ -1302,6 +1303,71 @@ function takeFreeParkingPot(pot: number, enabled: boolean): { pot: number; payou
  * Exactly one left is auctioned. None left is a shortage. Two or more is a normal purchase.
  */
 type BuildingSupplyAction = "place" | "auction" | "shortage" | "buy";
+/** Seconds for a timed match. Short Timer wins if both rules somehow arrive enabled. */
+function matchTimerSeconds(shortTimer: boolean, suddenDeath: boolean): number {
+    if (shortTimer) return 20 * 60;
+    if (suddenDeath) return 45 * 60;
+    return 0;
+}
+
+/** If both match clocks are on, keep Short Timer and drop Sudden Death. */
+function exclusiveMatchTimers(shortTimer: boolean, suddenDeath: boolean): { shortTimer: boolean; suddenDeath: boolean } {
+    if (shortTimer && suddenDeath) return { shortTimer: true, suddenDeath: false };
+    return { shortTimer, suddenDeath };
+}
+
+/**
+ * Timed-match net worth: cash + printed price of unmortgaged titles + mortgage value of
+ * mortgaged titles + cost of buildings on the board + what was paid for unplaced auction
+ * buildings. The Free Parking pot is not included. Jail cards are not included.
+ * A hotel counts as five houses at that street's house price.
+ */
+function playerNetWorth(
+    player: { pID: PlayerID; money: number; pendingPaid?: { houses: number[]; hotels: number[] } },
+    ownership: OwnershipMap,
+): number {
+    let worth = player.money;
+    for (const [id, owned] of Object.entries(ownership)) {
+        if (!owned || owned.owner !== player.pID) continue;
+        const tile = TilesObj[id as Tiles];
+        if (!tile || !("purchasePrice" in tile)) continue;
+        if (owned.houseCount === -1) {
+            worth += Math.floor(tile.purchasePrice / 2);
+            continue;
+        }
+        worth += tile.purchasePrice;
+        if (tile.type === "property" && owned.houseCount > 0) {
+            const buildings = owned.houseCount === 5 ? 5 : owned.houseCount;
+            worth += buildings * tile.housePrice;
+        }
+    }
+    const paid = player.pendingPaid;
+    if (paid) {
+        for (const amount of paid.houses) worth += amount;
+        for (const amount of paid.hotels) worth += amount;
+    }
+    return worth;
+}
+
+/** Living players first, then net worth, then cash, then lower seat. */
+function compareTimedStanding(
+    a: { alive: boolean; netWorth: number; money: number; pID: PlayerID },
+    b: { alive: boolean; netWorth: number; money: number; pID: PlayerID },
+): number {
+    if (a.alive !== b.alive) return a.alive ? -1 : 1;
+    if (b.netWorth !== a.netWorth) return b.netWorth - a.netWorth;
+    if (b.money !== a.money) return b.money - a.money;
+    return a.pID - b.pID;
+}
+
+/** Countdown text as m:ss, rounding up so 0:00 appears only when time is gone. No locale APIs. */
+function formatMatchClock(seconds: number): string {
+    const whole = Math.ceil(Math.max(0, seconds));
+    const minutes = Math.floor(whole / 60);
+    const rest = whole % 60;
+    return `${minutes}:${rest < 10 ? "0" : ""}${rest}`;
+}
+
 function buildingSupplyAction(
     kind: "house" | "hotel",
     market: { houses: number; hotels: number },
@@ -1349,8 +1415,13 @@ declare var MonopolisCommon: {
     nextFreeParkingPot: typeof nextFreeParkingPot;
     takeFreeParkingPot: typeof takeFreeParkingPot;
     buildingSupplyAction: typeof buildingSupplyAction;
+    matchTimerSeconds: typeof matchTimerSeconds;
+    exclusiveMatchTimers: typeof exclusiveMatchTimers;
+    playerNetWorth: typeof playerNetWorth;
+    compareTimedStanding: typeof compareTimedStanding;
+    formatMatchClock: typeof formatMatchClock;
 };
-globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, buildingSupplyAction };
+globalThis.MonopolisCommon = { TilesObj, locale, TradeStateStatus, getDebt, allowedActions, queueActorId, getColourGroupInfo, isTradeParticipant, tradeGroupLocked, isRepairsCardResult, resolveLanding, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, buildingSupplyAction, matchTimerSeconds, exclusiveMatchTimers, playerNetWorth, compareTimedStanding, formatMatchClock };
 // Curiosity Shop catalog. `implemented` marks rules this build actually runs. Placeholders must not
 // invent gameplay. House rules are lobby state, not flags.
 (() => {
@@ -1397,8 +1468,10 @@ const HOUSE_RULES: HouseRuleDef[] = [
       blurb: "Placeholder. Extra alley taxes are not in this build." },
     { id: "mysteryTokens", name: "Mystery Tokens", category: "specials", tier: 1, glyph: "?",
       blurb: "Placeholder. Board tokens are not in this build." },
-    { id: "suddenDeath", name: "Sudden Death", category: "specials", tier: 2, glyph: "O",
-      blurb: "Placeholder. A match clock is not in this build.", value: "45 min" },
+    { id: "suddenDeath", name: "Sudden Death", category: "specials", tier: 2, implemented: true, glyph: "O",
+      blurb: "The match has a 45-minute time limit. When time runs out, the current turn finishes and the richest living player wins.",
+      value: "45 min",
+      stats: [{ label: "Match limit", value: "45 min" }, { label: "Winner", value: "Richest living" }] },
     { id: "hauntedHouses", name: "Haunted Houses", category: "specials", tier: 2, glyph: "H",
       blurb: "Placeholder. Haunted houses are not in this build." },
     { id: "rentRoulette", name: "Rent Roulette", category: "specials", tier: 3, glyph: "@",
@@ -1417,8 +1490,10 @@ const HOUSE_RULES: HouseRuleDef[] = [
       blurb: "Placeholder. Jailbreak is not in this build." },
     { id: "horseAndCarriage", name: "Horse & Carriage", category: "board", tier: 3, glyph: "N",
       blurb: "Placeholder. Carriage movement is not in this build." },
-    { id: "shortTimer", name: "Short Timer", category: "board", tier: 3, glyph: "O",
-      blurb: "Placeholder. A short turn timer is not in this build.", value: "20 min" },
+    { id: "shortTimer", name: "Short Timer", category: "board", tier: 3, implemented: true, glyph: "O",
+      blurb: "The match has a 20-minute time limit. When time runs out, the current turn finishes and the richest living player wins.",
+      value: "20 min",
+      stats: [{ label: "Match limit", value: "20 min" }, { label: "Winner", value: "Richest living" }] },
     { id: "finishLineFlags", name: "Finish Line Flags", category: "board", tier: 3, glyph: "F",
       blurb: "Placeholder. Finish-line flags are not in this build." },
     { id: "auctionEverything", name: "Auction Only", category: "board", tier: 4, glyph: "A",
@@ -1429,7 +1504,7 @@ const HOUSE_RULES: HouseRuleDef[] = [
 
 const HOUSE_RULE_PRESETS: Record<string, readonly string[]> = {
     classic: [],
-    speed: [],
+    speed: ["shortTimer"],
     strict: ["tradeMustCoverDebt"],
 };
 

@@ -1,4 +1,4 @@
-import { after, Connection, createModel, createParticle, entityPosition, findEntitiesByName, findHero, FrameEvent, heroes, killEntity, MovementSample, pawns, Player, readField, toast, Vector, vector, WorldObject } from "modlock";
+import { after, Connection, createModel, createParticle, entityPosition, findEntitiesByName, findHero, FrameEvent, heroes, killEntity, MovementSample, pawns, Player, readField, toast, type Timer, Vector, vector, WorldObject } from "modlock";
 import { addonResources } from "./resources";
 import { Puppet } from "modlock/kit";
 import { CustomNetTables, ServerPlayerState } from "./CustomNetTables";
@@ -69,7 +69,7 @@ function localToWorld(origin: Vector, yawDeg: number, local: Vector): Vector {
 }
 
 // The shared file is a Panorama script, not an ES module with named exports.
-const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, tradeDebtBreakdown, nextFreeParkingPot, takeFreeParkingPot, buildingSupplyAction } = globalThis.MonopolisCommon;
+const { TilesObj, TradeStateStatus, getDebt, allowedActions, getColourGroupInfo, isRepairsCardResult, resolveLanding, tradeDebtBreakdown, nextFreeParkingPot, takeFreeParkingPot, buildingSupplyAction, matchTimerSeconds, exclusiveMatchTimers, playerNetWorth, compareTimedStanding } = globalThis.MonopolisCommon;
 
 const TilesReverseLookup: Record<number,Tiles> = Object.fromEntries(Object.entries(TilesObj).map<[number, Tiles]>(val => [val[1].index, val[0] as Tiles]));
 
@@ -128,7 +128,7 @@ export interface MatchResult {
     matchId: number;
     winnerKey: string | undefined;
     winnerHero: string | undefined;
-    placements: { key: string; pID: PlayerID; name: string; heroId: number; money: number; alive: boolean }[];
+    placements: { key: string; pID: PlayerID; name: string; heroId: number; money: number; alive: boolean; netWorth?: number }[];
 }
 
 /** Calls GameMode makes back into the session that owns it. */
@@ -165,6 +165,8 @@ export class GameMode {
             OpenAuctionTable: (lot, firstBidder) => this.OpenAuctionTable(lot, firstBidder),
             FreeParkingView: () => this.FreeParkingView(),
             ClearFreeParking: () => this.ClearFreeParking(),
+            MatchClockView: () => this.MatchClockView(),
+            ShortenMatchClock: (seconds) => this.ShortenMatchClock(seconds),
             StopActivePuppet: () => {
                 this.activePuppet?.pause();
                 this.activePuppet = undefined;
@@ -246,13 +248,24 @@ export class GameMode {
     /** Lobby house rules frozen at match start. Flags can still force the same behaviour for testing. */
     public readonly houseRules: Readonly<Record<string, boolean>>;
 
+    private matchClockTimer: Timer | undefined;
+    private matchClockDeadlineMs = 0;
+    private matchClockDuration = 0;
+    private matchClockExpired = false;
+    private matchClockRun = 0;
+    private matchClockRule: MatchClockState["rule"] = "";
+
     constructor(
         public readonly matchId: number,
         public readonly roster: readonly RosterEntry[],
         private readonly hooks: MatchHooks,
         houseRules: Readonly<Record<string, boolean>> = {},
     ) {
-        this.houseRules = Object.freeze({ ...houseRules });
+        const frozen = { ...houseRules };
+        const timers = exclusiveMatchTimers(frozen.shortTimer === true, frozen.suddenDeath === true);
+        frozen.shortTimer = timers.shortTimer;
+        frozen.suddenDeath = timers.suddenDeath;
+        this.houseRules = Object.freeze(frozen);
         this.propertyOwnership = new LocalNetTables(this.net, "property_ownership");
         this.playerState = new LocalNetTables(this.net, "player_state");
         this.miscState = new LocalNetTables(this.net, "misc");
@@ -328,6 +341,7 @@ export class GameMode {
             players,
             ownership,
             task,
+            tradesLocked: this.TradesLocked(),
         });
         return { ui, players, debt, caps, actor, task };
     }
@@ -365,6 +379,10 @@ export class GameMode {
         let uiState = this.net.GetTableValue("misc", "ui_state");
 
         if (uiState.type !== "trade") return;
+        if (this.TradesLocked()) {
+            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+            return;
+        }
         let tradeState = this.miscState.GetValue("trade");
         if (!tradeState || typeof tradeState.current !== "number") {
             print("trade event ignored: no current trader", args);
@@ -580,7 +598,7 @@ export class GameMode {
         let current = this.GetCurrentPlayerState();
         if (!this.CanActFor(player, current)) {return;}
         const { caps } = this.GetActionContext(current);
-        if (!caps.trade) return;
+        if (!caps.trade || this.TradesLocked()) return;
 
         const actor = this.GetActorPlayerState(current);
         this.net.SetTableValue("misc", "ui_state", {type: "trade"});
@@ -644,6 +662,7 @@ export class GameMode {
                         if (live.building === "house") pending.houses += 1;
                         else pending.hotels += 1;
                         this.SetPending(bidder, pending);
+                        this.PushPendingPaid(bidder, live.building, result.amount);
                         const market = this.net.GetTableValue("misc", "housing_market");
                         if (live.building === "house") market.houses = Math.max(0, market.houses - 1);
                         else market.hotels = Math.max(0, market.hotels - 1);
@@ -1039,6 +1058,7 @@ export class GameMode {
                     const pending = this.PendingCounts(current);
                     pending.hotels -= 1;
                     this.SetPending(current, pending);
+                    this.ShiftPendingPaid(current, "hotel");
                 } else {
                     market.hotels -= 1;
                     current.money -= tile.housePrice;
@@ -1060,6 +1080,7 @@ export class GameMode {
                     const pending = this.PendingCounts(current);
                     pending.houses -= delta;
                     this.SetPending(current, pending);
+                    for (let i = 0; i < delta; i++) this.ShiftPendingPaid(current, "house");
                 } else {
                     market.houses -= delta;
                     current.money -= tile.housePrice;
@@ -1253,6 +1274,7 @@ export class GameMode {
             houses: Math.max(0, pending.houses),
             hotels: Math.max(0, pending.hotels),
         };
+        if (!player.pendingBuildings.houses && !player.pendingBuildings.hotels) delete player.pendingPaid;
     }
     /** Unplaced auction buildings go back to the supply. They are not on a title, so they pay no cash. */
     private ReturnPendingBuildings(debtor: ServerPlayerState, market: { houses: number; hotels: number }): number {
@@ -1262,6 +1284,7 @@ export class GameMode {
         market.houses += pending.houses;
         market.hotels += pending.hotels;
         delete debtor.pendingBuildings;
+        delete debtor.pendingPaid;
         return count;
     }
     /**
@@ -1885,6 +1908,7 @@ export class GameMode {
         this.net.SetTableValue("misc", "current_turn", {pID: 0, rolls: [], type: "transition"});
         
         this.status = "live";
+        this.StartMatchClock();
         for (let [i, { key, connection }] of ShuffleArray([...this.roster.entries()])) {
 
             let hero = connection.player.pawn();
@@ -2313,19 +2337,44 @@ export class GameMode {
     private Finish(winner: ServerPlayerState | undefined) {
         if (this.status !== "live") return;
         this.status = "postgame";
+        this.ClearMatchClock();
         let heroData = winner ? heroes.find(hero => hero.id === winner.heroId) : undefined;
         this.net.SetTableValue("misc", "current_turn", { pID: winner?.pID ?? -1, rolls: [], type: "postgame", winner_hero: heroData?.name ?? ""});
         this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        const timed = this.matchClockDuration > 0;
+        const ownership = this.propertyOwnership.GetAllValues();
         this.result = {
             matchId: this.matchId,
             winnerKey: winner?.key,
             winnerHero: heroData?.name,
             placements: Object.values(this.playerState.GetAllValues())
-                .map(ps => ({ key: ps.key, pID: ps.pID, name: ps.connection.name, heroId: ps.heroId, money: ps.money, alive: ps.alive }))
-                .sort((a, b) => Number(b.alive) - Number(a.alive) || b.money - a.money),
+                .map(ps => ({
+                    key: ps.key, pID: ps.pID, name: ps.connection.name, heroId: ps.heroId, money: ps.money, alive: ps.alive,
+                    ...(timed ? { netWorth: playerNetWorth(ps, ownership) } : {}),
+                }))
+                .sort((a, b) => timed
+                    ? compareTimedStanding(
+                        { alive: a.alive, netWorth: a.netWorth ?? 0, money: a.money, pID: a.pID },
+                        { alive: b.alive, netWorth: b.netWorth ?? 0, money: b.money, pID: b.pID },
+                    )
+                    : Number(b.alive) - Number(a.alive) || b.money - a.money),
         };
         this.CleanupWorld();
         this.hooks.onPostgame(this, this.result);
+    }
+
+    /** After the clock, the richest living player wins. Untimed matches never call this. */
+    private FinishByNetWorth(): void {
+        const ownership = this.propertyOwnership.GetAllValues();
+        const ranked = Object.values(this.playerState.GetAllValues())
+            .map(ps => ({ ps, netWorth: playerNetWorth(ps, ownership) }))
+            .sort((a, b) => compareTimedStanding(
+                { alive: a.ps.alive, netWorth: a.netWorth, money: a.ps.money, pID: a.ps.pID },
+                { alive: b.ps.alive, netWorth: b.netWorth, money: b.ps.money, pID: b.ps.pID },
+            ));
+        const winner = ranked.find(entry => entry.ps.alive)?.ps;
+        print("Match clock: finishing by net worth", winner ? `${winner.pID}:${playerNetWorth(winner, ownership)}` : "none");
+        this.Finish(winner);
     }
 
     /**
@@ -2360,6 +2409,7 @@ export class GameMode {
     /** Last player mapped to this match has gone: drop the tables. Safe to call more than once. */
     public Dispose() {
         if (this.status === "disposed") return;
+        this.ClearMatchClock();
         this.CleanupWorld();
         this.net.Clear();
         this.status = "disposed";
@@ -2738,6 +2788,10 @@ export class GameMode {
             this.Finish(playerStates[0]);
             return;
         }
+        if (this.matchClockExpired) {
+            this.FinishByNetWorth();
+            return;
+        }
         let nextIndex = currentTurn.pID as number;
         let nextPlayer: PlayerState;
         do {
@@ -2795,6 +2849,114 @@ export class GameMode {
             this.SetFreeParkingAmount(amount);
         }
     }
+    private TradesLocked(): boolean {
+        return this.matchClockExpired;
+    }
+
+    private MatchTimerSeconds(): number {
+        const timers = exclusiveMatchTimers(this.ruleOn("shortTimer"), this.ruleOn("suddenDeath"));
+        return matchTimerSeconds(timers.shortTimer, timers.suddenDeath);
+    }
+
+    private MatchClockRule(): MatchClockState["rule"] {
+        const timers = exclusiveMatchTimers(this.ruleOn("shortTimer"), this.ruleOn("suddenDeath"));
+        if (timers.shortTimer) return "shortTimer";
+        if (timers.suddenDeath) return "suddenDeath";
+        return "";
+    }
+
+    /** Publish the clock once. Clients count down from deadlineMs; the server does not tick. */
+    private PublishMatchClock(): void {
+        const active = this.matchClockDuration > 0;
+        this.net.SetTableValue("misc", "match_clock", {
+            active,
+            deadlineMs: active ? this.matchClockDeadlineMs : 0,
+            duration: this.matchClockDuration,
+            expired: this.matchClockExpired,
+            tradesLocked: this.TradesLocked(),
+            run: this.matchClockRun,
+            rule: this.matchClockRule,
+        });
+    }
+
+    public MatchClockView(): MatchClockState {
+        return this.net.GetTableValue("misc", "match_clock") ?? {
+            active: false, deadlineMs: 0, duration: 0, expired: false, tradesLocked: false, run: 0, rule: "",
+        };
+    }
+
+    private StartMatchClock(): void {
+        const seconds = this.MatchTimerSeconds();
+        this.matchClockRule = this.MatchClockRule();
+        if (seconds <= 0) {
+            this.matchClockDuration = 0;
+            this.PublishMatchClock();
+            return;
+        }
+        this.ArmMatchClock(seconds);
+    }
+
+    private ArmMatchClock(seconds: number): void {
+        this.ClearMatchClockTimer();
+        this.matchClockDuration = seconds;
+        this.matchClockDeadlineMs = Date.now() + seconds * 1000;
+        this.matchClockExpired = false;
+        this.matchClockRun += 1;
+        this.PublishMatchClock();
+        this.matchClockTimer = after(seconds, () => this.OnMatchClockExpired());
+        print("Match clock armed", seconds, "s", this.matchClockRule, "run", this.matchClockRun);
+    }
+
+    /** Debug/test: remaining time becomes `seconds`. Starts a Short Timer clock if none is running. */
+    public ShortenMatchClock(seconds: number): void {
+        if (this.status !== "live") return;
+        if (!Number.isFinite(seconds) || seconds < 0) return;
+        if (this.matchClockDuration <= 0) {
+            this.matchClockRule = "shortTimer";
+        }
+        this.ArmMatchClock(seconds);
+    }
+
+    private OnMatchClockExpired(): void {
+        this.matchClockTimer = undefined;
+        if (this.status !== "live") return;
+        this.matchClockExpired = true;
+        this.matchClockDeadlineMs = Date.now();
+        if (this.net.GetTableValue("misc", "ui_state")?.type === "trade") {
+            this.net.SetTableValue("misc", "ui_state", { type: "n/a" });
+        }
+        this.PublishMatchClock();
+        print("Match clock expired; trades locked, finish this turn");
+        for (const ps of Object.values(this.playerState.GetAllValues())) {
+            toast(ps.connection.player, "Time's up. Finish this turn.", 8);
+        }
+    }
+
+    private ClearMatchClockTimer(): void {
+        this.matchClockTimer?.cancel();
+        this.matchClockTimer = undefined;
+    }
+
+    private ClearMatchClock(): void {
+        this.ClearMatchClockTimer();
+    }
+
+    private PushPendingPaid(player: ServerPlayerState, kind: "house" | "hotel", amount: number): void {
+        const paid = player.pendingPaid ?? { houses: [], hotels: [] };
+        if (kind === "house") paid.houses = [...paid.houses, amount];
+        else paid.hotels = [...paid.hotels, amount];
+        player.pendingPaid = paid;
+    }
+
+    private ShiftPendingPaid(player: ServerPlayerState, kind: "house" | "hotel"): void {
+        const paid = player.pendingPaid;
+        if (!paid) return;
+        if (kind === "house") paid.houses = paid.houses.slice(1);
+        else paid.hotels = paid.hotels.slice(1);
+        if (paid.houses.length === 0 && paid.hotels.length === 0) delete player.pendingPaid;
+        else player.pendingPaid = paid;
+    }
+
     /** `misc.free_parking.amount` is the pot. Visuals follow that value. */
     private FreeParkingAmount(): number {
         return this.net.GetTableValue("misc", "free_parking")?.amount ?? 0;

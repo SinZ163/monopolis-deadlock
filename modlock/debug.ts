@@ -44,6 +44,8 @@ export interface DebugHost {
     FreeParkingView(): { amount: number; shown: boolean; label: number | null };
     /** Empty the pot and clear the pile (reset). */
     ClearFreeParking(): void;
+    MatchClockView(): MatchClockState;
+    ShortenMatchClock(seconds: number): void;
 }
 
 /** Everything a test asserts on, in one JSON-able object (see modlock/tests/scenarios.ts). */
@@ -72,6 +74,7 @@ export interface DebugSnapshot {
     market: { houses: number; hotels: number };
     /** Unplaced auction buildings, only for players who hold any. */
     pending: Record<PlayerID, { houses: number; hotels: number }>;
+    clock: MatchClockState;
 }
 
 function tradeSnapshot(game: DebugHost): DebugSnapshot["trade"] {
@@ -122,6 +125,7 @@ export function buildSnapshot(game: DebugHost): DebugSnapshot {
         freeParking: game.FreeParkingView(),
         market: game.net.GetTableValue("misc", "housing_market") ?? { houses: 0, hotels: 0 },
         pending,
+        clock: game.MatchClockView(),
     };
 }
 
@@ -165,6 +169,7 @@ function debugReset(game: DebugHost, args: string[]): void {
         ps.jailCards = [];
         ps.location = 0;
         delete ps.pendingBuildings;
+        delete ps.pendingPaid;
         game.SavePlayer(ps);
     }
     game.ClearFreeParking();
@@ -375,7 +380,7 @@ export function runDebugCommand(game: DebugHost, player: Player, arg: string): v
     print("revive", pID);
     return;
   }
-  if (args[0] === "pending") {
+    if (args[0] === "pending") {
     const pID = Number(args[1]);
     const houses = Number(args[2]);
     const hotels = args[3] !== undefined && args[3] !== "" ? Number(args[3]) : 0;
@@ -384,10 +389,28 @@ export function runDebugCommand(game: DebugHost, player: Player, arg: string): v
       print("Usage: monopolis_debug pending <pID> <houses> <hotels>");
       return;
     }
-    if (houses === 0 && hotels === 0) delete target.pendingBuildings;
-    else target.pendingBuildings = { houses, hotels };
+    if (houses === 0 && hotels === 0) {
+      delete target.pendingBuildings;
+      delete target.pendingPaid;
+    } else {
+      target.pendingBuildings = { houses, hotels };
+      target.pendingPaid = {
+        houses: Array.from({ length: houses }, () => 50),
+        hotels: Array.from({ length: hotels }, () => 50),
+      };
+    }
     game.SavePlayer(target);
     print("pending", pID, houses, hotels);
+    return;
+  }
+  if (args[0] === "timer") {
+    const seconds = Number(args[1]);
+    if (!Number.isFinite(seconds) || seconds < 0) {
+      print("Usage: monopolis_debug timer <seconds>");
+      return;
+    }
+    game.ShortenMatchClock(seconds);
+    print("timer", JSON.stringify(game.MatchClockView()));
     return;
   }
 }

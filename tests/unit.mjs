@@ -12,7 +12,7 @@ import { mismatches } from "../modlock/tests/scenarios.ts";
 const source = fs.readFileSync(path.join(ROOT, "src/common/common.ts"), "utf8");
 const context = vm.createContext({ console });
 vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), context, { filename: "common.ts" });
-const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, buildingSupplyAction } = context.MonopolisCommon;
+const { TilesObj, resolveLanding, getDebt, allowedActions, isTradeParticipant, tradeGroupLocked, moneyAfterOffers, titleTradeValue, tradeOfferValue, tradePlayerValue, tradeTotalValue, tradeDebtBreakdown, tradeKeepFeeWarning, nextFreeParkingPot, takeFreeParkingPot, buildingSupplyAction, matchTimerSeconds, exclusiveMatchTimers, playerNetWorth, compareTimedStanding, formatMatchClock } = context.MonopolisCommon;
 const { HOUSE_RULES, houseRuleById, houseRulesIn, matchingHousePreset } = context.MonopolisHouseRules;
 
 // --- fixtures -------------------------------------------------------------------------------------
@@ -370,7 +370,10 @@ function checkHouse(name, ok, detail) {
     if (ok) console.log(`PASS ${name}`);
     else { houseFailed++; console.log(`FAIL ${name}: ${detail}`); }
 }
-checkHouse("implemented rules are in the catalog", ["tradeMustCoverDebt", "freeParking"].every(id => houseRuleById(id)?.implemented === true), "missing live rule");
+checkHouse("implemented rules are in the catalog", ["tradeMustCoverDebt", "freeParking", "shortTimer", "suddenDeath"].every(id => houseRuleById(id)?.implemented === true), "missing live rule");
+checkHouse("short timer describes a match time limit", /match/i.test(houseRuleById("shortTimer")?.blurb ?? "") && houseRuleById("shortTimer")?.value === "20 min" && (houseRuleById("shortTimer")?.blurb ?? "").indexOf("short turn timer") === -1, JSON.stringify(houseRuleById("shortTimer")));
+checkHouse("sudden death is a 45 min match clock", houseRuleById("suddenDeath")?.value === "45 min" && houseRuleById("suddenDeath")?.implemented === true, JSON.stringify(houseRuleById("suddenDeath")));
+checkHouse("speed is the 20-minute timer", matchingHousePreset(["shortTimer"]) === "speed", matchingHousePreset(["shortTimer"]));
 checkHouse(
     "free parking catalog starts at $0",
     houseRuleById("freeParking")?.value !== "Seed $500"
@@ -401,4 +404,44 @@ checkHouse(
     JSON.stringify(houseRuleById("noRentInJail")),
 );
 console.log(`house-rules: ${houseTotal - houseFailed} passed, ${houseFailed} failed`);
-process.exit(failed || debtFailed || valueFailed || keepFailed || houseFailed ? 1 : 0);
+
+let timerFailed = 0;
+let timerTotal = 0;
+function checkTimer(name, ok, detail) {
+    timerTotal++;
+    if (ok) console.log(`PASS ${name}`);
+    else { timerFailed++; console.log(`FAIL ${name}: ${detail}`); }
+}
+checkTimer("short timer is 20 minutes", matchTimerSeconds(true, false) === 1200, String(matchTimerSeconds(true, false)));
+checkTimer("sudden death is 45 minutes", matchTimerSeconds(false, true) === 2700, String(matchTimerSeconds(false, true)));
+checkTimer("both clocks keep the short timer", matchTimerSeconds(true, true) === 1200 && exclusiveMatchTimers(true, true).suddenDeath === false, JSON.stringify(exclusiveMatchTimers(true, true)));
+checkTimer("clock text rounds up without locale APIs", formatMatchClock(65.1) === "1:06" && formatMatchClock(0) === "0:00" && formatMatchClock(60) === "1:00", `${formatMatchClock(65.1)} ${formatMatchClock(0)} ${formatMatchClock(60)}`);
+const worthOwn = ownership({
+    brown1: { owner: 0, houseCount: 0 },
+    brown2: { owner: 0, houseCount: -1 },
+    teal1: { owner: 0, houseCount: 2 },
+    railroad1: { owner: 1, houseCount: 0 },
+});
+const worthPlayer = { pID: 0, money: 400, pendingPaid: { houses: [80], hotels: [120] } };
+// 400 cash + 60 brown1 + 30 mortgaged brown2 + 100 teal1 + 2*50 houses + 80 + 120 pending
+checkTimer("net worth counts cash, titles, buildings, and pending auction prices", playerNetWorth(worthPlayer, worthOwn) === 400 + 60 + 30 + 100 + 100 + 80 + 120, String(playerNetWorth(worthPlayer, worthOwn)));
+checkTimer("hotel counts as five houses", playerNetWorth({ pID: 0, money: 0 }, ownership({ brown1: { owner: 0, houseCount: 5 } })) === 60 + 5 * 50, String(playerNetWorth({ pID: 0, money: 0 }, ownership({ brown1: { owner: 0, houseCount: 5 } }))));
+checkTimer(
+    "timed ranking prefers living, then net worth, then cash, then seat",
+    compareTimedStanding({ alive: true, netWorth: 10, money: 1, pID: 2 }, { alive: false, netWorth: 99, money: 99, pID: 0 }) < 0
+        && compareTimedStanding({ alive: true, netWorth: 20, money: 1, pID: 1 }, { alive: true, netWorth: 10, money: 9, pID: 0 }) < 0
+        && compareTimedStanding({ alive: true, netWorth: 10, money: 8, pID: 1 }, { alive: true, netWorth: 10, money: 5, pID: 0 }) < 0
+        && compareTimedStanding({ alive: true, netWorth: 10, money: 5, pID: 0 }, { alive: true, netWorth: 10, money: 5, pID: 1 }) < 0,
+    "tie-break order",
+);
+const lockedCaps = allowedActions({
+    turn: { type: "endturn", pID: 0, rolls: [] },
+    ui: { type: "n/a" },
+    player: players()[0],
+    players: players(),
+    ownership: ownership(),
+    tradesLocked: true,
+});
+checkTimer("cutoff locks trades on an end turn", lockedCaps.trade === false && lockedCaps.endTurn === true, JSON.stringify(lockedCaps));
+console.log(`match-timers: ${timerTotal - timerFailed} passed, ${timerFailed} failed`);
+process.exit(failed || debtFailed || valueFailed || keepFailed || houseFailed || timerFailed ? 1 : 0);

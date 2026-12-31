@@ -1290,6 +1290,7 @@ function refreshCaps() {
         players,
         ownership: readOwnership(),
         task,
+        tradesLocked: latestMatchClock?.tradesLocked === true,
     });
     const debt = getDebt(latestTurnState, players, readOwnership(), task);
     const cantAfford = (!!debt && capPlayer.money < debt.amount) ||
@@ -1463,6 +1464,58 @@ function showJailDice(turnState: TurnState, playerState: PanoramaPlayerState[Pla
 // .FreeParkingPot on the root while the Free Parking soul pile is in the world.
 Modlock.route("free_parking", (pot: { amount: number; shown: boolean } | undefined) => {
     $.GetContextPanel().SetHasClass("FreeParkingPot", !!pot?.shown);
+});
+
+let latestMatchClock: MatchClockState | undefined;
+let matchClockTick: ScheduleID | undefined;
+const writeMatchClock = MonopolisCommon.formatMatchClock;
+
+function remainingMatchSeconds(clock: MatchClockState): number {
+    if (!clock.active) return 0;
+    if (clock.expired) return 0;
+    return Math.max(0, (clock.deadlineMs - Date.now()) / 1000);
+}
+
+function drawMatchClock() {
+    const panel = $("#MatchClock");
+    const time = $("#MatchClockTime") as LabelPanel | null;
+    const note = $("#MatchClockNote");
+    const clock = latestMatchClock;
+    if (!panel || !time) return;
+    if (!clock?.active) {
+        panel.AddClass("Hidden");
+        $.GetContextPanel().SetHasClass("MatchClockOn", false);
+        $.GetContextPanel().SetHasClass("MatchClockExpired", false);
+        return;
+    }
+    panel.RemoveClass("Hidden");
+    const left = remainingMatchSeconds(clock);
+    time.text = writeMatchClock(left);
+    const expired = clock.expired || left <= 0;
+    panel.SetHasClass("Expired", expired);
+    note?.SetHasClass("Hidden", !expired);
+    $.GetContextPanel().SetHasClass("MatchClockOn", true);
+    $.GetContextPanel().SetHasClass("MatchClockExpired", expired);
+}
+
+function tickMatchClock() {
+    matchClockTick = undefined;
+    drawMatchClock();
+    const clock = latestMatchClock;
+    if (!clock?.active || clock.expired) return;
+    if (remainingMatchSeconds(clock) <= 0) return;
+    matchClockTick = $.Schedule(0.25, tickMatchClock);
+}
+
+Modlock.route("match_clock", (clock: MatchClockState | undefined) => {
+    latestMatchClock = clock;
+    if (matchClockTick !== undefined) {
+        $.CancelScheduled(matchClockTick);
+        matchClockTick = undefined;
+    }
+    drawMatchClock();
+    refreshCaps();
+    if (clock?.active && !clock.expired) matchClockTick = $.Schedule(0.25, tickMatchClock);
 });
 
 Modlock.route("current_turn", (turnState: TurnState) => {

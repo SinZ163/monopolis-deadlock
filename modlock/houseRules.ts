@@ -37,6 +37,8 @@ export function snapshotLobbyHouseRules(): Record<string, boolean> {
     for (const rule of HOUSE_RULES) {
         if (houseRuleIsLive(rule)) out[rule.id] = houseRuleIsOn(rule);
     }
+    // Deterministic fallback if both clocks somehow arrived enabled.
+    if (out.shortTimer && out.suddenDeath) out.suddenDeath = false;
     return out;
 }
 
@@ -55,6 +57,9 @@ export function setHouseRule(id: string, on: boolean): string | undefined {
     if (!rule) return `unknown house rule "${id}"`;
     if (!houseRuleIsLive(rule)) return `${rule.name} is not in this build`;
     lobbyOn[rule.id] = on;
+    // Short Timer and Sudden Death are two lengths of the same match clock.
+    if (on && id === "shortTimer") lobbyOn.suddenDeath = false;
+    if (on && id === "suddenDeath") lobbyOn.shortTimer = false;
     appliedPreset = "custom";
     return undefined;
 }

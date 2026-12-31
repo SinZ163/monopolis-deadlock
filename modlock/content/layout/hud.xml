@@ -669,5 +669,10 @@
                 </Panel>
             </Panel>
         </Panel>
+        <!-- Last so the clock stays above full-screen menus such as trade. -->
+        <Panel id="MatchClock" class="MatchClock Hidden" hittest="false">
+            <Label id="MatchClockTime" text="0:00" />
+            <Label id="MatchClockNote" class="MatchClockNote Hidden" text="Finish this turn" />
+        </Panel>
     </Panel>
 </root>

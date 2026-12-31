@@ -96,7 +96,13 @@ function readHud(page) {
             progress: (document.querySelector("#stage [data-id=TradeConfirmProgressLabel]")?.textContent ?? "").replace(/\u2060/g, ""),
             acceptDisabled: document.querySelector("#stage [data-id=TradeAcceptButton]")?.classList.contains("disabled") === true,
         };
-        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells, flow, confirm, housingMarket };
+        const clockEl = document.querySelector("#stage [data-id=MatchClock]");
+        const clockRect = clockEl?.getBoundingClientRect();
+        const clockHit = clockRect && clockRect.width > 0 && clockRect.height > 0
+            ? document.elementFromPoint(clockRect.left + clockRect.width / 2, clockRect.top + clockRect.height / 2)
+            : null;
+        const clockOnTop = !!(clockEl && shown(clockEl) && clockHit && (clockHit === clockEl || clockEl.contains(clockHit)));
+        return { classes: root ? [...root.classList] : [], buttons, text, slots, locks, cells, flow, confirm, housingMarket, clockOnTop };
     }, BUTTONS);
 }
 
@@ -125,6 +131,9 @@ function uiMismatches(ui, hud) {
     if (ui.toast && !toastShown(ui.toast, hud.text)) out.push(`toast missing: ${ui.toast}`);
     if (ui.housingMarket !== undefined && hud.housingMarket !== ui.housingMarket) {
         out.push(`HousingMarket shown=${hud.housingMarket}, expected ${ui.housingMarket}`);
+    }
+    if (ui.clockOnTop !== undefined && hud.clockOnTop !== ui.clockOnTop) {
+        out.push(`MatchClock on top=${hud.clockOnTop}, expected ${ui.clockOnTop}`);
     }
     if (ui.tradeIn) {
         const want = new Set(ui.tradeIn);
