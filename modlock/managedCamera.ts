@@ -96,6 +96,18 @@ function releaseHero(player: Player) {
 }
 
 /**
+ * Same combat and stand-still locks as the match camera, with the hero always
+ * held in place. The lobby has no puppet walk, so movement stays blocked.
+ */
+export function holdLobbyHero(player: Player) {
+    lockHero(player);
+    const pawn = player.pawn();
+    if (!pawn || pawn.hero === 0) return;
+    setHeldStates(pawn.entity, true, true);
+    seatHero(player);
+}
+
+/**
  * In-match cameras: one shared pose, copied onto each viewer's own
  * point_camera every frame. Opening an entity camera blends for about six
  * seconds, so shot changes keep that camera open and either ease or snap

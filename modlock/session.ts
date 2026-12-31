@@ -1,10 +1,10 @@
 import {
-    type Angles, Buttons, type Connection, entityCamera, type EntityCamera, findEntities, freeCursor, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
+    type Angles, type Connection, entityCamera, type EntityCamera, findEntities, freeCursor, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
     heroes, onPlayerReturn, onSpawn, type Player, players, preferredHero, readField, type Vector, vector,
 } from "modlock";
 import { flag, flagExists, flagValue } from "./flags";
 import { GameMode, GetBoardTileLocation, type MatchResult } from "./GameMode";
-import { managedCameras } from "./managedCamera";
+import { holdLobbyHero, managedCameras } from "./managedCamera";
 import { applyHousePreset, currentHousePreset, houseRuleStates, resetHouseRules, setHouseRule, snapshotLobbyHouseRules, statesFromSnapshot } from "./houseRules";
 
 /** Everyone in pregame ready -> start after this many seconds; the readyCountdown flag (default 5, 0 = at once). */
@@ -214,7 +214,7 @@ export class Session {
         this.recentre(rec);
         if (!rec.bot) {
             freeCursor(player, true);
-            player.blockInput(Buttons.attack | Buttons.altFire | Buttons.melee | Buttons.parry);
+            if (!this.wantsManagedCamera(rec)) holdLobbyHero(player);
         }
         rec.setupPending = false;
         if (!rec.bot) console.log(`session: setup ${rec.connection.name}`);
@@ -266,14 +266,14 @@ export class Session {
             });
             if (camera) {
                 this.lobbyCameras.set(player.slot, camera);
-                player.blockInput(Buttons.attack | Buttons.altFire | Buttons.melee | Buttons.parry);
+                holdLobbyHero(player);
                 freeCursor(player, true);
                 return;
             }
         }
         player.freeCamera(BOARD_CAMERA.position, BOARD_CAMERA.facing);
         if (!rec.bot) {
-            player.blockInput(Buttons.attack | Buttons.altFire | Buttons.melee | Buttons.parry);
+            holdLobbyHero(player);
             freeCursor(player, true);
         }
     }
@@ -484,7 +484,18 @@ export class Session {
             if (!rec.bot && this.phaseOf(rec) === "pregame") this.logSpectating(rec);
         }
         this.syncMatchCameras(timeSeconds);
+        this.holdLobbyHeroes();
         this.tickReady();
+    }
+
+    /** Reapply the match camera's input locks for anyone still on the lobby overview. */
+    private holdLobbyHeroes() {
+        for (const rec of this.players.values()) {
+            if (rec.bot || rec.away || rec.setupPending) continue;
+            if (this.wantsManagedCamera(rec)) continue;
+            if (this.isSpectating(rec) || !this.hasHero(rec)) continue;
+            holdLobbyHero(rec.connection.player);
+        }
     }
 
     /**
