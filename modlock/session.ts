@@ -1,9 +1,10 @@
 import {
-    type Angles, type Connection, findEntities, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
+    type Angles, Buttons, type Connection, entityCamera, type EntityCamera, findEntities, freeCursor, ground, hideHud, type HudPart, onPlayerAway, onPlayerJoin, onPlayerLeave,
     heroes, onPlayerReturn, onSpawn, type Player, players, preferredHero, readField, type Vector, vector,
 } from "modlock";
 import { flag, flagExists, flagValue } from "./flags";
 import { GameMode, GetBoardTileLocation, type MatchResult } from "./GameMode";
+import { managedCameras } from "./managedCamera";
 import { applyHousePreset, currentHousePreset, houseRuleStates, resetHouseRules, setHouseRule, snapshotLobbyHouseRules, statesFromSnapshot } from "./houseRules";
 
 /** Everyone in pregame ready -> start after this many seconds; the readyCountdown flag (default 5, 0 = at once). */
@@ -64,6 +65,8 @@ export class Session {
     private loggedSpectating = new Map<string, boolean>();
     /** Spectators whose stock HUD is already hidden. They have no hero, so trySetup never reaches them. */
     private spectatorHudHidden = new Set<string>();
+    /** Locked lobby cameras. freeCamera puts the player in roaming observe, which keeps the mouse off the cursor. */
+    private lobbyCameras = new Map<number, EntityCamera>();
     private rosterCache: { at: number; list: SessionViewPlayer[] } | undefined;
 
     get(player: Player): SessionPlayer | undefined {
@@ -173,6 +176,8 @@ export class Session {
         const game = this.players.get(key)?.game;
         if (!this.players.delete(key)) return;
         this.spawns.delete(connection.player.slot);
+        managedCameras.release(connection.player);
+        this.closeLobbyCamera(connection.player);
         this.spectatorHudHidden.delete(key); // modlock gives the HUD back on leave
         if (game?.status === "live" && game.RosterEntryFor(key)) game.ForfeitPlayer(key);
         this.collect();
@@ -201,20 +206,96 @@ export class Session {
         return spawn?.at === undefined || this.now - spawn.at >= SPAWN_SETTLE_SECONDS;
     }
 
-    /** Hide the stock HUD and put the player on the board camera; unwatch first drops any camera left behind. */
+    /** Hide the stock HUD and put the player on the lobby or match camera; unwatch first drops any camera left behind. */
     private trySetup(rec: SessionPlayer) {
         if (!rec.setupPending || rec.away || !this.heroSettled(rec)) return;
         const player = rec.connection.player;
         hideHud(player, HIDDEN_HUD);
         this.recentre(rec);
+        if (!rec.bot) {
+            freeCursor(player, true);
+            player.blockInput(Buttons.attack | Buttons.altFire | Buttons.melee | Buttons.parry);
+        }
         rec.setupPending = false;
         if (!rec.bot) console.log(`session: setup ${rec.connection.name}`);
         this.tryPark(rec); // a bot's park waits for this, so its turn sticks
     }
 
+    /** True while this human is watching a live match and should use the managed follow camera. */
+    private wantsManagedCamera(rec: SessionPlayer): boolean {
+        return !rec.bot && !rec.away && rec.game?.status === "live";
+    }
+
     private recentre(rec: SessionPlayer) {
-        rec.connection.player.unwatch();
-        rec.connection.player.freeCamera(BOARD_CAMERA.position, BOARD_CAMERA.facing);
+        const player = rec.connection.player;
+        managedCameras.release(player);
+        this.closeLobbyCamera(player);
+        player.unwatch();
+        // The match camera is applied in syncMatchCameras once the follow pose is known.
+        if (this.wantsManagedCamera(rec)) return;
+        this.openLobbyCamera(rec);
+    }
+
+    /** Drop the stored lobby camera without closing a match camera that replaced it. */
+    private forgetLobbyCamera(player: Player) {
+        this.lobbyCameras.delete(player.slot);
+    }
+
+    private closeLobbyCamera(player: Player) {
+        const camera = this.lobbyCameras.get(player.slot);
+        if (!camera) return;
+        camera.stop();
+        this.lobbyCameras.delete(player.slot);
+    }
+
+    /**
+     * Hold the lobby overview on a living hero with an entity camera, so the
+     * mouse can stay free for READY and house rules. freeCamera is roaming
+     * observe: it flies with the mouse and never shows that cursor. Bots and
+     * heroless spectators still take the free camera.
+     */
+    private openLobbyCamera(rec: SessionPlayer) {
+        const player = rec.connection.player;
+        const pawn = player.pawn();
+        if (!rec.bot && pawn && pawn.hero !== 0 && pawn.health > 0) {
+            const camera = entityCamera(player, {
+                position: BOARD_CAMERA.position,
+                facing: BOARD_CAMERA.facing,
+                instant: true,
+                keepControls: false,
+            });
+            if (camera) {
+                this.lobbyCameras.set(player.slot, camera);
+                player.blockInput(Buttons.attack | Buttons.altFire | Buttons.melee | Buttons.parry);
+                freeCursor(player, true);
+                return;
+            }
+        }
+        player.freeCamera(BOARD_CAMERA.position, BOARD_CAMERA.facing);
+        if (!rec.bot) {
+            player.blockInput(Buttons.attack | Buttons.altFire | Buttons.melee | Buttons.parry);
+            freeCursor(player, true);
+        }
+    }
+
+    /** Humans watching the live match share one follow camera; everyone else keeps the lobby camera. */
+    private syncMatchCameras(now: number) {
+        const live = this.live;
+        if (!live || live.status !== "live") {
+            managedCameras.releaseAll();
+            return;
+        }
+        const viewers: Player[] = [];
+        for (const rec of this.players.values()) {
+            if (!this.wantsManagedCamera(rec)) continue;
+            // Heroes wait until setup has hidden the HUD; heroless spectators never reach trySetup.
+            if (rec.setupPending && this.hasHero(rec)) continue;
+            // The match camera's unwatch closes the lobby camera; drop the handle
+            // so a later stop cannot unwatch the follow camera.
+            this.forgetLobbyCamera(rec.connection.player);
+            viewers.push(rec.connection.player);
+        }
+        managedCameras.tick(live, viewers, now);
     }
 
     /** The stand: STAND.offset out from tiles 31-39, facing the board. Undefined until the board exists. */
@@ -327,10 +408,12 @@ export class Session {
         for (const rec of seated) {
             if (rec.revived) rec.connection.player.freeze(false); // still held by onSpawn
             Object.assign(rec, { ready: false, game, revived: false, parkPending: false }); // the match puppets the hero now
-            if (!rec.setupPending) this.recentre(rec);
+            // Bots still take the free camera so park/brain setup stays the same; humans switch after StartGame.
+            if (!rec.setupPending && rec.bot) this.recentre(rec);
         }
         for (const rec of pregame) if (!rec.game && !rec.bot) rec.game = game; // away humans watch
         game.StartGame();
+        this.syncMatchCameras(this.now);
         return undefined;
     }
 
@@ -341,6 +424,7 @@ export class Session {
             if (rec.game !== game) continue;
             if (rec.bot) rec.game = null; // bots skip the podium
             this.park(rec);
+            if (!rec.bot && !rec.setupPending) this.recentre(rec);
         }
         this.collect();
     }
@@ -365,7 +449,7 @@ export class Session {
             if (keep) continue;
             if (game.status === "live") {
                 console.log(`match ${game.matchId}: no humans left, ending it`);
-                for (const rec of attached) { rec.game = null; this.park(rec); }
+                for (const rec of attached) { rec.game = null; this.park(rec); this.recentre(rec); }
             }
             game.Dispose();
             this.games.delete(game);
@@ -399,6 +483,7 @@ export class Session {
             if (rec.ready && (!this.hasHero(rec) || this.isSpectating(rec))) rec.ready = false;
             if (!rec.bot && this.phaseOf(rec) === "pregame") this.logSpectating(rec);
         }
+        this.syncMatchCameras(timeSeconds);
         this.tickReady();
     }
 
@@ -480,6 +565,7 @@ export class Session {
     spectate(player: Player): void {
         const rec = this.get(player);
         if (!rec || rec.bot || this.phaseOf(rec) !== "pregame") return;
+        this.closeLobbyCamera(player);
         player.spectate();
         rec.ready = false;
         this.countdownEndsAt = undefined;

@@ -232,6 +232,10 @@ export class GameMode {
     private goParticle: WorldObject | undefined;
     private goBounds: {minX: number, minY: number, maxX: number, maxY: number} | undefined;
     private readonly freeParkingVisual = new FreeParkingVisual();
+    /** Incremented when a hero collects GO salary, so the camera can lift without polling money. */
+    goPassSeq = 0;
+    /** Incremented when Free Parking pays a jackpot, so the camera can take a closer look. */
+    freeParkingCollectSeq = 0;
     public activePuppet: Puppet | undefined;
 
     public readonly net = new CustomNetTables();
@@ -1973,6 +1977,22 @@ export class GameMode {
         return out as ServerPlayerState & {turnState: TurnState};
     }
 
+    /** Facts the in-match camera reads: turn stage, jail, and the big auction/trade menus. */
+    public CameraCue() {
+        const current = this.GetCurrentPlayerState();
+        const ui = this.net.GetTableValue("misc", "ui_state") ?? { type: "n/a" };
+        const head = this.GetQueueHead();
+        return {
+            pID: current.pID,
+            location: current.location,
+            jailed: current.jailed,
+            turnType: current.turnState.type,
+            menu: head?.type === "auction" || ui.type === "trade",
+            goPassSeq: this.goPassSeq,
+            freeParkingCollectSeq: this.freeParkingCollectSeq,
+        };
+    }
+
     /** False once the player went bankrupt or forfeited; undefined when they are not in this match. */
     public IsAlive(key: string): boolean | undefined {
         return Object.values(this.playerState.GetAllValues()).find(ps => ps.key === key)?.alive;
@@ -2188,6 +2208,7 @@ export class GameMode {
     public FoundHeroForGold() {
         let current = this.GetCurrentPlayerState();
         current.money += 200;
+        this.goPassSeq++;
         this.SavePlayer(current);
     }
     public FoundHero() {
@@ -2755,6 +2776,7 @@ export class GameMode {
         const taken = takeFreeParkingPot(this.FreeParkingAmount(), this.ruleOn("freeParking"));
         if (taken.payout <= 0) return;
         this.freeParkingVisual.collect();
+        this.freeParkingCollectSeq++;
         player.money += taken.payout;
         print("FreeParking", player.pID, "collected", taken.payout);
         toast(player.connection.player, `Free Parking pays ${taken.payout}`, 8);

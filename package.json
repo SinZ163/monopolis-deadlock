@@ -7,10 +7,11 @@
     "dev": "run-p dev:*",
     "dev:panorama": "tsc --project src/panorama/tsconfig.json --watch",
     "typecheck": "tsc -p modlock/tsconfig.json && tsc -p src/panorama/tsconfig.json --noEmit",
-    "test": "run-s test:unit test:probe test:ui",
+    "test": "run-s test:unit test:probe test:ui test:camera",
     "test:unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/unit.mjs",
     "test:probe": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/probe.mjs",
-    "test:ui": "npm run build:panorama && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/ui.mjs"
+    "test:ui": "npm run build:panorama && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/ui.mjs",
+    "test:camera": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/camera.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.65.2",
