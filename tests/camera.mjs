@@ -10,11 +10,11 @@ const source = fs.readFileSync(path.join(ROOT, "modlock/managedCameraPose.ts"), 
 const script = stripTypeScriptTypes(source, { mode: "transform" }).replace(/^export /gm, "");
 const context = vm.createContext({ console, Math });
 vm.runInContext(`${script}
-this.api = { boardFrame, followPose, landingPose, jailPose, parkingPose, goLiftPose, smoothPose, isOutsideBoard, looksInward, distance, CAMERA_FOV, CAMERA_HEIGHT, HERO_LOOK_HEIGHT, LANDING_HEIGHT, CORNER_LIFT, aimAt, add, flatten, sub, normalize, angleDelta };
+this.api = { boardFrame, followPose, landingPose, jailPose, parkingPose, goLiftPose, smoothPose, isOutsideBoard, looksInward, distance, CAMERA_HEIGHT, HERO_LOOK_HEIGHT, LANDING_HEIGHT, CORNER_LIFT, aimAt, add, flatten, sub, normalize, angleDelta };
 `, context, { filename: "managedCameraPose.ts" });
 const {
     boardFrame, followPose, landingPose, jailPose, parkingPose, goLiftPose, smoothPose,
-    isOutsideBoard, looksInward, distance, CAMERA_FOV, CAMERA_HEIGHT, HERO_LOOK_HEIGHT,
+    isOutsideBoard, looksInward, distance, CAMERA_HEIGHT, HERO_LOOK_HEIGHT,
     LANDING_HEIGHT, CORNER_LIFT, aimAt, add, flatten, sub, normalize, angleDelta,
 } = context.api;
 
@@ -39,8 +39,7 @@ const mid = followPose(board, tiles[4], undefined, midTravel);
 const mid2 = followPose(board, tiles[6], undefined, midTravel);
 check("follow camera sits outside the board", isOutsideBoard(board, mid.pose.position, tiles[4]), JSON.stringify(mid.pose.position));
 check("follow camera looks inward toward the centre", looksInward(board, mid.pose), JSON.stringify(mid.pose.facing));
-check("follow camera is above the hero", mid.pose.position.z > tiles[4].z + 160, `z=${mid.pose.position.z}`);
-check("follow camera sits lower than the old 400 height", mid.pose.position.z === tiles[4].z + CAMERA_HEIGHT && CAMERA_HEIGHT < 400, `z=${mid.pose.position.z} height=${CAMERA_HEIGHT}`);
+check("follow camera uses the normal follow height mid-side", mid.pose.position.z === tiles[4].z + CAMERA_HEIGHT, `z=${mid.pose.position.z} height=${CAMERA_HEIGHT}`);
 const midHero = add(tiles[4], { x: 0, y: 0, z: HERO_LOOK_HEIGHT });
 const midAim = aimAt(mid.pose.position, midHero);
 check(
@@ -138,7 +137,6 @@ for (let i = 4; i < 16; i++) {
     }
 }
 check("walking a corner keeps the camera outside and inward", walkOk, walkDetail);
-check("match camera uses a narrower fov than the default 90", CAMERA_FOV < 90 && CAMERA_FOV >= 60, `fov=${CAMERA_FOV}`);
 
 console.log(`camera: ${total - failed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

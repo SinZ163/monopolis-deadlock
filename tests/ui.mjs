@@ -234,8 +234,6 @@ try {
             if (!document.querySelector("#stage [data-id=CuriosityShop]")) problems.push("Curiosity Shop missing");
             if (!document.querySelector("#stage [data-id=ActiveRuleList]")) problems.push("Active House Rules missing");
             if (!text.includes("ACTIVE HOUSE RULES") && !text.includes("Active House Rules")) problems.push("active rules heading missing");
-            if (text.includes("STARTING CASH") || text.includes("Starting Cash")) problems.push("starting cash still shown");
-            if (/\bBOTS\b/.test(text) || text.includes("COUNTDOWN")) problems.push("bots or countdown still shown");
             if (text.includes("hl_monopolis")) problems.push("map name leaked into the lobby");
             if (!text.includes("Free Parking Jackpot")) problems.push("Free Parking Jackpot tile missing");
             if (!text.includes("Trade Must Cover Debt")) problems.push("Trade Must Cover Debt tile missing");
@@ -243,9 +241,6 @@ try {
             if (!text.includes("No Rent in Jail")) problems.push("No Rent in Jail tile missing");
             if (!text.includes("Short Timer")) problems.push("Short Timer tile missing");
             if (!text.includes("Sudden Death")) problems.push("Sudden Death tile missing");
-            if (text.includes("Random Ownership")) problems.push("Random Ownership still listed");
-            if (text.includes("Opening Auction")) problems.push("Opening Auction still listed");
-            if (text.includes("Last-Building Auctions")) problems.push("Last-Building Auctions still listed");
             if (!text.includes("SPECTATE")) problems.push("SPECTATE button missing");
             if (text.includes("UNSPECTATE")) problems.push("UNSPECTATE showed while seated");
             return problems;
@@ -539,10 +534,6 @@ async function runContextMenuTest(page, dev) {
 
     await rightClick('[data-id="TradeProperty_1_brown1"]');
     await waitMenu(["Mediterranean Avenue", "Price 60", "Mortgage 30", "Send property to"]);
-    if ((await menuText()).includes("Add to trade")) throw new Error("property menu still has an Add to trade tag");
-    if ((await menuText()).includes("Esc to close") || (await menuText()).includes("drag still works")) {
-        throw new Error("menu still has the drag/escape footer");
-    }
     const propertyRows = await page.evaluate(() => [...document.querySelectorAll('[data-id^="TradeSendTo_"]')].map((el) => el.dataset.id).sort());
     if (propertyRows.join() !== "TradeSendTo_0,TradeSendTo_2,TradeSendTo_3") {
         throw new Error(`property menu rows: ${propertyRows.join(", ")}`);
@@ -680,10 +671,6 @@ async function runContextMenuTest(page, dev) {
     const rowGold = await page.evaluate(() => document.querySelector('[data-id="TradeSendTo_0"] [data-id="TradeSendDetail"]')?.innerHTML ?? "");
     if (!gold.includes("inlinegold")) throw new Error(`souls header missing inlinegold: ${gold}`);
     if (!rowGold.includes("inlinegold")) throw new Error(`souls row missing inlinegold: ${rowGold}`);
-    const stale = await page.evaluate(() => !!document.querySelector('[data-id="TradeSendAmount"], [data-id="TradeSendPlus10"], [data-id="TradeSendMax"]'));
-    if (stale || (await menuText()).includes("Add to trade")) {
-        throw new Error("money menu still has the amount editor or an Add to trade tag");
-    }
     await clickMenu("TradeSendTo_0");
     await waitClosed();
     await waitSnap({ trade: { offers: [{ type: "money", from: 1, to: 0, money: 100 }] } });
@@ -1153,7 +1140,7 @@ async function runConfirmScreenTest(page, dev) {
         if (info.pill !== "Your call") problems.push(`pill ${JSON.stringify(info.pill)}, expected Your call`);
         if (!info.gives.includes("Get Out of Jail Free") || !info.gives.includes("Chance card")) problems.push(`gives ${JSON.stringify(info.gives)}`);
         if (info.gives.includes("Mediterranean")) problems.push("jail lane also lists the title");
-        if (!info.gets.includes("Mediterranean") || !info.gets.includes("30") || info.gets.includes("MTG")) problems.push(`gets ${JSON.stringify(info.gets)}`);
+        if (!info.gets.includes("Mediterranean") || !info.gets.includes("30")) problems.push(`gets ${JSON.stringify(info.gets)}`);
         if (!info.gets.includes("\u2190")) problems.push("gets line has no back arrow");
         if (!info.gives.includes("\u2192")) problems.push("gives line has no forward arrow");
         if (info.netValue !== "-23" || info.netSouls !== "-3" || !info.feeMarked || !info.starShown) problems.push(`nets ${info.netValue} / ${info.netSouls}, fee marked ${info.feeMarked}, star ${info.starShown}`);

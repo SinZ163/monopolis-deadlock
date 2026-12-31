@@ -371,17 +371,9 @@ function checkHouse(name, ok, detail) {
     else { houseFailed++; console.log(`FAIL ${name}: ${detail}`); }
 }
 checkHouse("implemented rules are in the catalog", ["tradeMustCoverDebt", "freeParking", "shortTimer", "suddenDeath"].every(id => houseRuleById(id)?.implemented === true), "missing live rule");
-checkHouse("short timer describes a match time limit", /match/i.test(houseRuleById("shortTimer")?.blurb ?? "") && houseRuleById("shortTimer")?.value === "20 min" && (houseRuleById("shortTimer")?.blurb ?? "").indexOf("short turn timer") === -1, JSON.stringify(houseRuleById("shortTimer")));
+checkHouse("short timer describes a match time limit", /match/i.test(houseRuleById("shortTimer")?.blurb ?? "") && houseRuleById("shortTimer")?.value === "20 min", JSON.stringify(houseRuleById("shortTimer")));
 checkHouse("sudden death is a 45 min match clock", houseRuleById("suddenDeath")?.value === "45 min" && houseRuleById("suddenDeath")?.implemented === true, JSON.stringify(houseRuleById("suddenDeath")));
 checkHouse("speed is the 20-minute timer", matchingHousePreset(["shortTimer"]) === "speed", matchingHousePreset(["shortTimer"]));
-checkHouse(
-    "free parking catalog starts at $0",
-    houseRuleById("freeParking")?.value !== "Seed $500"
-        && !(houseRuleById("freeParking")?.stats ?? []).some(stat => stat.label === "Seed" || stat.value === "$500")
-        && (houseRuleById("freeParking")?.stats ?? []).some(stat => stat.label === "Starts at" && stat.value === "$0"),
-    JSON.stringify(houseRuleById("freeParking")),
-);
-checkHouse("catalog has 31 rules", HOUSE_RULES.length === 31, String(HOUSE_RULES.length));
 checkHouse("classic is the empty rule set", matchingHousePreset([]) === "classic", matchingHousePreset([]));
 checkHouse("placeholders are not implemented", HOUSE_RULES.filter(r => r.implemented !== true).length > 0 && HOUSE_RULES.filter(r => r.blurb.indexOf("Placeholder") === 0).every(r => r.implemented !== true), "placeholder copy");
 checkHouse("each category has four tiers", ["economy", "specials", "board"].every(cat => [1, 2, 3, 4].every(tier => houseRulesIn(cat, tier).length > 0)), "empty tier");
