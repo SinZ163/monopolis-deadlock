@@ -230,6 +230,10 @@ try {
             if (text.includes("hl_monopolis")) problems.push("map name leaked into the lobby");
             if (!text.includes("Free Parking Jackpot")) problems.push("Free Parking Jackpot tile missing");
             if (!text.includes("Trade Must Cover Debt")) problems.push("Trade Must Cover Debt tile missing");
+            if (!text.includes("Auction Only")) problems.push("Auction Only tile missing");
+            if (!text.includes("No Rent in Jail")) problems.push("No Rent in Jail tile missing");
+            if (!text.includes("Short Timer")) problems.push("Short Timer tile missing");
+            if (!text.includes("Sudden Death")) problems.push("Sudden Death tile missing");
             if (text.includes("Random Ownership")) problems.push("Random Ownership still listed");
             if (text.includes("Opening Auction")) problems.push("Opening Auction still listed");
             if (text.includes("Last-Building Auctions")) problems.push("Last-Building Auctions still listed");

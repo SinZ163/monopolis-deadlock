@@ -378,10 +378,27 @@ checkHouse(
         && (houseRuleById("freeParking")?.stats ?? []).some(stat => stat.label === "Starts at" && stat.value === "$0"),
     JSON.stringify(houseRuleById("freeParking")),
 );
-checkHouse("removed rules are gone from the catalog", ["lastBuildingAuctions", "randomOwnership", "startAuction"].every(id => houseRuleById(id) === undefined), "removed rule still listed");
+checkHouse("catalog has 31 rules", HOUSE_RULES.length === 31, String(HOUSE_RULES.length));
 checkHouse("classic is the empty rule set", matchingHousePreset([]) === "classic", matchingHousePreset([]));
 checkHouse("placeholders are not implemented", HOUSE_RULES.filter(r => r.implemented !== true).length > 0 && HOUSE_RULES.filter(r => r.blurb.indexOf("Placeholder") === 0).every(r => r.implemented !== true), "placeholder copy");
 checkHouse("each category has four tiers", ["economy", "specials", "board"].every(cat => [1, 2, 3, 4].every(tier => houseRulesIn(cat, tier).length > 0)), "empty tier");
 checkHouse("strict is trade must cover debt", matchingHousePreset(["tradeMustCoverDebt"]) === "strict", matchingHousePreset(["tradeMustCoverDebt"]));
+checkHouse(
+    "auction only stays an unimplemented placeholder",
+    houseRuleById("auctionEverything")?.name === "Auction Only"
+        && houseRuleById("auctionEverything")?.implemented !== true
+        && (houseRuleById("auctionEverything")?.blurb ?? "").indexOf("Placeholder") === 0
+        && (houseRuleById("auctionEverything")?.blurb ?? "").toLowerCase().includes("auction")
+        && (houseRuleById("auctionEverything")?.blurb ?? "").toLowerCase().includes("no direct buying"),
+    JSON.stringify(houseRuleById("auctionEverything")),
+);
+checkHouse(
+    "no rent in jail blurb names jailed owners",
+    houseRuleById("noRentInJail")?.implemented !== true
+        && (houseRuleById("noRentInJail")?.blurb ?? "").indexOf("Placeholder") === 0
+        && (houseRuleById("noRentInJail")?.blurb ?? "").toLowerCase().includes("jailed owners")
+        && (houseRuleById("noRentInJail")?.blurb ?? "").toLowerCase().includes("collect rent"),
+    JSON.stringify(houseRuleById("noRentInJail")),
+);
 console.log(`house-rules: ${houseTotal - houseFailed} passed, ${houseFailed} failed`);
 process.exit(failed || debtFailed || valueFailed || keepFailed || houseFailed ? 1 : 0);
